@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <cmath>
+#include <SDL.h>
+#include "quick.h"
+#ifdef F355_MACHINE
+#include "../av/display.h"
+#include "../av/sound.h"
+namespace {
+bool checking, showCounter;
+void displayCounter(bool enabled) {
+    showCounter = enabled;
+    f355::display::counter(enabled);
+}
+}
+#else
+#include "../av/overlay.h"
+#include <string>
+
+#ifdef F355_NATIVE_DEVICES
+#include "desktop.h"
+void runF355Window(const f355::app::Desktop&, const f355::app::SessionPaths&, void (*ready)());
+#else
+extern "C" int f355WindowsHost(int argc, char** argv);
+#ifdef F355_NATIVE_CPU
+int openF355Window(const std::string& index);
+void checkF355Window();
+#else
+int flycast_init(int argc, char* argv[]);
+#endif
+#endif
+#ifndef F355_NATIVE_DEVICES
+namespace { std::string content; }
+#endif
+
+#ifdef F355_NATIVE_DEVICES
+void f355::app::runDesktop(const Desktop& options, const SessionPaths& paths, bool test) {
+    checking = test;
+    showCounter = options.showFPS;
+    runF355Window(options, paths, attachOverlay);
+}
+#else
+int f355Initialize(int, char*[]) {
+#ifdef F355_NATIVE_CPU
+    const int result = openF355Window(content);
+#else
+    char app[] = "F355.exe";
+    char* args[] = {app, content.data(), nullptr};
+    const int result = flycast_init(2, args);
+#endif
+    if (result == 0) attachOverlay();
+    return result;
+}
+
+int runHardware(int argc, char** argv, std::string index, bool test, bool showFPS) {
+    content = std::move(index);
+    checking = test;
+    showCounter = showFPS;
+    const int result = f355WindowsHost(argc, argv);
+#ifdef F355_NATIVE_CPU
+    checkF355Window();
+#endif
+    return result;
+}
+
+extern "C" SDL_Window* SDLCALL f355Window(const char*, int x, int y, int w, int h, Uint32 flags) {
+    return SDL_CreateWindow("F355 Challenge", x, y, w, h, flags);
+}
+
+extern "C" void SDLCALL f355Title(SDL_Window* window, const char*) {
+    SDL_SetWindowTitle(window, "F355 Challenge");
+}
+
+#endif
+
+#endif // F355_MACHINE
+
+// F355 reads XInput and keyboard state independently. Keep window events
+// and Alt+Enter. Only interactive sessions accept quick slot hotkeys.
+extern "C" int SDLCALL f355Event(SDL_Event* e) {
+    if (!e) return SDL_PollEvent(nullptr);
+    f355::quick::pump();
+    while (SDL_PollEvent(e)) {
+        if (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) {
+            if (!checking && e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_ESCAPE) {
+                e->type = SDL_QUIT;
+                return 1;
+            }
+            if (!checking && e->type == SDL_KEYDOWN && !e->key.repeat &&
+                !(e->key.keysym.mod & (KMOD_ALT | KMOD_CTRL | KMOD_SHIFT | KMOD_GUI))) {
+                if (e->key.keysym.sym == SDLK_f) displayCounter(!showCounter);
+                if (e->key.keysym.sym == SDLK_F11) f355::quick::request(false);
+                if (e->key.keysym.sym == SDLK_F12) f355::quick::request(true);
+            }
+            if (!(e->key.keysym.sym == SDLK_RETURN && (e->key.keysym.mod & KMOD_ALT)))
+                continue;
+        }
+        if ((e->type >= SDL_JOYAXISMOTION && e->type <= SDL_JOYBUTTONUP)
+            || (e->type >= SDL_CONTROLLERAXISMOTION && e->type <= SDL_CONTROLLERBUTTONUP))
+            continue;
+        return 1;
+    }
+    return 0;
+}
+
+#ifdef F355_MACHINE
+#include "session.h"
+#include "../flycast/debug/f355_trace.h"
+
+void f355::app::runDesktop(const Desktop& options, const SessionPaths& paths, bool test) {
+    checking = test;
+    showCounter = options.showFPS;
+    display::open(options, paths, test);
+    std::exception_ptr failure;
+    auto cleanup = [&](auto fn) {
+        try { fn(); }
+        catch (...) { if (!failure) failure = std::current_exception(); }
+    };
+    try {
+        display::begin();
+        sound::configure(display::nativeWindow(), options.volume);
+        session.loadGame(paths.index.u8string().c_str());
+        session.start();
+        while (!f355trace::stopRequested() && display::pump())
+            if (session.render()) display::present();
+    } catch (...) {
+        failure = std::current_exception();
+    }
+    // Join the CPU before releasing the renderer. VRAM protection must
+    // remain available until the PVR has been torn down.
+    cleanup([] { session.stop(); });
+    cleanup(display::end);
+    cleanup([] { session.term(); });
+    cleanup(display::close);
+    if (failure) std::rethrow_exception(failure);
+}
+#endif

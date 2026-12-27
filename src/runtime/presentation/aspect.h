@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "hud.h"
+#include "view.h"
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+namespace f355::presentation {
+
+inline bool nearValue(float a, float b, float tolerance = 0.001f) {
+    return std::abs(a - b) < tolerance;
+}
+
+// The finish camera and credits outlive the player and the dial sprites.
+// These three callbacks remain scheduled together across the race and
+// track flybys, then disappear on the menu. Read only on the guest thread.
+inline bool trackScene(const std::uint8_t* ram, std::size_t size, bool* player = nullptr) {
+    if (player) *player = false;
+    if (size < 0x2bbde4 + 256 * 4) return false;
+    auto word = [ram](std::size_t offset) {
+        std::uint32_t value;
+        std::memcpy(&value, ram + offset, sizeof(value));
+        return value;
+    };
+    const auto count = word(0x2b9bd0);
+    if (count >= 256) return false;
+    constexpr std::uint32_t playerCar = 0x0c2a40e0, playerUpdate = 0x0c03d420;
+    constexpr std::size_t playerRecord = 0x2a9188;
+    unsigned seen = 0;
+    bool driving = false;
+    for (unsigned i = 1; i < count; ++i) {
+        auto task = word(0x2bbde4 + i * 4);
+        if (!task) continue;
+        if (task < 0x0c000000 || task - 0x0c000000 > size - 0x30) return false;
+        const auto offset = task - 0x0c000000;
+        switch (word(offset + 0x2c)) {
+            case 0x0c055ec0: seen |= 1; break;
+            case 0x0c05ab60: seen |= 2; break;
+            case 0x0c049d60: seen |= 4; break;
+            case playerUpdate:
+                if (player && word(offset + 0x10) == playerCar) driving = true;
+                break;
+            case 0x0c020ee0:
+                // Pause suspends several tasks with the same idle callback.
+                // Only accept the live player record for this task. The saved
+                // callback alone survives resume and even retirement.
+                if (player && word(offset + 0x10) == playerCar
+                    && word(playerRecord) == 1 && word(playerRecord + 4) == word(offset + 0x14)
+                    && word(playerRecord + 0x0c) == playerCar && word(playerRecord + 0x18) == playerUpdate)
+                    driving = true;
+                break;
+        }
+    }
+    if (player) *player = driving && seen == 7;
+    return seen == 7;
+}
+
+// USA MK-0100. The three projection paths and the visibility calculation
+// at 0x0c04a740 must agree. At 16:9 the latter rejects scenery still in
+// view at 32:9. Only restore a set we previously changed ourselves.
+class DrivingCamera {
+    static constexpr std::size_t ratios[] = {0x46f9c, 0x47084, 0x47140, 0x4a814};
+    static constexpr std::uint32_t wide = 0x3fe38e39, superwide = 0x40638e39; // 16/9, 32/9
+    bool active = false;
+public:
+    // A validated 32:9 snapshot can come from either a menu or a race.
+    // Reconstruct ownership only on restore, before resuming scanout.
+    void restored(const std::uint8_t* ram, std::size_t size) {
+        active = false;
+        for (auto offset : ratios)
+            if (size < offset + sizeof(superwide)
+                || std::memcmp(ram + offset, &superwide, sizeof(superwide))) return;
+        active = true;
+    }
+
+    bool update(std::uint8_t* ram, std::size_t size, bool driving) {
+        if (size < 0x4a818) return false;
+        auto word = [ram](std::size_t offset) {
+            std::uint32_t value;
+            std::memcpy(&value, ram + offset, sizeof(value));
+            return value;
+        };
+        if (word(0x46f32) != 0xfc08c71a || word(0x47004) != 0xfc08c71f ||
+            word(0x470d0) != 0xfc08c71b || word(0x4a784) != 0xfd09c723) return false;
+        for (auto offset : ratios)
+            if (word(offset) != (active ? superwide : wide)) return false;
+        if (driving != active) {
+            const auto next = driving ? superwide : wide;
+            for (auto offset : ratios) std::memcpy(ram + offset, &next, sizeof(next));
+            active = driving;
+        }
+        return active;
+    }
+};
+inline DrivingCamera drivingCamera;
+
+// USA MK-0100. Wait for all four camera code paths to reference the same
+// screen option before touching RAM. Keep the menus' 3D previews at 4:3.
+inline View selectView(std::uint8_t* ram, std::size_t size, DrivingCamera* camera = nullptr) {
+    constexpr std::uint32_t option = 0x2a8aae;
+    constexpr std::size_t literals[] = {0x46f90, 0x47078, 0x47134, 0x4a804};
+    if (size <= option || ram[option] > 1) return View::original;
+    for (auto offset : literals) {
+        std::uint32_t address;
+        std::memcpy(&address, ram + offset, sizeof(address));
+        if (address != 0x0c000000 + option) return View::original; // little-endian host
+    }
+    bool driving = false;
+    ram[option] = trackScene(ram, size, camera ? &driving : nullptr) ? 1 : 0;
+    const bool enabled = camera && camera->update(ram, size, driving);
+    float aspect;
+    std::memcpy(&aspect, ram + 0x1a3be0, sizeof(aspect));
+    if (enabled && nearValue(aspect, 2 * 1.6235412f)) return View::superwide;
+    return ram[option] && nearValue(aspect, 1.6235412f) ? View::wide : View::original;
+}
+
+inline bool selectTrackAspect(std::uint8_t* ram, std::size_t size) {
+    return selectView(ram, size) == View::wide;
+}
+
+// Match complete dial strips in the observed 640 x 480 race HUD. Menus
+// also use depth 50, and the world can cross the radar and map depths.
+template<class Vertex>
+bool dial(const Vertex* v, float left) {
+    for (int i = 0; i < 4; ++i) {
+        if (v[i].z != 50.f || !nearValue(v[i].x, left + (i % 2) * 104.f)
+            || !nearValue(v[i].y, i < 2 ? 438.f : 334.f)) return false;
+    }
+    return true;
+}
+
+// Apply once to the main scene, after vertex decoding.
+template<class Vertex>
+bool layoutRace(Vertex* vertices, std::size_t count, bool onTrack, bool superwide = false) {
+    if (!onTrack || count == 0) return false;
+    bool left = false, right = false;
+    for (std::size_t i = 0; i + 4 <= count && !(left && right); ++i) {
+        if (vertices[i].z != 50.f) continue;
+        left |= dial(vertices + i, 200.f);
+        right |= dial(vertices + i, 335.f);
+    }
+    if (!left || !right) {
+        // At the observed 0.2 near plane the world ends at reciprocal
+        // depth 5. Keep the finish graphic and credits in a 4:3 safe area.
+        for (std::size_t i = 0; i < count; ++i) {
+            auto& v = vertices[i];
+            if (v.z > 5.001f) v.x = 320 + (v.x - 320) * (superwide ? 0.375f : 0.75f);
+        }
+        return true;
+    }
+
+    if (superwide) {
+        layoutSuperwideSprites(vertices, count);
+        return true;
+    }
+
+    // Most sprite widths still assume square pixels. The rotating map
+    // is handled as a unit from the draw lists in both widescreen views.
+    auto narrow = [](float x, float anchor) { return anchor + (x - anchor) * 0.75f; };
+    for (std::size_t i = 0; i < count; ++i) {
+        auto& v = vertices[i];
+        if (v.z < 1.99999f) continue;
+        if (v.z == 50.f) {
+            if (layoutRaceMessage(&v, count - i, 0.75f)) {
+                i += 7;
+                continue;
+            }
+            if ((v.x < 260 && v.y < 310) || (v.x < 180 && v.y > 380))
+                v.x = narrow(v.x, 16); // standings, timing, driving aids
+            else if (v.y < 100 && v.x >= 270 && v.x <= 402)
+                v.x = narrow(v.x, 336); // radar grid
+            else if (v.x > 445 && v.y >= 380)
+                v.x = narrow(v.x, 452); // speed and unit
+            else if (v.x > 309 && v.x < 331 && v.y > 330)
+                v.x = narrow(v.x, 320); // selected gear
+        } else if (v.z == 100.f && v.y < 250) {
+            v.x = narrow(v.x, 320); // start message
+        } else if (nearValue(v.z, 10) && v.x > 309 && v.x < 331 && v.y > 330) {
+            v.x = narrow(v.x, 320); // gear strip
+        } else if (v.x > 260 && v.x < 410 && v.y < 110 &&
+                   (v.z == 2.f || nearValue(v.z, 2.0012007f, 1e-6f))) {
+            v.x = narrow(v.x, 336); // radar cars
+        }
+    }
+    return true;
+}
+} // namespace f355::presentation

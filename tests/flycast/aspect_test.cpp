@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "../../src/runtime/presentation/aspect.h"
+#include "../../src/runtime/presentation/cockpit.h"
+#include "../../src/runtime/presentation/frame_rate.h"
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace f355::presentation;
+struct Vertex { float x, y, z; };
+void check(bool ok) { if (!ok) throw std::runtime_error("aspect check failed"); }
+
+void hudTest() {
+    Vertex v[] = {
+        {200,438,50}, {304,438,50}, {200,334,50}, {304,334,50},
+        {335,438,50}, {439,438,50}, {335,334,50}, {439,334,50},
+        {16,64,50}, {144,64,50}, {16,32,50}, {144,32,50},
+        {16,180,50}, {32,180,50}, {16,164,50}, {32,164,50},
+        {272,96,50}, {336,96,50}, {272,32,50}, {336,32,50},
+        {413,157,50}, {477,157,50}, {412.99997f,28.999998f,50}, {477,29,50},
+        {312,428,10}, {328,428,10}, {312,340,10}, {328,340,10},
+        {312,356,50}, {328,356,50}, {312,340,50}, {328,340,50},
+        {48,432,50}, {80,432,50}, {48,400,50}, {80,400,50},
+        {452,448,50}, {516,448,50}, {452,400,50}, {516,400,50},
+        {160,202,100}, {320,202,100}, {160,138,100}, {320,138,100},
+        {252,386,100}, {260,388,100}, {220,372,100}, {228,374,100},
+        {368,60,2}, {480,225,3.333333f}, {16,40,50}
+    };
+    const auto count = sizeof(v)/sizeof(*v);
+    auto missing = std::vector<Vertex>(v, v + count);
+    missing[7].y += 2;
+    check(layoutRace(missing.data(), count, true, true));
+    check(missing[8].x == 206 && missing[12].y == 180); // 4:3 fallback
+    check(layoutRace(v, count, true, true));
+    check(v[0].x == 260 && v[0].y == 452 && v[5].x == 379.5f);
+    check(v[8].x == 32 && v[9].x == 80 && v[12].x == 136 && v[14].y == 32);
+    check(nearValue(v[16].x, Radar::grid(272)) && v[17].x == 272);
+    check(v[20].x == 318.5f && nearValue(v[22].x, v[20].x));
+    check(v[24].x == 317 && v[25].x == 323 && v[26].y == 354);
+    check(v[28].x == v[24].x && v[30].y == v[26].y);
+    check(v[32].x == 211 && v[32].y == 442 && v[36].x == 388 && v[36].y == 458);
+    check(v[40].x == 260 && v[41].x == 320 && v[40].y == 202);
+    check(v[44].x == 286 && v[44].y == 400); // needle still at dial centre
+    check(v[48].x == 368 && v[49].x == 480 && v[50].x == 16); // world and incomplete strip
+
+    Vertex pause[] = {
+        {220,258,111.11111f}, {420,258,111.11111f}, {220,150,111.11111f}, {420,150,111.11111f},
+        {260,218,125}, {276,218,125}, {260,202,125}, {276,202,125}
+    };
+    layoutSuperwideSprites(pause, 8);
+    check(pause[0].x == 282.5f && pause[1].x == 357.5f && pause[0].y == 258);
+    check(pause[4].x == 297.5f && pause[5].x == 303.5f && pause[4].y == 218);
+
+    check(Mirror::x(416) == 320 && Mirror::x(608) == 416);
+    check(Mirror::clip(0x2004148d) == 0x2004130a && Mirror::clip(0x3004148d) == 0x3004130a);
+    check(Radar::clip(0x200412c9) == 0x20041208);
+    check(Mirror::clip(Radar::window) == Radar::window && Radar::clip(Mirror::world) == Mirror::world);
+    check(Radar::grid(288) == 256 && Radar::grid(384) == 288);
+    check(Radar::x(336) == 272 && Radar::x(414) == 350); // translate even off-grid vertices
+}
+
+void mapTest() {
+    struct Point { float x, y, z; std::uint8_t col[4] = {109,154,189,101}; };
+    check(CourseMap::matches(Mirror::window, 0x941804c0));
+    check(CourseMap::matches(Mirror::window, 0x20080440));
+    check(!CourseMap::matches(Mirror::world, CourseMap::outline));
+    check(!CourseMap::matches(Radar::window, CourseMap::markers));
+    check(!CourseMap::matches(Mirror::window, 0x949004e4));
+    for (float z : {3.353454f, 3.358522f, 3.373819f, 3.378379f, 3.3840945f, 3.3898306f}) {
+        // Markers arrive before the outline. The leader does not affect its bounds.
+        CourseMap map;
+        Point v[] = {{350,310,z}, {410,310,z}, {300,210,3.333275f}, {400,410,3.333382f}};
+        const unsigned indices[] = {0,1,2,3};
+        for (auto i : {0,1}) map.include(CourseMap::markers, v[i]);
+        map.place(v, indices, true);
+        check(v[0].x == 350 && v[0].y == 310);
+        for (auto i : {2,3}) map.include(CourseMap::outline, v[i]); // Long Beach depth range
+        map.place(v, indices, true);
+        check(v[0].x == 552 && v[0].y == 144 && v[0].col[3] == 101);
+        check(nearValue(v[1].x, 602.4f) && v[1].y == 144);
+        check(v[2].x == 510 && v[2].y == 60 && v[2].col[3] == 192);
+        check(v[3].x == 594 && v[3].y == 228 && v[3].col[3] == 192);
+    }
+
+    CourseMap wide;
+    const unsigned indices[] = {0,1};
+    Point v[] = {{480,225,3.333333f}, {500,350,3.361345f}};
+    wide.include(CourseMap::outline, v[0]);
+    wide.include(CourseMap::markers, v[1]);
+    const auto player = v[1];
+    wide.place(v, indices, false);
+    check(v[0].x == 547 && v[0].y == 163 && v[0].col[3] == 101);
+    check(v[1].x == 562 && v[1].y == 256.75f);
+    v[0] = {650,550,3.333333f};
+    v[1] = player;
+    wide.include(CourseMap::outline, v[0]);
+    wide.place(v, indices, false);
+    check(v[0].x == 628 && v[0].y == 388);
+    check(v[0].x - v[1].x == 112.5f && v[0].y - v[1].y == 150);
+
+    // A bad endpoint must leave the entire draw in its original position.
+    wide.include(CourseMap::outline, Point{501,355,2});
+    v[1] = player;
+    wide.place(v, indices, true);
+    check(v[1].x == player.x && v[1].y == player.y);
+}
+
+void raceMessageTest() {
+    for (bool superwide : {false, true}) for (float y : {132.f, 172.f}) {
+        Vertex v[] = {
+            {200,438,50}, {304,438,50}, {200,334,50}, {304,334,50},
+            {335,438,50}, {439,438,50}, {335,334,50}, {439,334,50},
+            {191.99998f,y,50}, {320,y,50}, {192,y-32,50}, {320,y-32,50},
+            {320,y,50}, {448,y,50}, {320,y-32,50}, {448,y-32,50}
+        };
+        check(!layoutRaceMessage(v + 8, 7, 0.375f));
+        v[15].z = 100;
+        check(!layoutRaceMessage(v + 8, 8, 0.375f) && v[8].x == 191.99998f);
+        v[15].z = 50;
+        check(layoutRace(v, 16, true, superwide));
+        const float half = superwide ? 48.f : 96.f;
+        check(nearValue(v[8].x, 320 - half) && v[15].x == 320 + half);
+        check(v[9].x == 320 && v[12].x == 320 && v[11].x == v[14].x);
+        check(v[8].y == y && v[15].y == y - 32);
+    }
+}
+
+void cockpitTest() {
+    using namespace f355::presentation::cockpit;
+    struct Point {
+        float x, y, z;
+        float u = 0, v = 0;
+        std::uint8_t col[4] = {220, 250, 220, 255};
+    };
+    check(decode({}).empty());
+    check(decode(std::string(end-start, 0)).empty());
+    // Exercise both a live material and the static glass after a reallocation.
+    const std::vector<Corner> tri{{{0,0,0},.1f,.2f}, {{.83f,0,0},.5f,0}, {{0,1,0},1,1}};
+    const Model model{{trim, false, tri}, {glass, true, tri}};
+    constexpr unsigned base = 7;
+    std::vector<Point> points(base + offsets[raceSurfaces]);
+    auto v = points.data() + base;
+    v[12] = {318.89f,417.43f,.55768f};
+    v[36] = {419.39f,387.51f,1.10566f};
+    v[52] = v[123] = {133.51f,505.61f,1.7926f,.44999f,.94333f};
+    v[53] = {153,453,1.34f,.46032f,.93684f};
+    v[35] = v[117] = {588,388,1.112f};
+    v[118] = v[151] = {588,391,1.112f};
+    v[155] = v[186] = {596,421,1.213f};
+    v[171].col[0] = 149;
+    auto unexpected = [](Surface, const Point*, unsigned, bool) { check(false); };
+    check(!project({}, points, base, unexpected));
+    check(!project(model, points, base+1, unexpected));
+    check(!project(model, points, points.size()+1, unexpected));
+    v[151].x += 1;
+    check(!project(model, points, base, unexpected));
+    v[151] = v[118];
+    v[12].z = .9f;
+    check(!project(model, points, base, unexpected));
+    v[12].z = .55768f;
+    v[53].u += .01f;
+    check(!project(model, points, base, unexpected));
+    v[53].u = .46032f;
+    v[53].x = 161; // movement across the old screen edge is valid
+    const auto original = points;
+    const auto ref = original.data() + base;
+    unsigned emitted = 0;
+    check(project(model, points, base, [&](Surface surface, const Point* strip, unsigned count, bool reverse) {
+        check(count == 3 && surface == (emitted ? glass : trim) && reverse == (surface == glass));
+        check(strip[0].col[0] == (surface == glass ? 149 : 220));
+        check(nearValue(strip[0].x, ref[52].x) && nearValue(strip[0].y, ref[52].y));
+        check(nearValue(strip[1].x, ref[36].x, .25f) && nearValue(strip[1].y, ref[36].y, .25f));
+        check(strip[0].u == .1f && strip[0].v == .2f);
+        points.insert(points.end(), strip, strip+count);
+        ++emitted;
+    }));
+    check(emitted == 2 && points.size() == original.size()+6);
+    check(!std::memcmp(points.data(), original.data(), original.size()*sizeof(Point)));
+}
+
+int main() {
+    cockpitTest();
+    hudTest();
+    mapTest();
+    raceMessageTest();
+    FrameRate counter{1000, 30};
+    counter.update(1499, 60);
+    check(!counter.ready);
+    counter.update(1500, 60);
+    check(counter.ready && counter.fps == 60.f);
+    counter.update(2250, 90);
+    check(counter.fps == 40.f);
+    counter = {0xffffff00u, 0xfffffff0u};
+    counter.update(244, 14);
+    check(counter.ready && counter.fps == 60.f);
+
+    std::vector<std::uint8_t> ram(0x300000);
+    auto& option = ram[0x2a8aae];
+    const std::uint32_t address = 0x0c2a8aae;
+    for (auto offset : {0x46f90, 0x47078, 0x47134, 0x4a804}) {
+        check(!selectTrackAspect(ram.data(), ram.size()) && option == 0);
+        std::memcpy(ram.data() + offset, &address, sizeof(address));
+    }
+    check(!selectTrackAspect(ram.data(), 0x2a8aae));
+    check(!selectTrackAspect(ram.data(), ram.size()) && option == 0);
+
+    auto store = [&](unsigned offset, auto value) {
+        std::memcpy(ram.data() + offset, &value, sizeof(value));
+    };
+    store(0x2b9bd0, 5u);
+    unsigned task = 0x100;
+    for (auto callback : {0x0c055ec0u, 0x0c05ab60u, 0x0c049d60u}) {
+        check(!trackScene(ram.data(), ram.size()));
+        store(0x2bbde4 + (task / 0x100) * 4, 0x0c000000u + task);
+        store(task + 0x2c, callback);
+        task += 0x100;
+    }
+    check(trackScene(ram.data(), ram.size()));
+    check(!selectTrackAspect(ram.data(), ram.size()) && option == 1);
+    store(0x1a3be0, 1.6235412f);
+    check(selectTrackAspect(ram.data(), ram.size()) && option == 1);
+
+    DrivingCamera probe;
+    auto observe = [&] { return selectView(ram.data(), ram.size(), &probe); };
+    auto ratio = [&](unsigned offset) {
+        float value;
+        std::memcpy(&value, ram.data() + offset, sizeof(value));
+        return value;
+    };
+    store(0x46f32, 0xfc08c71au);
+    store(0x47004, 0xfc08c71fu);
+    store(0x470d0, 0xfc08c71bu);
+    store(0x4a784, 0xfd09c723u);
+    store(0x4a818, 4.f/3);
+    for (auto offset : {0x46f9c, 0x47084, 0x47140, 0x4a814}) store(offset, 16.f/9);
+    store(0x2bbde4 + 16, 0x0c000400u);
+    store(0x42c, 0x0c03d420u);
+    check(observe() == View::wide && ratio(0x46f9c) == 16.f/9); // wrong player
+    store(0x410, 0x0c2a40e0u);
+    check(selectTrackAspect(ram.data(), ram.size()) && ratio(0x46f9c) == 16.f/9);
+    store(0x47140, 0.f);
+    check(observe() == View::wide && ratio(0x46f9c) == 16.f/9); // no partial write
+    store(0x47140, 16.f/9);
+    store(0x47004, 0u);
+    check(observe() == View::wide && ratio(0x46f9c) == 16.f/9);
+    store(0x47004, 0xfc08c71fu);
+    store(0x4a784, 0u);
+    check(observe() == View::wide && ratio(0x46f9c) == 16.f/9);
+    store(0x4a784, 0xfd09c723u);
+    store(0x4a814, 32.f/9); // never adopt a pre-existing change
+    check(observe() == View::wide && ratio(0x46f9c) == 16.f/9);
+    store(0x4a814, 16.f/9);
+    check(observe() == View::wide && option == 1); // wait for the camera
+    for (auto offset : {0x46f9c, 0x47084, 0x47140, 0x4a814}) check(ratio(offset) == 32.f/9);
+    check(ratio(0x4a818) == 4.f/3);
+    store(0x1a3be0, 3.2470824f);
+    check(observe() == View::superwide && option == 1);
+    // Start suspends the player alongside opponents and other tasks.
+    store(0x42c, 0x0c020ee0u);
+    store(0x414, 44u);
+    store(0x2a9188, 1u);
+    store(0x2a918c, 44u);
+    store(0x2a9194, 0x0c2a40e0u);
+    store(0x2a91a0, 0x0c03d420u);
+    check(observe() == View::superwide && ratio(0x4a814) == 32.f/9);
+    auto suspendedPlayer = [&] {
+        bool driving = false;
+        check(trackScene(ram.data(), ram.size(), &driving));
+        return driving;
+    };
+    for (auto offset : {0x410, 0x414, 0x2a9188, 0x2a918c, 0x2a9194, 0x2a91a0}) {
+        std::uint32_t saved;
+        std::memcpy(&saved, ram.data() + offset, sizeof(saved));
+        store(offset, 0u);
+        check(!suspendedPlayer());
+        store(offset, saved);
+    }
+    check(suspendedPlayer());
+    probe = DrivingCamera{};
+    probe.restored(ram.data(), ram.size());
+    check(observe() == View::superwide); // F12 while paused
+    store(0x42c, 0x0c03d420u);
+    check(observe() == View::superwide); // resume
+    // F12 can jump from a fresh boot to a race or back to the menu.
+    probe = DrivingCamera{};
+    check(observe() == View::original);
+    probe.restored(ram.data(), ram.size());
+    check(observe() == View::superwide);
+    for (auto offset : {0x46f9c, 0x47084, 0x47140, 0x4a814}) store(offset, 16.f/9);
+    probe.restored(ram.data(), ram.size());
+    check(observe() == View::superwide && ratio(0x4a814) == 32.f/9);
+    store(0x42c, 0u); // finish camera retains the three track callbacks
+    store(0x1a3be0, 1.6235412f);
+    check(observe() == View::wide && option == 1);
+    for (auto offset : {0x46f9c, 0x47084, 0x47140, 0x4a814}) check(ratio(offset) == 16.f/9);
+    check(ratio(0x4a818) == 4.f/3);
+    store(0x2bbde4 + 16, 0x0c2fffffu);
+    check(!trackScene(ram.data(), ram.size()));
+    check(!selectTrackAspect(ram.data(), ram.size()) && option == 0);
+    option = 2;
+    check(!selectTrackAspect(ram.data(), ram.size()) && option == 2);
+    Vertex finish[] = {{80, 300, 5}, {80, 300, 50}};
+    check(layoutRace(finish, 2, true) && finish[0].x == 80 && finish[1].x == 140);
+
+    Vertex v[] = {
+        {200,438,50}, {304,438,50}, {200,334,50}, {304,334,50},
+        {335,438,50}, {439,438,50}, {335,334,50}, {439,334,50},
+        {144,270,50}, {200,142,100}, {480,400,50}, {328,428,9.999999f},
+        {400,32,50}, {368,60,2}, {480,225,3.333333f}, {500,350,3.3898306f},
+        {500,350,3.38985f}, {420,390,100}, {604,29,50}, {124,65,0.2f}
+    };
+    check(!layoutRace(v, 0, true) && !layoutRace(v, 20, false));
+    std::vector<Vertex> partial(v, v + 20);
+    partial[7].y = 340;
+    check(layoutRace(partial.data(), partial.size(), true) && partial[8].x == 188);
+    check(layoutRace(v, 20, true));
+    check(v[0].x == 200 && v[5].x == 439);
+    check(v[8].x == 112 && v[9].x == 230 && v[10].x == 473 && v[11].x == 326);
+    check(v[12].x == 384 && v[13].x == 360);
+    // Depth alone cannot identify the map. Leave these for the draw pass.
+    check(v[14].x == 480 && v[14].y == 225 && v[15].x == 500 && v[15].y == 350);
+    check(v[16].x == 500 && v[17].x == 420 && v[18].x == 604 && v[19].x == 124);
+}

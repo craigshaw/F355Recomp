@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// The installed game has one SDL window. The renderer owns the swap chain
+// and ImGui backend. The integrated F355 launcher owns settings and input.
+#include "types.h"
+#include "../../app/desktop.h"
+#include "../../presentation/view.h"
+#include "ui/imgui_driver.h"
+#include "ui/mainui.h"
+#include "wsi/context.h"
+#include "oslib/oslib.h"
+#include "stdclass.h"
+#include <SDL.h>
+#include <SDL_syswm.h>
+#include <algorithm>
+#include "cfg/option.h"
+#include "rend/CustomTexture.h"
+#include "util/worker_thread.h"
+#include "../../av/display.h"
+
+extern "C" int SDLCALL f355Event(SDL_Event*);
+std::unique_ptr<ImGuiDriver> imguiDriver;
+
+namespace {
+SDL_Window* window;
+f355::app::Desktop options;
+bool fullscreen;
+f355::app::SessionPaths session;
+}
+
+namespace f355::desktop {
+std::string currentNotice();
+void openLog(const std::filesystem::path&);
+}
+
+static HWND nativeHwnd() {
+    SDL_SysWMinfo info{};
+    SDL_VERSION(&info.version);
+    if (!window || !SDL_GetWindowWMInfo(window, &info)) return nullptr;
+    return info.info.win.window;
+}
+
+#ifdef F355_BACKEND
+void* f355::display::nativeWindow() { return nativeHwnd(); }
+int f355::display::superwideHeight(int selected) {
+    // The render thread updates these metrics on resize, Alt+Enter and
+    // monitor changes. No per-frame window system query is needed.
+    return options.fitSuperwide
+        ? presentation::fittedSuperwideHeight(selected, settings.display.width, settings.display.height)
+        : selected;
+}
+#else
+HWND getNativeHwnd() { return nativeHwnd(); }
+#endif
+
+bool sdl_update_display_metrics(SDL_Window* w, u32 flags) {
+    int width, height;
+    SDL_GetWindowSize(w, &width, &height);
+    if (!width || !height) return false;
+    auto& d = settings.display;
+    const float previous = d.dpi;
+    d.width = width;
+    d.height = height;
+    if (flags & SDL_WINDOW_OPENGL) SDL_GL_GetDrawableSize(w, &d.width, &d.height);
+    d.pointScale = float(d.width) / width;
+    const int display = SDL_GetWindowDisplayIndex(w);
+    float dpi;
+    if (!SDL_GetDisplayDPI(display, &dpi, nullptr, nullptr) && dpi > 0) d.dpi = dpi;
+    SDL_DisplayMode mode{};
+    if (!SDL_GetDesktopDisplayMode(display, &mode))
+        d.refreshRate = float(std::max(60, mode.refresh_rate + (mode.refresh_rate % 10 == 9)));
+    return previous != d.dpi;
+}
+
+// Both WSI backends call this on initialization and renderer recovery.
+bool sdl_recreate_window(u32 flags) {
+    float dpi;
+    const float scale = !SDL_GetDisplayDPI(0, &dpi, nullptr, nullptr) && dpi > 0 ? dpi / 96.f : 1.f;
+    int w = int(options.width * scale);
+    int h = int(options.height * scale);
+    // Keep the 32:9 window (also the Alt+Enter restore size) within the
+    // desktop on narrower displays. Leave space for the window frame.
+    SDL_Rect usable{};
+    if (options.width * 9 == options.height * 32 && !SDL_GetDisplayUsableBounds(0, &usable)) {
+        const auto size = f355::presentation::superwideWindow({w,h},{usable.w,usable.h});
+        w = size.width;
+        h = size.height;
+    }
+    if (window) {
+        if (!fullscreen) SDL_GetWindowSize(window, &w, &h);
+        SDL_DestroyWindow(window);
+    }
+    flags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+    if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+    window = SDL_CreateWindow("F355 Challenge", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
+    if (!window) return false;
+    sdl_update_display_metrics(window, flags);
+    void* target = (flags & SDL_WINDOW_OPENGL) ? static_cast<void*>(window) : nativeHwnd();
+    if (!target) return false;
+    GraphicsContext::Instance()->setWindow(target);
+    SDL_ShowCursor(fullscreen ? SDL_DISABLE : SDL_ENABLE);
+    return true;
+}
+
+namespace f355::desktop {
+void close() {
+    termRenderApi();
+    SDL_DestroyWindow(window);
+    window = nullptr;
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    ImGui::DestroyContext();
+}
+void open(const app::Desktop& requested) {
+    options = requested;
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+    if (SDL_InitSubSystem(SDL_INIT_VIDEO)) throw FlycastException(SDL_GetError());
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGui::GetIO().IniFilename = nullptr;
+    fullscreen = options.fullscreen;
+    try { initRenderApi(); }
+    catch (...) { close(); throw; }
+}
+void pump() {
+    // SDL handles WM_CLOSE, but a thread quit has no window to dispatch to.
+    MSG message;
+    if (PeekMessageW(&message, nullptr, WM_QUIT, WM_QUIT, PM_REMOVE)) {
+        mainui_stop();
+        return;
+    }
+    SDL_Event event;
+    while (f355Event(&event)) {
+        if (event.type == SDL_QUIT) {
+            mainui_stop();
+            return;
+        }
+        if (event.type == SDL_KEYDOWN && !event.key.repeat && event.key.keysym.sym == SDLK_RETURN
+                && (event.key.keysym.mod & KMOD_ALT)) {
+            if (!SDL_SetWindowFullscreen(window, fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP))
+                fullscreen = !fullscreen;
+            SDL_ShowCursor(fullscreen ? SDL_DISABLE : SDL_ENABLE);
+        }
+        if (event.type == SDL_DROPFILE || event.type == SDL_DROPTEXT) SDL_free(event.drop.file);
+        if (event.type != SDL_WINDOWEVENT || event.window.windowID != SDL_GetWindowID(window)) continue;
+        switch (event.window.event) {
+        case SDL_WINDOWEVENT_SIZE_CHANGED:
+        case SDL_WINDOWEVENT_RESTORED:
+        case SDL_WINDOWEVENT_DISPLAY_CHANGED:
+            if (sdl_update_display_metrics(window, SDL_GetWindowFlags(window))) gui_updateStyle();
+            GraphicsContext::Instance()->resize();
+            break;
+        case SDL_WINDOWEVENT_FOCUS_GAINED:
+            if (fullscreen) SDL_ShowCursor(SDL_DISABLE);
+            break;
+        case SDL_WINDOWEVENT_FOCUS_LOST: SDL_ShowCursor(SDL_ENABLE); break;
+        case SDL_WINDOWEVENT_CLOSE: mainui_stop(); return;
+        }
+    }
+}
+} // namespace f355::desktop
+
+void gui_updateStyle() {
+    auto& io = ImGui::GetIO();
+    if (io.Fonts->Fonts.empty()) {
+        ImFontConfig font;
+        font.SizePixels = 20.f;
+        io.Fonts->AddFontDefault(&font);
+    }
+    io.FontGlobalScale = std::max(1.f, settings.display.dpi / 96.f);
+}
+
+void gui_display_osd() {
+    imguiDriver->newFrame();
+    auto& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(float(settings.display.width), float(settings.display.height));
+    ImGui::NewFrame();
+    {
+        if (const auto notice = f355::desktop::currentNotice(); !notice.empty()) {
+            const auto text = notice.c_str();
+            const auto size = ImGui::CalcTextSize(text);
+            const float x = (io.DisplaySize.x - size.x) * .5f, y = io.DisplaySize.y - size.y - 36;
+            auto draw = ImGui::GetForegroundDrawList();
+            draw->AddRectFilled({x - 16, y - 8}, {x + size.x + 16, y + size.y + 8},
+                                IM_COL32(17, 18, 21, 224), 4.f);
+            draw->AddText({x, y}, IM_COL32_WHITE, text);
+        }
+    }
+    ImGui::Render(); // also invokes the launcher's FPS hook
+    imguiDriver->renderDrawData(ImGui::GetDrawData(), false);
+}
+
+namespace f355::desktop {
+void configure(const app::Desktop& options, const app::SessionPaths& paths) {
+    session = paths;
+    config::RendererType = RenderType::DirectX11;
+    config::RenderResolution = options.resolution;
+    config::VSync = options.vsync;
+#ifndef F355_BACKEND
+    config::AudioVolume.set(options.volume);
+#endif
+    openLog(paths.run);
+}
+} // namespace f355::desktop
+
+namespace hostfs {
+std::string getShaderCachePath(const std::string& file) {
+    return session.shaderCache(file).u8string();
+}
+}
+
+// Renderer capability query. The offline profile uses installed textures.
+CustomTexture custom_texture;
+CustomTexture::~CustomTexture() = default;
+bool CustomTexture::enabled() { return false; }
+void CustomTexture::loadCustomTextureAsync(BaseTextureCacheData*) {
+    throw FlycastException("F355 texture replacement is disabled");
+}
+
+// No light guns or synchronized multiplayer sessions.
+s32 mo_x_abs[4]{}, mo_y_abs[4]{};
+namespace ggpo {
+bool active() { return false; }
+void endOfFrame() {}
+}

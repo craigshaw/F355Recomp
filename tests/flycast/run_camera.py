@@ -1,0 +1,159 @@
+"""Compare three views on the same recorded Motegi driving inputs."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+
+from run_series import EXE, GAME, PRIVATE, stage
+from hybrid_check import driving_check, load, projection, require, rows, u32
+
+BASE = PRIVATE / "recomp/static-v1"
+PLAN = BASE / "race-cycle/sdl-startup-correctness-20261011/input-plan.bin"
+VIEWS = {"original": 960, "wide": 1280, "superwide": 2560}
+DRIVING = (3960, 4460, 4900, 5400, 5600, 5700, 5800, 6000, 6700, 7300, 8000)
+FINISH = (14500, 15150, 15500, 18500)
+LIMIT = 8010
+FINISH_LIMIT = 18510
+
+
+def plan():
+    # Preserve every control transition. New checkpoints repeat held input.
+    data = PLAN.read_bytes()
+    require(hashlib.sha256(data).hexdigest() == "b7d1c263b705ccf11695b194b6542a9351975080ad8bd92e7ef78f1714e8a2f0",
+            "Expected the retained 25,310-frame Motegi plan")
+    entry = struct.Struct("<IIIiII")
+    actions = {a[0]: list(a) for a in entry.iter_unpack(data[12:])}
+    for action in actions.values():
+        action[2] = 0
+    for frame in (3000, *DRIVING, *FINISH):
+        if frame not in actions:
+            actions[frame] = actions[max(f for f in actions if f < frame)].copy()
+            actions[frame][0] = frame
+        actions[frame][2] = 3  # capture image and memory at the same scanout
+    return data[:8] + struct.pack("<I", len(actions)) + b"".join(entry.pack(*actions[f]) for f in sorted(actions))
+
+
+def check_trace(trace, view, limit, height=720, fit=False):
+    config = load(trace / "run.json")
+    report = load(trace / "static-report.json")
+    require(config["camera_check"] and config["superwide_probe"] == (view == "superwide")
+            and config["game_widescreen"] == (view != "original") and not config["profile_name"]
+            and config["menu_plan_sha256"] == hashlib.sha256(plan()).hexdigest()
+            and config.get("camera_check_height", 720) == height
+            and config.get("camera_check_fit", False) == fit
+            and config["frame_limit"] == limit, f"Wrong camera run for {view}")
+    require(report["policy"] == "strict" and report["complete"] and report["native"] > 0
+            and report["call_sites_scope"] == "guarded_path" and report["call_sites"] and report["return_sites"]
+            and not (report["stop"] or report["declined"] or report["stale"])
+            and load(trace / "process-exit.json")["exit_code"] == 0, f"Incomplete execution for {view}")
+    events = list(rows(trace / "menu-events.jsonl"))
+    images = {e["requested_frame"]: e for e in events if e["type"] == "image"}
+    if fit:
+        log = (trace / "flycast.log").read_text(errors="replace")
+        clients = set(re.findall(r"Swapchain resized: (\d+) x (\d+)", log))
+        require(len(clients) == 1, f"Expected a stable fullscreen client, saw {clients}")
+        w, h = map(int, clients.pop())
+        fitted = min(height, w * 9 // 32, h)
+    for frame in (3000, *DRIVING, *FINISH):
+        if frame > limit:
+            continue
+        width = 960 if frame in (3000, 18500) else 1280 if frame in (15150, 15500) else VIEWS[view]
+        # Native render-scale checks read back the actual DX11 target.
+        expected_width = {720: width, 960: 1280 if width == 960 else 3414,
+                          1440: 1920 if width == 960 else 5120}[height]
+        expected_height = height
+        if fit and width == 2560:
+            expected_height = fitted
+            expected_width = 2 * ((32 * fitted + 9) // 18)
+        event = images[frame]
+        with (trace / f"menu-{frame}.png").open("rb") as png:
+            size = struct.unpack_from(">II", png.read(24), 16)
+        require(event["ok"] and event["captured_frame"] == frame and size == (expected_width, expected_height)
+                and size == (event["width"], event["height"]),
+                f"Wrong capture at {frame} for {view}")
+        data = (trace / f"menu-{frame}.ram.bin").read_bytes()
+        ratio = 0x40638e39 if width == 2560 else 0x3fe38e39
+        require(all(u32(data, off) == ratio for off in (0x46f9c, 0x47084, 0x47140, 0x4a814))
+                and u32(data, 0x4a818) == 0x3faaaaab, f"Camera and visibility literals at {frame} for {view}")
+        if frame in FINISH:
+            expected = {960: 1.217656, 1280: 1.623541, 2560: 3.247082}[width]
+            require(abs(projection(data)[2] - expected) < 0.00001 and data[0x2a8aae] == (width != 960),
+                    f"Camera did not switch at {frame}")
+    clocks = [(r["frame"], r["cycles"]) for r in rows(trace / "frame-timing.jsonl") if "cycles" in r]
+    require([f for f, _ in clocks] == list(range(1, limit + 1)), "Incomplete scanout timing")
+    markers = [{k: v for k, v in e.items() if k != "pc"} for e in events if e["type"] in ("action", "input")]
+    return config["executable_sha256"], report["native"], clocks, markers
+
+
+def compare(root):
+    runs = {view: check_trace(root / view, view, LIMIT) for view in VIEWS}
+    exe, _, clocks, inputs = runs["original"]
+    for name, (binary, _, timing, markers) in runs.items():
+        require(binary == exe and timing == clocks and markers == inputs, f"Unmatched replay for {name}")
+        require((root / name / "menu-3000.png").read_bytes() == (root / "original/menu-3000.png").read_bytes(),
+                f"Menu changed in {name}")
+    results = []
+    for frame in DRIVING:
+        a, b, c = [(root / name / f"menu-{frame}.ram.bin").read_bytes() for name in VIEWS]
+        results.append({"wide": driving_check(a, b, frame), "superwide": driving_check(a, c, frame, 8/3)})
+    return dict(executable=exe, native={name: r[1] for name, r in runs.items()},
+                matching_clocks=len(clocks), matching_inputs=len(inputs), samples=results)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--finish", action="store_true", help="Only check the 32:9 run through the return to menus")
+    mode.add_argument("--height", type=int, choices=(960, 1440), help="Check the live 32:9 render scale through frame 5800")
+    parser.add_argument("--fit", action="store_true", help="Fit the selected maximum height to the fullscreen client")
+    args = parser.parse_args()
+    if args.fit and not args.height:
+        parser.error("--fit requires --height")
+    views = ("superwide",) if args.finish or args.height else tuple(VIEWS)
+    limit = FINISH_LIMIT if args.finish else 5810 if args.height else LIMIT
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = subprocess.SW_HIDE
+    with tempfile.TemporaryDirectory(dir=PRIVATE, prefix="camera-") as temp:
+        home = Path(temp)
+        stage(home, GAME, EXE, copy=True)
+        checks = home / "checks"
+        checks.mkdir()
+        (checks / "motegi.bin").write_bytes(plan())
+        for view in views:
+            print(f"Checking {view} through frame {limit}", flush=True)
+            command = [home / "F355.exe", "--check-camera", view, "motegi", str(limit), "-", view]
+            if args.height:
+                command.append(("fit" if args.fit else "") + str(args.height))
+            subprocess.run(command, cwd=home, startupinfo=startup, check=True, timeout=60 + limit / 24)
+            (checks / ("run-" + view)).rename(checks / view)
+        if args.height:
+            trace = checks / "superwide"
+            exe, native, clocks, _ = check_trace(trace, "superwide", limit, args.height, args.fit)
+            image = next(e for e in rows(trace / "menu-events.jsonl")
+                         if e["type"] == "image" and e["requested_frame"] == DRIVING[0])
+            result = dict(executable=exe, native=native, frames=len(clocks), height=args.height,
+                          fit=args.fit, driving_size=[image["width"], image["height"]])
+        elif args.finish:
+            exe, native, clocks, _ = check_trace(checks / "superwide", "superwide", limit)
+            result = dict(executable=exe, native=native, frames=len(clocks), transitions=FINISH)
+        else:
+            result = compare(checks)
+        out = Path(tempfile.mkdtemp(dir=BASE, prefix="motegi-camera-"))
+        for view in views:
+            (out / view).mkdir()
+            for frame in (FINISH if args.finish else DRIVING):
+                if frame > limit:
+                    continue
+                shutil.copyfile(checks / view / f"menu-{frame}.png", out / view / f"menu-{frame}.png")
+        (out / "comparison.json").write_text(json.dumps(result, indent=2) + "\n")
+        print(out)
+
+
+if __name__ == "__main__":
+    main()

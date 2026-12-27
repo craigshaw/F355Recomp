@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "main_image_sha256": "bf4d89d5ad20db276bd58c24e9f7c6b874d53b18ae000aaed75845fe3ace6a20",
+  "regions": [
+    {
+      "name": "startup-copy-and-clear",
+      "entry": "0xac010072",
+      "exit": "0xac010092",
+      "max_fetches": 20000,
+      "max_dispatches": 4000,
+      "blocks": [
+        ["0xac010072", "0xac010078"],
+        ["0xac010078", "0xac010084"],
+        ["0xac010084", "0xac01008a"],
+        ["0xac01008a", "0xac010092"]
+      ]
+    },
+    {
+      "name": "startup-first-call",
+      "entry": "0x8c004440",
+      "exit": "0x8c00444a",
+      "max_fetches": 64,
+      "max_dispatches": 8,
+      "blocks": [
+        ["0x8c004440", "0x8c00444a"],
+        ["0x8c004434", "0x8c004440"]
+      ]
+    }
+  ]
+}

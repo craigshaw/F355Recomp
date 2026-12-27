@@ -1,0 +1,55 @@
+# Playing F355
+
+Use a writable folder on Windows x64. Keep the DLLs and folders beside
+`F355.exe`. Hold **Shift** while starting the game to reopen a skipped launcher.
+
+## First run
+
+If the launcher asks for game files, select your own **USA Dreamcast disc
+(MK-0100)**. Allow 250 MiB free. Extract compressed archives first.
+
+- For **CHD**, choose a self-contained v5 image.
+- For **GDI** or **CUE**, select the descriptor and keep the tracks beside it.
+- **CDI** needs the original track layout. **ISO** needs the complete
+  high-density data track, including the boot header.
+
+Choose **Install game files**. The launcher verifies 467 files. After that
+you can put the disc image away. Create a driver or use the default, then
+choose **Play now**. The game skips the intro automatically.
+
+## Driving
+
+In **Settings → Display**, choose **4:3 Original**, **16:9 Wide** (default)
+or **32:9 Superwide**. Menus stay at 4:3. On a smaller screen, **Limit to
+screen size** reduces the work of rendering 32:9 without narrowing the view.
+
+| Action | XInput | Keyboard |
+| --- | --- | --- |
+| Start / pause | Start | Enter |
+| Navigate | D-pad | Arrow keys |
+| Confirm / back | A / B | X / C |
+| Steer | Left stick | J / L |
+| Throttle / brake | Right / left trigger | V / B |
+| X / Y | X / Y | Z / S |
+
+Use **Settings → Controls** to remap inputs. **Gamepad** shows live readings
+and lets you adjust steering sensitivity and dead zones. **Alt+Enter** toggles
+fullscreen, **F** toggles the frame counter and **Esc** closes the game.
+
+## Saving
+
+Each driver has separate memory cards. Back up `saves/` with the game closed.
+
+- **Progress** — Choose **Save Game → A1 → Yes**, wait for **Data saved**,
+  then exit normally. Load car setups separately in **Car Setting → Load**.
+- **Quick save** — Press **F11** to replace the current slot and **F12** to
+  resume. Use the same driver, Windows account, build and view. Superwide
+  has its own slot. Save again after a card write, as older snapshots can
+  no longer restore the changed cards.
+
+## Reporting a problem
+
+If the game stops on untranslated code, note the mode, track and steps.
+Check `cache/last-stop/report.json` for the build and stopped address.
+Keep saves and recordings private. Recordings include both memory cards
+and may include a full snapshot.

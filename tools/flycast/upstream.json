@@ -1,0 +1,11 @@
+{
+  "url": "https://github.com/flyinghead/flycast.git",
+  "tag": "v2.7",
+  "commit": "5aa091fde632fb332c8d8c34e280d62dc951954c",
+  "submodules": [
+    "core/deps/SDL", "core/deps/libchdr", "core/deps/asio",
+    "core/deps/xbyak", "core/deps/rcheevos", "core/deps/libjuice",
+    "core/deps/websocketpp", "core/deps/Spout",
+    "core/deps/DreamPicoPort-API", "core/deps/tinygettext", "core/deps/freetype"
+  ]
+}

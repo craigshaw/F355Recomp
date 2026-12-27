@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#ifdef F355_BACKEND
+#include "../../av/cockpit_textures.h"
+#include "../../av/display.h"
+#include "../../av/graphics.h"
+#include "../../presentation/cockpit.h"
+#else
+#include "f355_device.h"
+#include "hw/sh4/sh4_mem.h"
+#endif
+#include "../../presentation/aspect.h"
+#include "hw/pvr/ta.h"
+#include "rend/transform_matrix.h"
+#include <nowide/cstdlib.hpp>
+#include <atomic>
+#include <vector>
+
+namespace {
+using f355::presentation::View;
+std::atomic<View> track{View::original};
+thread_local View frameView = View::original;
+
+#ifdef F355_BACKEND
+void layoutCockpit(rend_context& scene) {
+    using namespace f355::presentation::cockpit;
+    // DX11 merges the strips within each opaque material, inserting
+    // restarts and occasional repeated indices to preserve winding.
+    constexpr unsigned counts[] = {96, 47, 68, 66};
+    constexpr unsigned materials[] = {0x2009a46d, 0x2009a452, 0x20080440, 0x200ca462};
+    auto& indices = scene.idx;
+    if (interior.empty() || scene.render_passes.empty()) return;
+    auto& opaque = scene.global_param_op;
+    PolyParam* originalDraws[raceSurfaces]{};
+    unsigned part = 0, base = 0;
+    for (auto& p : opaque) {
+        if (!p.count) continue;
+        if (p.tileclip != f355::presentation::Mirror::world ||
+            p.count != counts[part] || p.tsp.full != materials[part]) {
+            if (part) return;
+            continue;
+        }
+        if (p.first > indices.size() || p.count > indices.size() - p.first) return;
+        if (!part) base = indices[p.first];
+        auto next = base + offsets[part];
+        for (unsigned i = 0; i < p.count; ++i) {
+            auto index = indices[p.first + i];
+            if (index == next) ++next;
+            else if (index != ~0u && index != next - 1) return;
+        }
+        if (next != base + offsets[part+1]) return;
+        originalDraws[part++] = &p;
+        if (part == raceSurfaces) break;
+    }
+    if (part != raceSurfaces) return;
+    const auto after = static_cast<unsigned>(originalDraws[dash] - opaque.data()) + 1;
+    if (scene.render_passes.back().op_count < after) return;
+    PolyParam draws[surfaces];
+    for (unsigned i = 0; i < raceSurfaces; ++i) draws[i] = *originalDraws[i];
+    if (!f355::graphics::bindCockpitTextures(draws)) return;
+
+    // Rebuild the cockpit ranges. DX11 uses a repeated first
+    // index to reverse a strip. Keep the original vertices for any other
+    // passes, notably the separately sorted vent and decal draws.
+    Surface last = surfaces;
+    const bool placed = project(interior, scene.verts, base, [&](Surface surface, const Vertex* strip, unsigned count, bool reverse) {
+        auto& p = draws[surface];
+        if (surface != last) {
+            const auto original = p.first;
+            p.first = static_cast<unsigned>(indices.size());
+            if (surface == paint) {
+                // Keep the racing livery. Drop BODY_CKP's passenger
+                // strips 0, 7 and 10, plus the first triangle of strip 6.
+                // Repeat its centre vertex to preserve the strip winding.
+                for (unsigned i = 0; i < p.count; ++i) {
+                    const unsigned index = indices[original+i];
+                    const unsigned v = index - base;
+                    if (v < 4 || (v >= 48 && v <= 50) || (v >= 57 && v <= 62)) continue;
+                    indices.push_back(v == 35 ? base+36 : index);
+                }
+                indices.push_back(~0u);
+            }
+            last = surface;
+        } else {
+            indices.push_back(~0u);
+        }
+        const auto first = static_cast<unsigned>(scene.verts.size());
+        if (reverse) indices.push_back(first);
+        for (unsigned i = 0; i < count; ++i)
+            indices.push_back(first + i);
+        scene.verts.insert(scene.verts.end(), strip, strip + count);
+        p.count = static_cast<unsigned>(indices.size()) - p.first;
+    });
+    if (!placed) return;
+
+    // Insert the extra opaque materials immediately after the dashboard
+    // in its own pass. Pass end offsets are cumulative. Insertion can
+    // invalidate all originalDraws pointers, so update those first.
+    for (unsigned i = 0; i < raceSurfaces; ++i) *originalDraws[i] = draws[i];
+    opaque.insert(opaque.begin() + after, draws + raceSurfaces, draws + surfaces);
+    for (auto& pass : scene.render_passes)
+        if (pass.op_count >= after) pass.op_count += surfaces - raceSurfaces;
+}
+#endif
+
+// Consume the decoded draw lists only. A sorted translucent parameter's
+// original range is not a range in the final index buffer.
+void layoutHudDraws(rend_context& scene, bool superwide) {
+    using namespace f355::presentation;
+    std::vector<bool> moved(scene.verts.size());
+    CourseMap course;
+    std::vector<unsigned> mapVertices;
+    auto adjust = [&](const PolyParam& poly, unsigned first, unsigned count) {
+        const auto clip = poly.tileclip;
+        if (!CourseMap::matches(clip, poly.tsp.full)
+            && !(superwide && (clip == Mirror::reflection || clip == Radar::window))) return;
+        if (first > scene.idx.size() || count > scene.idx.size() - first) return;
+        for (unsigned i = 0; i < count; ++i) {
+            const auto index = scene.idx[first + i];
+            if (index >= moved.size() || moved[index]) continue; // restart or shared vertex
+            auto& v = scene.verts[index];
+            if (clip == Mirror::reflection) v.x = Mirror::x(v.x);
+            else if (clip == Radar::window) v.x = Radar::x(v.x);
+            else {
+                course.include(poly.tsp.full, v);
+                mapVertices.push_back(index);
+            }
+            moved[index] = true;
+        }
+    };
+    for (const auto& tri : scene.sortedTriangles)
+        adjust(scene.global_param_tr[tri.polyIndex], tri.first, tri.count);
+    for (auto* list : {&scene.global_param_op, &scene.global_param_pt, &scene.global_param_tr}) {
+        const bool sorted = list == &scene.global_param_tr && !scene.sortedTriangles.empty();
+        for (auto& poly : *list) {
+            if (!sorted) adjust(poly, poly.first, poly.count);
+            if (superwide) poly.tileclip = Radar::clip(Mirror::clip(poly.tileclip));
+        }
+    }
+    course.place(scene.verts, mapVertices, superwide);
+}
+}
+
+#ifdef F355_BACKEND
+void f355::graphics::aspect(presentation::View view) { track = view; }
+#else
+// Called on the emulation thread at scanout. The renderer never reads RAM.
+void f355SelectAspect() {
+    static const bool enabled = [] {
+        const char* option = nowide::getenv("F355_GAME_WIDESCREEN");
+        return option && !std::strcmp(option, "1");
+    }();
+    track = enabled ? f355::presentation::selectView(f355::device::ram(), RAM_SIZE) : View::original;
+}
+#endif
+
+// Only the two call sites in the standard DX11 renderer are redirected.
+void f355Parse(TA_context* ctx, bool restart) {
+    ta_parse(ctx, restart);
+    auto& scene = ctx->rend;
+    if (scene.isRTT) return;
+    const auto view = track.load();
+    const bool wide = f355::presentation::layoutRace(scene.verts.data(), scene.verts.size(),
+        view != View::original, view == View::superwide);
+    frameView = wide ? view : View::original;
+#ifdef F355_BACKEND
+    if (frameView == View::superwide && restart) layoutCockpit(scene);
+    // The fixed three-view comparison is independent of the test window.
+    const bool comparison = f355::presentation::cameraCheckHeight == 720;
+    if (comparison || frameView == View::superwide) {
+        scene.framebufferHeight = comparison ? 720 : f355::display::superwideHeight(scene.framebufferHeight);
+        scene.framebufferWidth = f355::presentation::renderWidth(frameView, scene.framebufferHeight);
+    }
+#endif
+    if (wide) layoutHudDraws(scene, frameView == View::superwide);
+}
+
+float f355OutputAspect() {
+    if (frameView == View::superwide) return 32.f / 9.f;
+    return frameView == View::wide ? 16.f / 9.f : getOutputFramebufferAspectRatio();
+}

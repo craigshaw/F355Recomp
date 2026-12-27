@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "frames": 2770,
+  "description": "Skip the introduction, verify title, open main menu, move ARCADE to CHAMPIONSHIP, sustain 300 more frames.",
+  "checkpoints": {"title": 2160, "menu": 2360, "selection_changed": 2460, "sustained": 2760},
+  "actions": [
+    {"frame": 1800, "buttons": 8, "flags": 0},
+    {"frame": 1808, "buttons": 0, "flags": 0},
+    {"frame": 2160, "buttons": 0, "flags": 3},
+    {"frame": 2180, "buttons": 8, "flags": 0},
+    {"frame": 2188, "buttons": 0, "flags": 0},
+    {"frame": 2360, "buttons": 0, "flags": 3},
+    {"frame": 2400, "buttons": 32, "flags": 0},
+    {"frame": 2408, "buttons": 0, "flags": 0},
+    {"frame": 2460, "buttons": 0, "flags": 3},
+    {"frame": 2760, "buttons": 0, "flags": 3}
+  ]
+}

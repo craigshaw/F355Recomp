@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include "../../src/runtime/app/settings.h"
+
+using namespace f355::app;
+
+static void check(bool condition) {
+    require(condition, "Launcher settings test failed");
+}
+
+int main() {
+    using f355::presentation::View;
+    using f355::presentation::fittedSuperwideHeight;
+    using f355::presentation::renderWidth;
+    check(fittedSuperwideHeight(960, 1920, 1080) == 540);
+    check(renderWidth(View::superwide, 540) == 1920);
+    check(fittedSuperwideHeight(1440, 5120, 1440) == 1440);
+    check(fittedSuperwideHeight(960, 5120, 1440) == 960);
+    check(fittedSuperwideHeight(1440, 3840, 900) == 900);
+    check(fittedSuperwideHeight(960, 1792, 504) == 504);
+    check(fittedSuperwideHeight(960, 1366, 768) == 384);
+    check(fittedSuperwideHeight(480, 1920, 1080) == 480);
+    check(fittedSuperwideHeight(960, 0, 0) == 960);
+    check(startup(1, nullptr, false, false) == Startup::launcher);
+    check(startup(1, nullptr, true, false) == Startup::play);
+    check(startup(1, nullptr, true, true) == Startup::launcher);
+    check(startup(2, "--launcher", true, false) == Startup::launcher);
+    check(startup(2, "--play", false, true) == Startup::play);
+    check(startup(7, "--check", true, true) == Startup::check);
+    check(startup(7, "--check-reference", true, true) == Startup::check);
+    check(startup(7, "--check-camera", true, true) == Startup::check);
+    check(startup(8, "--check-camera", true, true) == Startup::check);
+    check(startup(8, "--check", true, true) == Startup::check);
+    check(!bindable('F') && !bindable(VK_F11) && !bindable(VK_F12));
+    check(startup(4, "--replay", true, true) == Startup::replay);
+    check(startup(3, "--replay-stop", true, true) == Startup::replay);
+    check(token("Test_2-3") == "test_2-3");
+    check(!validName("../save") && !validName("") && !validName("-test") && !validName(std::string(49,'a')));
+    const auto dir = fs::current_path() / ("settings-test-" + std::to_string(GetCurrentProcessId()));
+    check(fs::create_directory(dir));
+    // A newly created driver cannot replace either a save or an in-progress write.
+    const auto profile = dir / "player-test.sav";
+    const auto temp = dir / "player-test.sav.tmp";
+    auto refuse = [&] {
+        try { publish(profile, "new", false); }
+        catch (const std::runtime_error&) { return; }
+        check(false);
+    };
+    write(temp, "pending");
+    refuse();
+    check(!fs::exists(profile) && read(temp,7) == "pending");
+    fs::remove(temp);
+    publish(profile, "first", false);
+    refuse();
+    check(!fs::exists(temp) && read(profile,5) == "first");
+    replace(profile, "second");
+    check(read(profile,6) == "second");
+    fs::remove(profile);
+    const auto ini = dir / "settings.ini";
+    auto s = Settings::load(ini);
+    check(!s.showFPS && !s.fitSuperwide && s.desktop(false).width == 1280);
+    SessionPaths paths{dir / "game/F355.files", dir / "host/data", dir};
+    check(paths.shaderCache("dx11_shader_cache.bin") == paths.data / "dx11_shader_cache.bin");
+    for (const auto* invalid : {"", "..", "../settings.ini", "C:/elsewhere", "emu.cfg"}) {
+        bool rejected = false;
+        try { paths.shaderCache(invalid); }
+        catch (const std::runtime_error&) { rejected = true; }
+        check(rejected);
+    }
+    check(s.bindings.sample([](int k) { return k == 'B'; }).brake);
+    check(!s.bindings.sample([](int k) { return k == 'F'; }).brake);
+    check(!fs::exists(ini) && !s.skip && !s.recordGameplay && s.view == View::wide && s.bindings.gamepad.threshold() == 3277);
+    write(ini, "[F355]\r\nWidescreen=1\r\n");
+    check(Settings::load(ini).view == View::wide);
+    write(ini, "[F355]\r\nProfile=Driver_2\r\nWidescreen=0\r\nOther=kept\r\n");
+    s = Settings::load(ini);
+    check(s.profile == "driver_2" && !s.recordGameplay && !s.wide() && s.vsync && !s.fullscreen && s.volume == 100);
+    s.skip = s.fullscreen = s.recordGameplay = s.showFPS = true;
+    s.bind(12, 'F');
+    check(s.bindings.keys[12] == 'B');
+    s.vsync = false;
+    s.scale = 3;
+    s.volume = 65;
+    auto& pad = s.bindings.gamepad;
+    pad.deadPercent = 25;
+    pad.slot = 3;
+    pad.sensitivity = 74;
+    pad.throttleDead = 9;
+    pad.brakeDead = 11;
+    pad.rightStick = pad.swapTriggers = true;
+    pad.bind(0,1);
+    pad.bind(3,4);
+    s.bind(11,'X');
+    s.bind(11,VK_ESCAPE);
+    s.save(ini);
+    auto r = Settings::load(ini);
+    check(r.profile == "driver_2" && r.skip && r.recordGameplay && !r.wide() && r.fullscreen && !r.vsync);
+    check(r.showFPS);
+    const auto player = r.desktop(false), replay = r.desktop(true);
+    check(player.width == 960 && player.height == 720 && player.resolution == 1440 &&
+          player.volume == 65 && player.fullscreen && !player.vsync && player.showFPS);
+    check(replay.width == 640 && replay.height == 480 && replay.resolution == 480 &&
+          replay.volume == 100 && !replay.fullscreen && replay.vsync && !replay.showFPS);
+    check(r.bindings.keys[0] == 'V' && r.bindings.keys[11] == 'X');
+    auto sample = r.bindings.sample([](int key){ return key == 'X' || key == VK_DOWN; });
+    check(sample.throttle && !sample.brake && sample.buttons == f355::input::Down);
+    check(r.samePreferences(s) && r.bindings.gamepad.threshold() == 8192);
+    check(r.bindings.gamepad.map({0,0,8000}).steering == 0);
+    check(r.bindings.gamepad.map({0,0,32767}).steering == 32767);
+    r.bindings.gamepad = {};
+    check(!r.samePreferences(s));
+    check(r.hostOptions().find("rend.Resolution = 1440") != std::string::npos);
+    check(r.hostOptions().find("aica.Volume = 65") != std::string::npos);
+    check(read(ini,fs::file_size(ini)).find("Other=kept") != std::string::npos);
+    r.view = View::superwide;
+    r.save(ini);
+    auto ultra = Settings::load(ini);
+    check(ultra.wide() && ultra.superwide() && ultra.desktop(false).width == 2560);
+    check(ultra.fullscreen && ultra.recordGameplay && ultra.bindings.keys == r.bindings.keys);
+    check(renderWidth(ultra.view, ultra.desktop(false).resolution) == 5120);
+    check(renderWidth(ultra.view, 720) == 2560 && renderWidth(ultra.view, 960) == 3414);
+    check(renderWidth(ultra.view, 480) == 1706 && renderWidth(ultra.view, 1920) == 6826);
+    check(ultra.desktop(true).width == 640 && ultra.desktop(true).resolution == 480);
+    check(!ultra.fitSuperwide && !ultra.desktop(false).fitSuperwide);
+    ultra.fitSuperwide = true;
+    ultra.save(ini);
+    ultra = Settings::load(ini);
+    check(ultra.desktop(false).fitSuperwide && ultra.desktop(false).resolution == 1440);
+    check(!ultra.desktop(true).fitSuperwide);
+    ultra.view = View::wide;
+    check(!ultra.desktop(false).fitSuperwide);
+    ultra.view = View::original;
+    check(!ultra.desktop(false).fitSuperwide);
+    check(read(ini,fs::file_size(ini)).find("Other=kept") != std::string::npos);
+    r.view = View::original;
+    r.recordGameplay = r.showFPS = false;
+    r.save(ini);
+    auto off = Settings::load(ini);
+    check(!off.recordGameplay && !off.showFPS && off.skip && off.bindings.keys == r.bindings.keys);
+    write(ini, "[F355]\r\nKey12=70\r\nKey11=84\r\n");
+    auto old = Settings::load(ini);
+    check(old.bindings.keys[12] == 'B' && old.bindings.keys[11] == 'T');
+    write(ini, "[F355]\r\nKey0=66\r\nKey12=70\r\nKey11=84\r\n");
+    auto custom = Settings::load(ini);
+    check(custom.bindings.keys[0] == 'B' && custom.bindings.keys[11] == 'T');
+    const auto& keys = custom.bindings.keys;
+    check(bindable(keys[12]) && std::count(keys.begin(), keys.end(), keys[12]) == 1);
+    write(ini, "[F355]\r\nWidescreen=3\r\nRecordGameplay=1invalid\r\nKey0=67\r\nDeadZone=100\r\nVolume=104\r\nRenderScale=0\r\nFitSuperwide=2\r\n");
+    auto fallback = Settings::load(ini);
+    check(fallback.view == View::wide && !fallback.fitSuperwide);
+    check(fallback.bindings.keys[0] == 'X' && fallback.bindings.gamepad.deadPercent == 10);
+    check(!fallback.recordGameplay && fallback.volume == 100 && fallback.scale == 1);
+    write(ini, "[F355]\r\nDeadZone=17\r\nGamepad=5\r\nPadButton0=1\r\nPadButton2=9\r\nSteeringSensitivity=120\r\nBrakeDeadZone=41\r\n");
+    f355::input::Gamepad legacyPad;
+    legacyPad.deadPercent = 17;
+    check(Settings::load(ini).bindings.gamepad == legacyPad);
+    fs::remove(ini);
+    check(fs::remove(dir));
+}

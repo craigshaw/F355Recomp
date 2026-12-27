@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "controller.h"
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <Xinput.h>
+#pragma comment(lib, "Xinput9_1_0.lib")
+
+namespace f355::input {
+static Bindings current;
+
+// Set once on the startup thread, before hardware or input threads exist.
+void configureWindows(const Bindings& bindings) { current = bindings; }
+
+void Gamepads::pollWindows(int slot, bool list) {
+    poll(slot,GetTickCount64(),[](int index, PadSample& sample) {
+        XINPUT_STATE state{};
+        if (XInputGetState(index,&state) != ERROR_SUCCESS) return false;
+        const auto& pad = state.Gamepad;
+        sample = {pad.wButtons,pad.sThumbLX,pad.sThumbRX,pad.bRightTrigger,pad.bLeftTrigger};
+        return true;
+    },list);
+}
+
+State readWindows() {
+    DWORD owner = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &owner);
+    if (owner != GetCurrentProcessId()) return {};
+
+    auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
+    const auto keys = current.sample(down);
+
+    static Gamepads pads;
+    pads.pollWindows(current.gamepad.slot,false);
+    return current.gamepad.map(pads.pad,keys);
+}
+} // namespace f355::input

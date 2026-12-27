@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Run only on a disposable package. Exercise the actual no-argument entry
+// from outside the installation with no PATH and child processes disabled.
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <filesystem>
+#include <fstream>
+#include <cstdio>
+#include <vector>
+#include <string>
+
+struct Window {
+    DWORD pid;
+    HWND game = nullptr;
+    HWND launcher = nullptr;
+};
+
+static BOOL CALLBACK findWindow(HWND hwnd, LPARAM param) {
+    auto& found = *reinterpret_cast<Window*>(param);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid == found.pid) {
+        wchar_t title[512]{};
+        GetWindowTextW(hwnd, title, 512);
+        if (std::wstring(title) == L"F355 Challenge")
+            found.game = hwnd;
+        if (std::wstring(title) == L"F355 Launcher")
+            found.launcher = hwnd;
+    }
+    return TRUE;
+}
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc < 2 || argc > 3) return 2;
+    const std::wstring mode = argc == 3 ? argv[2] : L"";
+    const bool quick = mode == L"quick-recording";
+    const bool driver = mode == L"driver";
+    const bool gamepad = mode == L"gamepad";
+    const bool superwide = mode == L"superwide";
+    const bool toggle = quick || mode == L"toggle-recording";
+    if (!driver && !gamepad && !toggle && !superwide && mode != L"" && mode != L"--launcher" && mode != L"--play" && mode != L"skip") return 2;
+    const auto exe = std::filesystem::absolute(argv[1]);
+    if (exe.filename() != L"F355.exe" || !std::filesystem::exists(exe)) return 2;
+    // The hotkey check writes a new default slot. Never use an existing profile.
+    const auto saves = exe.parent_path() / L"saves";
+    if ((driver || gamepad) && std::filesystem::exists(exe.parent_path() / L"settings.ini")) return 14;
+    if ((driver || gamepad || quick || superwide) && (std::filesystem::exists(saves) ||
+                  std::filesystem::exists(exe.parent_path() / L"recordings"))) return 14;
+    wchar_t cwd[MAX_PATH];
+    if (!GetWindowsDirectoryW(cwd, MAX_PATH) || !SetEnvironmentVariableW(L"PATH", L"")) return 3;
+    SetEnvironmentVariableW(L"PYTHONHOME", nullptr);
+    SetEnvironmentVariableW(L"PYTHONPATH", nullptr);
+    STARTUPINFOEXW startup{};
+    startup.StartupInfo.cb = sizeof(startup);
+    startup.StartupInfo.dwFlags = STARTF_USESHOWWINDOW;
+    startup.StartupInfo.wShowWindow = SW_HIDE;
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+    std::vector<char> storage(size);
+    startup.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
+    DWORD policy = PROCESS_CREATION_CHILD_PROCESS_RESTRICTED;
+    if (!InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &size)
+        || !UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY,
+                                      &policy, sizeof(policy), nullptr, nullptr)) return 4;
+    PROCESS_INFORMATION child{};
+    std::wstring command = L"\"" + exe.wstring() + L"\"";
+    if (driver || gamepad || toggle || superwide) command += L" --launcher";
+    else if (mode != L"skip") command += L" " + mode;
+    if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, EXTENDED_STARTUPINFO_PRESENT,
+                        nullptr, cwd, &startup.StartupInfo, &child)) {
+        std::fprintf(stderr, "Launch failed (%lu)\n", GetLastError());
+        return 5;
+    }
+    DeleteProcThreadAttributeList(startup.lpAttributeList);
+    CloseHandle(child.hThread);
+    std::printf("Launched PID %lu with child processes disabled and an empty PATH\n", child.dwProcessId);
+    std::fflush(stdout);
+    Window found{child.dwProcessId};
+    for (int i = 0; i < 200 && !found.game && !found.launcher; ++i) {
+        if (WaitForSingleObject(child.hProcess, 50) != WAIT_TIMEOUT) return 6;
+        EnumWindows(findWindow, reinterpret_cast<LPARAM>(&found));
+    }
+    const bool direct = mode == L"--play" || mode == L"skip";
+    if (direct ? !found.game : !found.launcher) {
+        if (found.launcher) PostMessageW(found.launcher, WM_CLOSE, 0, 0);
+        if (found.game) PostMessageW(found.game, WM_CLOSE, 0, 0);
+        return 11;
+    }
+    if (found.launcher) {
+        // A hidden window need not receive WM_PAINT before the first key.
+        SendMessageW(found.launcher, WM_PAINT, 0, 0);
+        auto ini = exe.parent_path() / L"settings.ini";
+        auto key = [&](WPARAM vk) { SendMessageW(found.launcher, WM_KEYDOWN, vk, 0); };
+        auto choose = [&](int steps) {
+            for (int i = 0; i < steps; ++i) key(VK_RIGHT);
+            key(VK_RETURN);
+            SendMessageW(found.launcher, WM_PAINT, 0, 0);
+        };
+        if (driver) {
+            choose(1); // Active driver
+            choose(1); // Manage profiles, after Default driver
+            choose(0); // New driver on a clean installation
+            for (auto c : std::wstring(L"craig")) SendMessageW(found.launcher, WM_CHAR, c, 0);
+            key(VK_TAB);
+            key(VK_RIGHT); // Canada
+            key(VK_TAB);
+            key(VK_RETURN); // Create driver
+            PostMessageW(found.launcher, WM_CLOSE, 0, 0);
+            if (WaitForSingleObject(child.hProcess, 5000) != WAIT_OBJECT_0) return 19;
+            DWORD code = 1;
+            GetExitCodeProcess(child.hProcess, &code);
+            CloseHandle(child.hProcess);
+            wchar_t keyName[64]{};
+            GetPrivateProfileStringW(L"F355", L"Profile", L"", keyName, 64, ini.c_str());
+            return !code && std::wstring(keyName) == L"craig" &&
+                   std::filesystem::is_regular_file(saves / "player-craig.sav") ? 0 : 20;
+        }
+        if (gamepad) {
+            RECT client{};
+            GetClientRect(found.launcher,&client);
+            auto click = [&](int x, int y) {
+                LPARAM point = MAKELPARAM(MulDiv(x,client.right,1120),MulDiv(y,client.bottom,732));
+                SendMessageW(found.launcher, WM_LBUTTONDOWN, MK_LBUTTON, point);
+                SendMessageW(found.launcher, WM_LBUTTONUP, 0, point);
+                SendMessageW(found.launcher, WM_PAINT, 0, 0);
+            };
+            choose(2); // Settings
+            choose(1); // Controls
+            click(853,500); // Steering dead zone, halfway to 40%
+            key(VK_RIGHT);
+            click(488,576); // Button mapping
+            click(577,298); choose(1); // Right stick
+            click(577,378); choose(1); // LT for throttle
+            click(576,534); choose(1); // Swap A and B
+            click(990,534); key(VK_ESCAPE); // Dismiss Start picker
+            SendMessageW(found.launcher, WM_PAINT, 0, 0);
+            click(346,197); // Back
+            click(945,570); // Advanced
+            click(487,400); key(VK_RIGHT);
+            click(487,498); key(VK_RIGHT);
+            click(487,596); key(VK_LEFT);
+            click(559,65); // Keyboard reset must leave the gamepad alone
+            click(981,62);
+            click(971,683); // Save
+            auto value = [&](const wchar_t* name) { return GetPrivateProfileIntW(L"F355",name,999,ini.c_str()); };
+            if (value(L"DeadZone") != 21 || value(L"SteeringSensitivity") != 51 ||
+                value(L"ThrottleDeadZone") != 21 || value(L"BrakeDeadZone") != 19 ||
+                value(L"SwapTriggers") != 1 || value(L"RightStick") != 1 ||
+                value(L"PadButton0") != 1 || value(L"PadButton1") != 0 || value(L"PadButton4") != 6) {
+                PostMessageW(found.launcher, WM_CLOSE, 0, 0);
+                return 21;
+            }
+            choose(2); choose(1);
+            click(981,62); // Reset gamepad
+            click(723,683); // Cancel
+            if (value(L"DeadZone") != 21 || value(L"PadButton0") != 1) {
+                PostMessageW(found.launcher, WM_CLOSE, 0, 0);
+                return 22;
+            }
+            std::puts("Gamepad mapping, calibration, keyboard reset, save and cancel passed");
+        }
+        if (superwide) {
+            choose(2); // Settings
+            choose(6); // 32:9 Superwide, after the four sections
+            choose(2); // Fullscreen
+            choose(2); // 3414 x 960
+            choose(3); // Limit to screen size
+            choose(4); // Save changes
+            if (GetPrivateProfileIntW(L"F355", L"Widescreen", 0, ini.c_str()) != 2 ||
+                GetPrivateProfileIntW(L"F355", L"Fullscreen", 0, ini.c_str()) != 1 ||
+                GetPrivateProfileIntW(L"F355", L"FitSuperwide", 0, ini.c_str()) != 1 ||
+                GetPrivateProfileIntW(L"F355", L"RenderScale", 0, ini.c_str()) != 2) {
+                PostMessageW(found.launcher, WM_CLOSE, 0, 0);
+                return 18;
+            }
+            std::puts("Selected 32:9 fullscreen, 3414 x 960 limited to the visible area");
+        }
+        if (toggle) {
+            auto enabled = [&] { return GetPrivateProfileIntW(L"F355", L"RecordGameplay", 0, ini.c_str()); };
+            auto before = enabled();
+            choose(2); // Settings
+            choose(3); // Launcher
+            choose(2); // Record sessions for diagnostics
+            if (enabled() != before) {
+                PostMessageW(found.launcher, WM_CLOSE, 0, 0);
+                return 13;
+            }
+            choose(2); // Save changes and return to Play
+            if (enabled() != 1u - before) {
+                PostMessageW(found.launcher, WM_CLOSE, 0, 0);
+                return 13;
+            }
+            std::printf("Record gameplay set to %u\n", enabled());
+        }
+        if (!PostMessageW(found.launcher, WM_KEYDOWN, VK_RETURN, 0)) return 12;
+        std::puts("Selected Play in the integrated launcher");
+    }
+    if (WaitForSingleObject(child.hProcess, 41000) != WAIT_TIMEOUT) return 6;
+    found.game = nullptr;
+    EnumWindows(findWindow, reinterpret_cast<LPARAM>(&found));
+    if (!found.game) return 7;
+    if (superwide) {
+        RECT size{};
+        MONITORINFO monitor{sizeof(MONITORINFO)};
+        if (!GetClientRect(found.game, &size) ||
+            !GetMonitorInfoW(MonitorFromWindow(found.game, MONITOR_DEFAULTTONEAREST), &monitor) ||
+            size.right != monitor.rcMonitor.right - monitor.rcMonitor.left ||
+            size.bottom != monitor.rcMonitor.bottom - monitor.rcMonitor.top) {
+            PostMessageW(found.game, WM_CLOSE, 0, 0);
+            return 19;
+        }
+        std::printf("Fullscreen client %ld x %ld\n", size.right, size.bottom);
+    }
+    bool resumed = false;
+    if (quick) {
+        auto key = [&](UINT vk) {
+            const LPARAM bits = 1 | (MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) << 16);
+            return PostMessageW(found.game, WM_KEYDOWN, vk, bits)
+                && PostMessageW(found.game, WM_KEYUP, vk, bits | 0xc0000000);
+        };
+        const auto slot = saves / L"quick-default.f355state";
+        key('F');
+        for (unsigned i = 0; i < 6 && !std::filesystem::exists(slot); ++i) {
+            if (!key(VK_F11) || WaitForSingleObject(child.hProcess, 2000) != WAIT_TIMEOUT) break;
+        }
+        if (std::filesystem::exists(slot)) {
+            key('F');
+            resumed = key(VK_F12) && WaitForSingleObject(child.hProcess, 3000) == WAIT_TIMEOUT;
+        }
+    }
+    if (!PostMessageW(found.game, WM_CLOSE, 0, 0)) return 7;
+    if (WaitForSingleObject(child.hProcess, 20000) != WAIT_OBJECT_0) return 8;
+    DWORD code = 1;
+    if (!GetExitCodeProcess(child.hProcess, &code)) return 9;
+    CloseHandle(child.hProcess);
+    std::printf("Closed F355 Challenge normally. Exit code %lu\n", code);
+    if (quick && code == 0) {
+        // A recording switches to F355RC02 only after a successful restore.
+        if (!resumed) return 15;
+        const auto directory = exe.parent_path() / L"recordings";
+        if (!std::filesystem::is_directory(directory)) return 16;
+        for (auto& f : std::filesystem::directory_iterator(directory)) {
+            if (f.path().extension() != L".f355rec") continue;
+            char tag[8];
+            std::ifstream input(f.path(), std::ios::binary);
+            if (input.read(tag, sizeof(tag)) && std::string(tag, 8) == "F355RC02") return 0;
+        }
+        return 17;
+    }
+    return code == 0 ? 0 : 10;
+}

@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "../../src/runtime/app/home.h"
+#include "../../src/runtime/app/settings_view.h"
+#include <cstdio>
+
+namespace {
+using namespace f355::app;
+using namespace f355::app::ui;
+
+void settingsPages(Bitmap* frame, Bitmap* poster, const fs::path& game, const fs::path& out) {
+    using Command = SettingsView::Command;
+    using Section = SettingsView::Section;
+    using f355::presentation::View;
+    Bitmap artwork(width,height,PixelFormat32bppPARGB);
+    {
+        Canvas bg(artwork,1);
+        SettingsView::artwork(bg,frame,poster,game);
+    }
+    DisplayArea screen{{1920,1080},{1920,1040},1};
+    Settings draft;
+    draft.view = View::superwide;
+    draft.scale = 2;
+    draft.fullscreen = draft.fitSuperwide = true;
+    const Settings saved = draft;
+    Controls panel;
+    auto render = [&](Section page, const wchar_t* name) {
+        Bitmap image(width,height,PixelFormat32bppPARGB);
+        std::vector<Command> commands;
+        std::vector<RectF> targets;
+        {
+            Canvas c(image,1);
+            SettingsView view{c,page,draft,saved,screen,-1,panel,[&](RectF r,Command cmd,int) {
+                require(RectF(0,0,width,height).Contains(r), "Offscreen settings control");
+                require(!r.IntersectsWith(RectF(1016,0,104,43)), "Settings control under window buttons");
+                for (const auto& other : targets)
+                    require(!r.IntersectsWith(other), "Overlapping settings controls");
+                targets.push_back(r);
+                commands.push_back(cmd);
+                return false;
+            },[](int k) -> Text {
+                static const wchar_t* arrows[]{L"Left",L"Up",L"Right",L"Down"};
+                if (k >= VK_LEFT && k <= VK_DOWN) return arrows[k-VK_LEFT];
+                if (k == VK_RETURN) return L"Enter";
+                return Text(1,wchar_t(k));
+            }};
+            view.draw(artwork);
+        }
+        std::vector<Command> expected(4,Command::section);
+        if (page == Section::display) {
+            expected.insert(expected.end(),3,Command::camera);
+            expected.insert(expected.end(),2,Command::window);
+            expected.insert(expected.end(),4,Command::resolution);
+            if (draft.superwide()) expected.push_back(Command::limit);
+            expected.insert(expected.end(),{Command::vsync,Command::fps});
+        } else if (page == Section::controls) {
+            expected.insert(expected.end(),{Command::inputPage,Command::inputPage,Command::reset});
+            if (panel.page == Controls::keyboard) expected.insert(expected.end(),13,Command::bind);
+            else {
+                if (panel.devices.active || draft.bindings.gamepad.slot) expected.push_back(Command::open);
+                if (panel.page != Controls::gamepad) expected.push_back(Command::inputPage);
+                if (panel.page == Controls::mapping) expected.insert(expected.end(),8,Command::open);
+                if (panel.page == Controls::advanced)
+                    expected.insert(expected.end(),{Command::deadZone,Command::sensitivity,Command::throttleDead,Command::brakeDead});
+                if (panel.devices.active && panel.page != Controls::mapping) expected.push_back(Command::test);
+                if (panel.page == Controls::gamepad)
+                    expected.insert(expected.end(),{Command::deadZone,Command::inputPage,Command::inputPage});
+            }
+        } else if (page == Section::audio)
+            expected.insert(expected.end(),{Command::mute,Command::volume,Command::full});
+        else expected.insert(expected.end(),{Command::skip,Command::record});
+        expected.insert(expected.end(),{Command::cancel,Command::save});
+        if (panel.dropdown >= 0)
+            expected.assign(panel.options(draft.bindings.gamepad,panel.dropdown).size(),Command::choose);
+        require(commands == expected, "Unexpected settings navigation order");
+        if (name && !out.empty()) {
+            constexpr CLSID png{0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
+            require(image.Save((out/name).c_str(),&png) == Ok, "Cannot save settings preview");
+        }
+    };
+    require(screen.drivingHeight(draft) == 540 && draft.renderSize(540) == L"1920 × 540", "Visible height");
+    require(screen.explanation(draft).find(L"1920 × 540") != Text::npos, "Visible game area");
+    render(Section::display,L"display.png");
+    draft.fitSuperwide = false;
+    require(!draft.samePreferences(saved) && screen.drivingHeight(draft) == 960, "Manual resolution");
+    require(screen.explanation(draft).find(L"3414 × 960") != Text::npos, "Uncapped comparison");
+    render(Section::display,L"unlimited.png");
+    draft = saved;
+    draft.fullscreen = false;
+    require(screen.client(draft).width == 1856 && screen.drivingHeight(draft) == 522, "Windowed estimate");
+    draft = saved;
+    DisplayArea ultra{{5120,1440},{5120,1400},1.5f};
+    require(ultra.drivingHeight(draft) == 960, "Avoid upscaling past the requested resolution");
+    draft.view = View::wide;
+    require(screen.drivingHeight(draft) == 960 && draft.renderSize(960) == L"1706 × 960", "Wide view");
+    render(Section::display,L"wide.png");
+    draft.view = View::original;
+    require(draft.renderSize(960) == L"1280 × 960", "Original view");
+    render(Section::display,L"original.png");
+    draft = saved;
+    render(Section::controls,L"disconnected.png");
+    panel.devices.active = 1;
+    panel.devices.connected = {true,false,true,false};
+    panel.devices.pad = {0,12779,0,173,0};
+    render(Section::controls,L"controls.png");
+    auto& pad = draft.bindings.gamepad;
+    require(panel.open(pad,Controls::device,7) == 0 && panel.options(pad,Controls::device) == std::vector<int>{0,1,3},
+            "Available gamepads");
+    render(Section::controls,L"devices.png");
+    panel.choose(pad,3);
+    require(pad.slot == 3 && panel.open(pad,Controls::device,7) == 2, "Gamepad selection");
+    panel.choose(pad,0);
+    panel.page = Controls::mapping;
+    render(Section::controls,L"mapping.png");
+    for (int field = Controls::steering; field < Controls::start; ++field) {
+        panel.open(pad,field,0);
+        render(Section::controls,nullptr);
+    }
+    panel.open(pad,Controls::start,0);
+    render(Section::controls,L"buttons.png");
+    panel.choose(pad,0);
+    require(pad.buttons[0] == 6 && pad.buttons[4] == 0, "Start and A swap");
+    panel.open(pad,Controls::brake,0);
+    panel.choose(pad,0);
+    require(panel.selected(pad,Controls::throttle) == 1, "Trigger swap");
+    panel.page = Controls::advanced;
+    panel.testing = true;
+    panel.devices.pad = {0x2004,-32768,0,255,0};
+    render(Section::controls,L"advanced.png");
+    draft = saved;
+    panel = {};
+    panel.page = Controls::keyboard;
+    render(Section::controls,L"keyboard.png");
+    render(Section::audio,L"audio.png");
+    render(Section::launcher,L"launcher.png");
+    require(!draft.recordGameplay && draft.samePreferences(saved), "Rendering modified settings");
+}
+}
+
+// By default exercise the artwork fallback without a disc or an installation.
+// Supply a game folder, Motegi frame and output folder for native previews.
+int wmain(int argc, wchar_t** argv) {
+    using namespace f355::app;
+    using namespace f355::app::ui;
+    using Command = HomeMenu::Command;
+    if (argc != 2 && argc != 5) return 2;
+    GraphicsSession graphics;
+    Bitmap poster(argv[1]);
+    require(poster.GetLastStatus() == Ok, "Missing launcher illustration");
+    const bool preview = argc == 5;
+    std::unique_ptr<Bitmap> frame;
+    if (preview) {
+        frame = std::make_unique<Bitmap>(argv[3]);
+        require(frame->GetWidth() == 5120 && frame->GetHeight() == 1440, "Expected the 1440p Motegi frame");
+    }
+    Bitmap background(width,homeFooter,PixelFormat32bppPARGB);
+    {
+        Canvas c(background,1);
+        fs::path game = preview ? fs::path(argv[2]) : fs::path(argv[1]);
+        require(gameTitle(c,game) == preview, "Unexpected title sprite availability");
+        homePoster(c,frame.get(),&poster,game);
+    }
+    HomeMenu menu;
+    Settings draft;
+    draft.profile = "sid";
+    DriverName driver{"SID","US"};
+    HomeView::FileCheck files;
+    auto render = [&](const wchar_t* name, std::initializer_list<Command> expected) {
+        Bitmap image(width,height,PixelFormat32bppPARGB);
+        std::vector<Command> commands;
+        {
+            Canvas c(image,1);
+            c.g.DrawImage(&background,RectF(0,0,width,homeFooter));
+            HomeView view{c,menu,draft,driver,[&](RectF rect,Command cmd,int) {
+                require(rect.X >= 0 && rect.Y >= 0 && rect.GetRight() <= width && rect.GetBottom() <= height,
+                        "Offscreen home control");
+                if (menu.panel != HomeMenu::Panel::none)
+                    require(menu.bounds().Contains(rect), "Active control outside modal panel");
+                commands.push_back(cmd);
+                return false;
+            },files};
+            view.draw();
+        }
+        require(std::equal(commands.begin(),commands.end(),expected.begin(),expected.end()),
+                "Unexpected home controls or focus order");
+        if (preview) {
+            constexpr CLSID png{0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
+            require(image.Save((fs::path(argv[4])/name).c_str(),&png) == Ok,"Cannot save home preview");
+        }
+    };
+    render(L"home.png",{Command::play,Command::drivers,Command::settings,Command::files});
+    menu.panel = HomeMenu::Panel::drivers;
+    menu.entries = {{"default",{}},{"sid",driver},{"racer",{"ALEX","CA"}}};
+    render(L"drivers.png",{Command::select,Command::select,Command::select,Command::manage,Command::back});
+    menu.pages = 2;
+    menu.entries.push_back({"driver",{"MEX","MX"}});
+    menu.entries.push_back({"unnamed",{"","--"}});
+    render(L"pages.png",{Command::select,Command::select,Command::select,Command::select,Command::select,
+                         Command::page,Command::page,Command::manage,Command::back});
+    menu = HomeMenu{};
+    menu.panel = HomeMenu::Panel::files;
+    files = {L"C:\\Games\\F355\\game",L"All 467 game files and system data verified.",false,false,true};
+    render(L"files.png",{Command::verify,Command::browse,Command::back,Command::back});
+    files = {files.folder,L"F355 Challenge (USA).chd",true,true,false,false,42};
+    render(L"check.png",{Command::back,Command::back});
+    settingsPages(frame.get(),&poster,preview ? argv[2] : argv[1],preview ? argv[4] : L"");
+    std::puts("Launcher home, driver selection, game files and settings pages passed");
+}

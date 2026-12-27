@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Frame-indexed inputs and evidence, plus the temporary native intro skip.
+#include "f355_types.h"
+#ifdef F355_MACHINE
+#include "../../machine/clock.h"
+#include "../../av/graphics.h"
+#endif
+#include "f355_device.h"
+#include "f355_menu.h"
+#include "f355_menu_plan.h"
+#include "f355_input_record.h"
+#include "../../input/replay.h"
+#ifdef F355_NATIVE_INPUT
+#include "f355_controller.h"
+#endif
+#include "f355_trace.h"
+#ifndef F355_MACHINE
+#include "hw/maple/maple_cfg.h"
+#include "hw/pvr/Renderer_if.h"
+#include "hw/sh4/sh4_if.h"
+#include "hw/sh4/sh4_sched.h"
+#endif
+#ifdef F355_NATIVE_DEVICES
+// The renderer no longer links the custom texture importer.
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#endif
+#include "stb_image_write.h"
+#include <nowide/cstdio.hpp>
+#include <nowide/cstdlib.hpp>
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <vector>
+#include <string>
+#include <cstring>
+#include <future>
+
+namespace f355menu {
+namespace {
+std::once_flag once;
+std::vector<Action> actions;
+std::string directory;
+FILE* out=nullptr;
+FILE* recordOut=nullptr;
+std::unique_ptr<InputRecorder> recorder;
+u64 handoffFrame=0;
+std::mutex mutex;
+std::atomic<u64> currentFrame{0};
+size_t next=0;
+Action current;
+unsigned version=1;
+size_t lastPolledAction=0;
+u64 polls=0;
+bool enabled=false,closed=false,automaticSkip=false,waiting=false;
+void init() {
+    std::call_once(once,[] {
+        const char* path=nowide::getenv("F355_MENU_PLAN");
+        const std::string plan=path?path:""; // getenv reuses its conversion buffer.
+        if (plan.empty()) {
+            const char* mode=nowide::getenv("F355_STATIC_MODE");
+            if (!mode || (strcmp(mode,"host") && strcmp(mode,"ram"))) return;
+            const char* allow=nowide::getenv("F355_ALLOW_INTRO");
+            if (allow && !strcmp(allow,"1")) return;
+            // Same press/release as config/menu-goal.json. Own startup input
+            // until release so an early physical press cannot move this pulse
+            // onto a later screen. Then return all controls to the player.
+            actions={{1800,8,0},{1808,0,0}};
+            automaticSkip=true;
+        }
+        const char* dest=nowide::getenv("F355_RUN_DIR");
+        if (!dest || !*dest) throw f355::Error("Missing menu output directory");
+        directory=dest;
+        if (!automaticSkip) {
+            std::unique_ptr<FILE,int(*)(FILE*)> in(nowide::fopen(plan.c_str(),"rb"),fclose);
+            try { auto parsed=readPlan(in.get()); version=parsed.version; actions=std::move(parsed.actions); }
+            catch (const std::runtime_error& e) { throw f355::Error(e.what()); }
+        }
+        const char* handoff=nowide::getenv("F355_MENU_HANDOFF");
+        if (handoff && *handoff && strcmp(handoff,"0")) {
+            size_t consumed=0;const std::string value=handoff;
+            handoffFrame=std::stoull(value,&consumed);
+            if (consumed!=value.size() || handoffFrame>1000000 || automaticSkip || handoffFrame<=actions.back().frame)
+                throw f355::Error("Menu handoff must follow every explicit action");
+        }
+        const char* record=nowide::getenv("F355_RECORD_INPUT");
+        if (record && !strcmp(record,"1")) {
+            if (automaticSkip || !handoffFrame) throw f355::Error("Controller recording requires an explicit plan and handoff");
+            recorder=std::make_unique<InputRecorder>();recorder->prepare();
+            recordOut=nowide::fopen((directory+"/controller-recording.jsonl").c_str(),"wbx");
+            if (!recordOut) throw f355::Error("Cannot create controller recording");
+            fprintf(recordOut,"{\"type\":\"header\",\"schema\":1,\"sampling\":\"first_poll_per_scanout\",\"port\":0,\"handoff_frame\":%llu}\n",handoffFrame);
+            for (const auto& a:actions)
+                fprintf(recordOut,"{\"type\":\"script\",\"frame\":%u,\"buttons\":%u,\"flags\":0,\"steering\":%d,\"throttle\":%u,\"brake\":%u}\n",a.frame,a.buttons,a.steering,a.throttle,a.brake);
+            fflush(recordOut);
+        }
+        out=nowide::fopen((directory+"/menu-events.jsonl").c_str(),"wbx");
+        if (!out) throw f355::Error("Cannot create menu evidence");
+        enabled=true;
+        fprintf(out,"{\"type\":\"header\",\"schema\":%u,\"actions\":%zu}\n",version,actions.size()); fflush(out);
+    });
+}
+void appendPng(void* context,void* data,int size) {
+    auto& bytes=*static_cast<std::vector<u8>*>(context);
+    bytes.insert(bytes.end(),static_cast<u8*>(data),static_cast<u8*>(data)+size);
+}
+void capture(u32 requested) {
+    std::vector<u8> rgb,png;
+    int width=640,height=0;
+    const u64 actual=currentFrame.load();
+#ifdef F355_MACHINE
+    if (f355::presentation::cameraCheckHeight) {
+        width = 0;
+        // Let DX11 report the native frame size for render-scale checks.
+        height = 0;
+    }
+    bool ok=f355::graphics::frame(rgb,width,height);
+#else
+    bool ok=renderer && renderer->GetLastFrame(rgb,width,height);
+#endif
+    if (ok) {
+        stbi_flip_vertically_on_write(0);
+        ok=stbi_write_png_to_func(appendPng,&png,width,height,3,rgb.data(),0)!=0;
+    }
+    const std::string name="menu-"+std::to_string(requested)+".png";
+    if (ok) {
+        FILE* image=nowide::fopen((directory+"/"+name).c_str(),"wbx");
+        if (!image) ok=false;
+        else { const auto n=fwrite(png.data(),1,png.size(),image); const int status=fclose(image); ok=n==png.size() && status==0; }
+    }
+    std::lock_guard<std::mutex> lock(mutex);
+    if (out) {
+        fprintf(out,"{\"type\":\"image\",\"requested_frame\":%u,\"captured_frame\":%llu,\"width\":%d,\"height\":%d,\"ok\":%s,\"file\":\"%s\"}\n",requested,actual,width,height,ok?"true":"false",name.c_str()); fflush(out);
+    }
+}
+}
+u64 frameNumber() { return currentFrame.load(); }
+
+// Hold neutral input during replay bootstrap. Ordinary check plans use
+// process frame numbers, even when they schedule a quick load.
+void awaitSnapshot() { waiting = true; }
+
+void resumeInput() {
+    if (automaticSkip) next = actions.size();
+    if (waiting) {
+        waiting = false;
+        if (!actions.empty() && actions.front().frame == 1) current = actions[next++];
+    }
+}
+
+void frame(u64 number) {
+    init(); currentFrame.store(number);
+    if (waiting) return;
+#ifdef F355_NATIVE_INPUT
+    f355::input::liveReplay.scanout(number,f355::device::pc(),sh4_sched_now64());
+    if (f355::input::liveReplay.verifying()) number = f355::input::liveReplay.actionFrame(number);
+#endif
+    if (!enabled || closed) return;
+    if (next<actions.size() && actions[next].frame==number) {
+        const Action a=actions[next++]; current=a;
+        if (f355::input::liveReplay.verifying()) return; // No per-change logs or captures.
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            fprintf(out,"{\"type\":\"action\",\"frame\":%u,\"buttons\":%u,\"flags\":%u,\"pc\":%u,\"cycles\":%llu,\"polls\":%llu",a.frame,a.buttons,a.flags,f355::device::pc(),sh4_sched_now64(),polls);
+            if (version==2) fprintf(out,",\"steering\":%d,\"throttle\":%u,\"brake\":%u",a.steering,a.throttle,a.brake);
+            fprintf(out,"}\n");
+            if (a.flags&2) f355trace::saveSnapshot(directory,out,("menu-"+std::to_string(number)).c_str(),f355::device::registers(),f355::device::pc());
+            fflush(out);
+        }
+        if (a.flags&1) {
+            // Freeze guest progress at the requested scanout. A UI-thread
+            // "last frame" request can race pending Render/Present messages.
+            // Ordering capture in that queue preserves identical evidence at
+            // different native speeds; ordinary frames incur no wait.
+            std::promise<void> done;auto completed=done.get_future();
+            onRenderThread([number,&done](bool active) {
+                try {
+                    if(!active) throw f355::Error("Menu capture canceled");
+                    capture(static_cast<u32>(number));done.set_value();
+                } catch(...) { done.set_exception(std::current_exception()); }
+            });
+            completed.get();
+        }
+    }
+}
+void input(f355::PadSample* states) {
+    init();
+    if (!enabled || closed) return;
+    const bool scripted=!(automaticSkip && next==actions.size()) && (!handoffFrame || currentFrame.load()<handoffFrame);
+    // Explicit plans own all input. The automatic startup pulse relinquishes
+    // control immediately after its release action, without further presses.
+#ifdef F355_NATIVE_INPUT
+    f355pad::poll(states, currentFrame.load(), scripted ? &current : nullptr);
+#else
+    if (scripted) current.apply(states);
+#endif
+    if (recorder) recorder->sample(states,currentFrame.load(),sh4_sched_now64());
+    if (!scripted) return;
+    ++polls;
+    if (!f355::input::liveReplay.verifying() && version==2 && next!=lastPolledAction) {
+        lastPolledAction=next;
+        std::lock_guard<std::mutex> lock(mutex);
+        fprintf(out,"{\"type\":\"input\",\"action_frame\":%u,\"frame\":%llu,\"poll\":%llu,\"buttons\":%u,\"steering\":%d,\"throttle\":%u,\"brake\":%u}\n",
+            current.frame,currentFrame.load(),polls,~states[0].kcode,states[0].fullAxes[0],states[0].halfAxes[1],states[0].halfAxes[0]);
+        fflush(out);
+    }
+}
+void finish() {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (closed) return;
+#ifdef F355_NATIVE_INPUT
+    f355pad::finish();
+#endif
+    if (out) {
+    fprintf(out,"{\"type\":\"end\",\"frames\":%llu,\"actions\":%zu,\"polls\":%llu,\"complete\":%s}\n",currentFrame.load(),next,polls,next==actions.size()?"true":"false");
+    const bool bad=ferror(out)!=0; const int status=fclose(out); out=nullptr;
+    if (bad || status) throw f355::Error("Cannot finish menu evidence");
+    }
+    if (recordOut) {
+        for (const auto& r:recorder->changes) {
+            const auto& a=r.action;
+            fprintf(recordOut,"{\"type\":\"input\",\"frame\":%u,\"poll\":%llu,\"cycles\":%llu,\"buttons\":%u,\"steering\":%d,\"throttle\":%u,\"brake\":%u}\n",
+                a.frame,r.poll,r.cycles,a.buttons,a.steering,a.throttle,a.brake);
+        }
+        fprintf(recordOut,"{\"type\":\"end\",\"frames\":%llu,\"polls\":%llu,\"changes\":%zu,\"dropped\":%llu,\"complete\":%s}\n",
+            currentFrame.load(),recorder->polls,recorder->changes.size(),recorder->dropped,
+            !recorder->changes.empty() && !recorder->dropped?"true":"false");
+        const bool bad=ferror(recordOut)!=0;const int status=fclose(recordOut);recordOut=nullptr;
+        if (bad || status) throw f355::Error("Cannot finish controller recording");
+    }
+    closed=true;
+}
+}

@@ -1,0 +1,31 @@
+# User-supplied discs and all extracted or generated game material.
+/chd/
+/private/
+*.chd
+*.gdi
+*.cue
+*.cdi
+*.iso
+*.bin
+*.afs
+*.raw
+
+# Player data. Recordings include both starting memory cards.
+*.sav
+*.sav.tmp
+player-*.previous
+player-*.previous.tmp
+*.f355state
+*.f355state.tmp
+*.f355rec
+*.f355rec.tmp
+
+# Downloaded tools, caches, and build outputs.
+/.tools/
+/build/
+__pycache__/
+*.pyc
+/CMakeUserPresets.json
+/.venv/
+/.pytest_cache/
+/.vs/
