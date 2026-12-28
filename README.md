@@ -5,8 +5,8 @@
 A native, widescreen static recompilation of *F355 Challenge – Passione Rossa*
 (Dreamcast, USA) for Windows x64.
 
-You supply your own disc image. Game files and generated C++ are excluded
-from this repository.
+You supply your own USA Dreamcast disc image.
+[Download and install](#download-and-install) · [Build from source](#build-from-source)
 
 <p align="center">
   <a href="docs/images/title.webp"><img src="docs/images/title.webp" width="26.4%" alt="F355 Challenge – Passione Rossa title screen"></a>
@@ -45,13 +45,21 @@ The same moment on the opening lap at Long Beach.
   <em>32:9 Superwide</em>
 </p>
 
-## Disc requirements
+## Download and install
 
-Use the **USA Dreamcast release (MK-0100)**. The launcher can import
-CHD, GDI, CUE/BIN and compatible CDI or ISO images.
-See [first run and controls](docs/playing.md).
+**[Windows x64 ZIP (0.1.0)](https://github.com/craigshaw/F355Recomp/releases/download/v0.1.0/F355Recomp-v0.1.0-Windows-x64.zip)**
+· [Release notes and checksum](https://github.com/craigshaw/F355Recomp/releases/tag/v0.1.0)
+
+1. Extract the ZIP to a writable folder and run `F355.exe`.
+2. Select your **USA Dreamcast disc image (MK-0100)** and choose **Install game files**.
+3. Create a driver or use the default, then choose **Play now**.
+
+The launcher accepts CHD, GDI, CUE/BIN and compatible CDI or ISO images.
+Allow 250 MiB for the import. [First run, controls and saves](docs/playing.md).
 
 ## Build from source
+
+Game files and generated C++ are excluded from this repository.
 
 Install Git, PowerShell 7, Python 3.11+ and Visual Studio 2026 Build Tools
 with C++ desktop development, the Windows SDK and CMake. CHD also needs 7-Zip.
