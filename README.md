@@ -1,5 +1,7 @@
 # F355 Recomp
 
+[![CI](https://github.com/craigshaw/F355Recomp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/craigshaw/F355Recomp/actions/workflows/ci.yml)
+
 A native, widescreen static recompilation of *F355 Challenge – Passione Rossa*
 (Dreamcast, USA) for Windows x64.
 

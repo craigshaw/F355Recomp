@@ -1,0 +1,55 @@
+name: CI
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repository:
+    name: Repository integrity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check tracked files, submodules and local links
+        run: python3 -B tools/check_repository.py
+      - name: Test repository checks
+        run: python3 -B tools/test.py repository
+
+  windows:
+    name: Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Fetch pinned dependencies
+        run: ./tools/bootstrap.ps1
+      - name: Run native tests
+        run: ./tools/build.ps1 -Target Checks -Jobs 4
+      - name: Build the SH-4 analysis helper
+        run: ./tools/build.ps1 -Target Analysis
+      - name: Build the floating-point emitter
+        run: ./tools/recomp/dream_live/build_emitter.ps1
+      - name: Run Python tests
+        run: python -B tools/test.py all
+      - name: Show build diagnostics
+        if: failure()
+        run: |
+          Get-ChildItem build/checks/*.log, private/recomp/static-v1/f355_analysis-*.log,
+            private/recomp/dream-fp-emitter-*.log -ErrorAction SilentlyContinue | ForEach-Object {
+              Write-Output "::group::$($_.Name)"
+              Get-Content -LiteralPath $_.FullName -Tail 60
+              Write-Output "::endgroup::"
+            }

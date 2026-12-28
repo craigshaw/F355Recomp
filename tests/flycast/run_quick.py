@@ -115,10 +115,10 @@ def verify(home):
     return dict(save=saved, resume=loaded, bytes=slot.stat().st_size, damaged_rejected=True)
 
 
-def run(exe=EXE):
+def run(exe=EXE, package=GAME):
     with tempfile.TemporaryDirectory(prefix="quick-", dir=PRIVATE) as temp:
         home = Path(temp)
-        stage(home, GAME, exe)
+        stage(home, package, exe)
         try:
             return verify(home)
         except Exception:
@@ -130,5 +130,9 @@ def run(exe=EXE):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--exe", type=Path, default=EXE)
-    print(json.dumps(run(parser.parse_args().exe.resolve(strict=True)), indent=2))
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--exe", type=Path, default=EXE)
+    source.add_argument("--install", type=Path, help="Use the executable and game files from this installation")
+    args = parser.parse_args()
+    exe = args.install / "F355.exe" if args.install else args.exe
+    print(json.dumps(run(exe.resolve(strict=True), args.install or GAME), indent=2))

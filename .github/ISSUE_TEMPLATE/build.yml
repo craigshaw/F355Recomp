@@ -1,0 +1,35 @@
+name: Build or installation issue
+description: Report a problem with dependencies, compilation, first launch or disc import.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Remove personal paths and usernames. Never attach disc images,
+        extracted files, generated C++, saves or recordings.
+  - type: input
+    id: build
+    attributes:
+      label: Version or Git commit
+      description: For a source build, run `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you try?
+      description: Include the command or launcher step and, if relevant, your disc region and image format.
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: First error or unexpected result
+      description: Paste the relevant lines from the terminal or build log.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows version and build tools
+      description: For source builds, include your Visual Studio, Python and PowerShell versions.

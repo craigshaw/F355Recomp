@@ -7,6 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = {
+    'repository': 'tests/repository',
     'recompiler': 'tests/recompiler',
     'discovery': 'tests/recompiler/discovery',
     'flycast': 'tests/flycast',
@@ -19,7 +20,7 @@ def main():
     args = parser.parse_args()
     env = os.environ.copy()
     env['PYTHONPATH'] = os.pathsep.join(str(ROOT/p) for p in
-        ('src/recompiler', 'src/recompiler/discovery', 'tools/flycast'))
+        ('src/recompiler', 'src/recompiler/discovery', 'tools/flycast', 'tools'))
     for name in SUITES if args.suite == 'all' else (args.suite,):
         result = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'discover',
             '-s', str(ROOT/SUITES[name]), '-p', args.pattern, '-v'], cwd=ROOT, env=env)

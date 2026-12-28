@@ -1,0 +1,32 @@
+name: Gameplay issue
+description: Report a game stop, incorrect behaviour, or a graphics, sound or control problem.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Keep disc files, saves, recordings and full diagnostic reports private.
+  - type: input
+    id: build
+    attributes:
+      label: Version or Git commit
+      description: For a source build, run `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can we reproduce it?
+      description: Include the mode, track, steps, expected result and what actually happened.
+    validations:
+      required: true
+  - type: input
+    id: address
+    attributes:
+      label: Untranslated code address
+      description: If the game stopped on uncovered code, copy just the address shown in the message.
+      placeholder: '0x…'
+  - type: input
+    id: setup
+    attributes:
+      label: Windows version, GPU, display mode and controller
+      placeholder: Windows 11, RTX 3060, 16:9, Xbox controller

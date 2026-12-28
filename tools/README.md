@@ -42,7 +42,11 @@ imports a disc, run the following after building.
 ./tools/flycast/package.ps1 -BuildDir build/DiscGame -Name F355-Setup -ImportOnFirstRun
 ```
 
-## Tests
+## Checks and tests
+
+[CI](../.github/workflows/ci.yml) checks every push and pull request.
+Run `python -B tools/check_repository.py` after staging changes to check
+tracked files, dependency locations and local documentation links.
 
 After [bootstrap](bootstrap.ps1), run the native and Python tests without a disc.
 Tests that need local fixtures skip when they are missing.
@@ -50,15 +54,20 @@ Tests that need local fixtures skip when they are missing.
 ```powershell
 ./tools/build.ps1 -Target Checks
 ./tools/build.ps1 -Target Analysis
+./tools/recomp/dream_live/build_emitter.ps1
 python -B tools/test.py all
 ```
 
+### Local gameplay checks
+
 The Game target checks the [runtime dependencies](../docs/flycast-research.md)
-and runs the machine tests. To start a Championship race with disposable
-saves, use the installation folder printed by the build.
+and runs the machine tests. Use the installation folder printed by the build
+to check the Championship grid and a save, restart, resume and damaged slot.
+These checks use disposable saves. Keep all game data and recordings local.
 
 ```powershell
 python -B tests/flycast/run_series.py grid --install private/F355-Test
+python -B tests/flycast/run_quick.py --install private/F355-Test
 ```
 
 ## Tools
