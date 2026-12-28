@@ -46,8 +46,8 @@ namespace {
 using namespace app;
 enum class Command { none, save, load };
 Command pending = Command::none;
-fs::path slot, directory;
-std::string identity;
+fs::path slotBase, directory;
+std::string identityBase;
 Recording* captureTarget = nullptr;
 const Recording* replay = nullptr;
 bool loaded = false, test = false, passed = false;
@@ -143,6 +143,15 @@ void restore(const char* data, size_t length, bool legacy = false) {
 // All calls run on the SDL thread with the emulation thread joined.
 // Keep the current machine available until a restore has fully succeeded.
 void transfer(bool load, bool& safe) {
+    // Resolve both at the point of use. F10 may have changed the view
+    // since startup. Preserve the existing filenames and snapshot headers.
+    const auto view = presentation::appliedView;
+    const bool ultra = view == presentation::View::superwide;
+    require(view == presentation::requestedView, "Wait for the camera to change");
+    const auto identity = identityBase +
+        (ultra ? "|superwide" : view == presentation::View::wide ? "|wide" : "|original");
+    auto slot = slotBase;
+    slot += ultra ? ".32x9.f355state" : ".f355state";
 #ifdef F355_NATIVE_CPU
     require(f355static::ready(), "Wait for the game to start");
     const std::string header = "F355QS02" + digest(identity);
@@ -186,10 +195,11 @@ void transfer(bool load, bool& safe) {
         captureTarget->snapshot = std::move(blob);
         captureTarget->initial = std::move(profile);
     }
-    if (captureTarget || replay)
-        input::liveReplay.start(replay != nullptr, f355menu::frameNumber());
-    if (replay)
+    if (captureTarget) input::liveReplay.start(false, f355menu::frameNumber(), view);
+    if (replay) {
+        replay->startPlayback(f355menu::frameNumber());
         f355trace::endAfter(replay->frames() + (replay->info.contains("stop") ? 1 : 0));
+    }
     f355menu::resumeInput();
     loaded = true;
 }
@@ -198,9 +208,9 @@ void transfer(bool load, bool& safe) {
 void configure(const fs::path& path, const std::string& key, const fs::path& run, const char* check,
                Recording* capture) {
     captureTarget = capture;
-    slot = path;
+    slotBase = path;
     directory = run;
-    identity = key;
+    identityBase = key;
     if (check) {
         test = true;
         const std::string spec(check);
@@ -225,14 +235,18 @@ void playback(const std::string& key, const fs::path& run, const Recording& sour
 bool resumed() { return loaded; }
 
 void request(bool load) {
-    if (!slot.empty() && pending == Command::none)
+    if (!slotBase.empty() && pending == Command::none)
         pending = load ? Command::load : Command::save;
 }
+
+// A quick key can arrive before the worker has applied a new view.
+void waitForScanout() { due = f355menu::frameNumber() + 1; }
 
 void pump() {
     if (pending == Command::none || !f355::session.running()) return;
     // Wait until the strict bootstrap has started, even on a cold launch.
-    if (f355menu::frameNumber() < (test ? due : 90)) return;
+    const auto now = f355menu::frameNumber();
+    if (now < due || (!test && now < 90)) return;
     const bool load = pending == Command::load;
     pending = Command::none;
     const auto start = std::chrono::steady_clock::now();

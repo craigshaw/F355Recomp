@@ -219,14 +219,23 @@ void frame()
     f355region::frame(frames);
 #ifdef F355_STANDALONE
     f355::presentation::offlineMenu(f355::device::ram(), RAM_SIZE);
+#ifdef F355_MACHINE
+    using namespace f355::presentation;
+    requestedView = f355::input::liveReplay.viewAtScanout(requestedView);
+    if (appliedView != requestedView && switchView(f355::device::ram(), RAM_SIZE, requestedView, drivingCamera)) {
+        appliedView = requestedView;
+        if (lockWideMenu && appliedView == View::original)
+            setWideRowLocked(f355::device::ram(), RAM_SIZE, false);
+        lockWideMenu = localMenus && appliedView != View::original;
+    }
+#endif
     if (f355::presentation::lockWideMenu)
-        f355::presentation::disableWideRow(f355::device::ram(), RAM_SIZE);
+        f355::presentation::setWideRowLocked(f355::device::ram(), RAM_SIZE, true);
 #endif
 #ifdef F355_GAME_WIDESCREEN
 #ifdef F355_MACHINE
-    using namespace f355::presentation;
-    f355::graphics::aspect(requestedView == View::original ? View::original
-        : selectView(f355::device::ram(), RAM_SIZE, requestedView == View::superwide ? &drivingCamera : nullptr));
+    f355::graphics::aspect(appliedView == View::original ? View::original
+        : selectView(f355::device::ram(), RAM_SIZE, appliedView == View::superwide ? &drivingCamera : nullptr));
 #else
     f355SelectAspect();
 #endif

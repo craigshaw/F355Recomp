@@ -41,7 +41,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     draft.fullscreen = draft.fitSuperwide = true;
     const Settings saved = draft;
     Controls panel;
-    auto render = [&](Section page, const wchar_t* name, const Settings* playing = nullptr) {
+    auto render = [&](Section page, const wchar_t* name, bool playing = false) {
         Bitmap image(width,height,PixelFormat32bppPARGB);
         std::vector<Command> commands;
         std::vector<RectF> targets;
@@ -68,7 +68,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
             expected.insert(expected.end(),3,Command::camera);
             expected.insert(expected.end(),2,Command::window);
             expected.insert(expected.end(),4,Command::resolution);
-            if ((playing ? *playing : draft).superwide()) expected.push_back(Command::limit);
+            if (draft.superwide()) expected.push_back(Command::limit);
             expected.insert(expected.end(),{Command::vsync,Command::fps});
         } else if (page == Section::controls) {
             expected.insert(expected.end(),{Command::inputPage,Command::inputPage,Command::reset});
@@ -111,11 +111,13 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     draft.view = View::wide;
     require(screen.drivingHeight(draft) == 960 && draft.renderSize(960) == L"1706 × 960", "Wide view");
     render(Section::display,L"wide.png");
-    // Changing next launch's view leaves this race's render choices intact.
-    render(Section::display,L"paused.png",&saved);
+    render(Section::display,L"paused.png",true);
     screen.window = {1600,900};
     draft.fullscreen = false;
-    require(screen.drivingHeight(draft.forSession(saved)) == 450,"Resized game window");
+    require(screen.drivingHeight(draft) == 960,"Wide view ignores Superwide limit");
+    draft.view = View::superwide;
+    require(screen.drivingHeight(draft) == 450,"Resized game window");
+    render(Section::display,L"paused-superwide.png",true);
     screen.window = {};
     draft.fullscreen = true;
     draft.view = View::original;

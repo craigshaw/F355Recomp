@@ -39,7 +39,7 @@ struct Launcher {
     const fs::path home;
     Settings& saved;
     Settings draft;
-    const Settings* playing;
+    const bool playing;
     LauncherArt art;
     std::unique_ptr<Bitmap> background;
     std::vector<ARGB> pixels;
@@ -73,8 +73,8 @@ struct Launcher {
     WPARAM dismissKey = 0;
     std::exception_ptr failure;
 
-    Launcher(const fs::path& home, Settings& prefs, const Settings* session = nullptr)
-        : home(home), saved(prefs), draft(prefs), playing(session) {
+    Launcher(const fs::path& home, Settings& prefs, bool inGame = false)
+        : home(home), saved(prefs), draft(prefs), playing(inGame) {
         if (playing) {
             page = preferences;
             previousPad = 0xffff;
@@ -939,10 +939,10 @@ bool launch(const fs::path& home, Settings& settings) {
     ui::Launcher launcher(home,settings);
     return launcher.run();
 }
-bool editSettings(HWND owner, Settings& preferences, const Settings& initial) {
+bool editSettings(HWND owner, Settings& preferences) {
     require(owner != nullptr,"Cannot locate the game window");
     ui::GraphicsSession graphics;
-    ui::Launcher launcher(executable().parent_path(),preferences,&initial);
+    ui::Launcher launcher(executable().parent_path(),preferences,true);
     return launcher.run(owner);
 }
 } // namespace f355::app

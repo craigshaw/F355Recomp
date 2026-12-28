@@ -52,9 +52,10 @@ static bool inGameSettings(Window& found, const std::filesystem::path& ini) {
     };
     auto open = [&] {
         const LPARAM bits = 1 | (MapVirtualKeyW(VK_F10,MAPVK_VK_TO_VSC) << 16);
-        return PostMessageW(found.game,WM_SYSKEYDOWN,VK_F10,bits) &&
-               PostMessageW(found.game,WM_SYSKEYUP,VK_F10,bits | 0xc0000000) &&
-               wait(true) && send(WM_PAINT);
+        // Key-up normally lands in the new focused window. Sending it
+        // to the game instead would mask a stuck F10 in SDL.
+        return PostMessageW(found.game,WM_SYSKEYDOWN,VK_F10,bits) && wait(true) &&
+               send(WM_SYSKEYUP,VK_F10,bits | 0xc0000000) && send(WM_PAINT);
     };
     auto click = [&](int x, int y) {
         RECT client{};
@@ -64,12 +65,12 @@ static bool inGameSettings(Window& found, const std::filesystem::path& ini) {
             && (!IsWindow(found.settings) || send(WM_PAINT));
     };
     auto value = [&](const wchar_t* key) { return GetPrivateProfileIntW(L"F355",key,999,ini.c_str()); };
-    if (!open() || !send(WM_SYSKEYUP,VK_F10) || !click(750,470) ||
+    if (!open() || !click(750,470) ||
         !send(WM_SYSKEYDOWN,VK_F10) || !send(WM_SYSKEYUP,VK_F10) || !wait(false)
         || value(L"RenderScale") != 1) return false;
     std::puts("F10 discarded changes and returned to the same game window");
     if (!open() || !click(971,386) || !click(750,470) || !click(405,565) || !click(892,565)
-        || !click(935,318) // Superwide next launch
+        || !click(935,318) // Superwide now, including its own F11 slot
         || !click(110,263) || !click(853,500) // Controls and steering dead zone
         || !click(559,65) || !click(607,310) || !send(WM_KEYDOWN,'T') // Keyboard, throttle
         || !click(120,340) || !click(671,455) // Audio, 50%
@@ -85,7 +86,7 @@ static bool inGameSettings(Window& found, const std::filesystem::path& ini) {
         !GetMonitorInfoW(MonitorFromWindow(found.game,MONITOR_DEFAULTTONEAREST),&monitor) ||
         size.right != monitor.rcMonitor.right-monitor.rcMonitor.left ||
         size.bottom != monitor.rcMonitor.bottom-monitor.rcMonitor.top) return false;
-    if (!click(625,470) || !send(WM_KEYDOWN,VK_ESCAPE) || !send(WM_KEYUP,VK_ESCAPE) ||
+    if (!click(625,450) || !send(WM_KEYDOWN,VK_ESCAPE) || !send(WM_KEYUP,VK_ESCAPE) ||
         !wait(false) || value(L"RenderScale") != 2)
         return false;
     if (!open() || !click(790,386) || !click(961,682) || !wait(false) || value(L"Fullscreen") != 0)
@@ -288,7 +289,7 @@ int wmain(int argc, wchar_t** argv) {
             return PostMessageW(found.game, WM_KEYDOWN, vk, bits)
                 && PostMessageW(found.game, WM_KEYUP, vk, bits | 0xc0000000);
         };
-        const auto slot = saves / L"quick-default.f355state";
+        const auto slot = saves / (settings ? L"quick-default.32x9.f355state" : L"quick-default.f355state");
         key('F');
         for (unsigned i = 0; i < 6 && !std::filesystem::exists(slot); ++i) {
             if (!key(VK_F11) || WaitForSingleObject(child.hProcess, 2000) != WAIT_TIMEOUT) break;

@@ -26,8 +26,25 @@ struct Recording {
         return n.get<unsigned>();
     }
 
+    void startPlayback(std::uint64_t origin) const {
+        input::liveReplay.start(true, origin);
+        if (info.contains("views"))
+            info.at("views").get_to(input::liveReplay.views);
+    }
+
     void validate() const {
         const auto limit = frames() + unsigned(!snapshot.empty());
+        if (info.contains("views")) {
+            const auto& changes = info.at("views");
+            require(changes.is_array(), "Invalid recording views");
+            std::uint64_t previous = 0;
+            for (const auto& change : changes) {
+                require(change.is_array() && change.size() == 2 && change[0].is_number_unsigned()
+                        && change[0] > previous && change[0] <= frames() && change[1].is_number_unsigned()
+                        && change[1] <= unsigned(presentation::View::superwide), "Invalid recording view change");
+                previous = change[0].get<std::uint64_t>();
+            }
+        }
         require(!info.contains("stop") || info.at("stop").is_object(), "Invalid recording stop");
         require(snapshot.size() <= maxSnapshot && (snapshot.empty() == !info.contains("snapshot_bytes")),
                 "Inconsistent recording origin");

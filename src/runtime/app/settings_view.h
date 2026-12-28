@@ -67,7 +67,7 @@ struct SettingsView {
     const Controls& controls;
     std::function<bool(RectF,Command,int)> registerButton;
     std::function<Text(int)> keyName;
-    const Settings* playing = nullptr;
+    bool playing = false;
     RectF picker{};
 
     bool add(RectF rect, Command cmd, int value) {
@@ -174,10 +174,8 @@ struct SettingsView {
     }
     void video() {
         using presentation::View;
-        const auto live = playing ? draft.forSession(*playing) : draft;
-        c.label(playing ? L"Driving view on next launch" : L"Driving view",{left-4,23,410,44},24,white,true);
-        const wchar_t* current = live.superwide() ? L"Driving now at 32:9" : live.wide() ? L"Driving now at 16:9" : L"Driving now at 4:3";
-        c.label(playing ? current : L"Menus stay at 4:3",{641,22,354,44},16,silver,false,StringAlignmentFar);
+        c.label(L"Driving view",{left-4,23,410,44},24,white,true);
+        c.label(L"Menus stay at 4:3",{641,22,354,44},16,silver,false,StringAlignmentFar);
         const float fraction = draft.superwide() ? 1.f : draft.wide() ? .5f : .375f;
         const float outside = span*(1-fraction)/2;
         if (outside > 0) {
@@ -203,8 +201,8 @@ struct SettingsView {
             c.outline({start,311,icons[i],14},color,1.6f);
             c.label(modes[i],{start+icons[i]+11,292,169,53},18,color,true);
         }
-        const auto size = display.client(live);
-        const float step = live.superwide() ? 67.f : 89.f;
+        const auto size = display.client(draft);
+        const float step = draft.superwide() ? 67.f : 89.f;
         float y = 357;
         c.label(L"Window mode",{left-3,y+3,300,28},20,white,true);
         Text info = draft.fullscreen ? L"Desktop  " : !playing ? L"Initial window  " :
@@ -216,14 +214,14 @@ struct SettingsView {
         y += step;
         c.line(left,y-5,right,y-5,divider,1);
         c.label(L"Render resolution",{left-3,y+3,280,28},20,white,true);
-        c.label(live.superwide() && live.fitSuperwide ? L"Maximum while driving" : L"Resolution while driving",
+        c.label(draft.superwide() && draft.fitSuperwide ? L"Maximum while driving" : L"Resolution while driving",
                 {left-3,y+32,280,24},15.5f,silver);
         for (int i=1; i<=4; ++i)
-            segment({float(582+125*(i-1)),y+6,123,46},Command::resolution,i,live.renderSize(i*480),draft.scale == i,16);
+            segment({float(582+125*(i-1)),y+6,123,46},Command::resolution,i,draft.renderSize(i*480),draft.scale == i,16);
         y += step;
-        if (live.superwide()) {
+        if (draft.superwide()) {
             c.line(left,y-5,right,y-5,divider,1);
-            toggle({left,y,span,57},Command::limit,L"Limit to screen size",display.explanation(live),live.fitSuperwide);
+            toggle({left,y,span,57},Command::limit,L"Limit to screen size",display.explanation(draft),draft.fitSuperwide);
             y += step;
         }
         c.line(left,y-5,right,y-5,divider,1);

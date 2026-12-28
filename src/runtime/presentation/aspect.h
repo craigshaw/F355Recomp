@@ -94,27 +94,45 @@ public:
         }
         return active;
     }
+
+    bool release(std::uint8_t* ram, std::size_t size) {
+        if (active) update(ram, size, false);
+        return !active;
+    }
 };
 inline DrivingCamera drivingCamera;
 
 // USA MK-0100. Wait for all four camera code paths to reference the same
 // screen option before touching RAM. Keep the menus' 3D previews at 4:3.
-inline View selectView(std::uint8_t* ram, std::size_t size, DrivingCamera* camera = nullptr) {
-    constexpr std::uint32_t option = 0x2a8aae;
+inline constexpr std::uint32_t screenOption = 0x2a8aae;
+inline bool validScreenOption(const std::uint8_t* ram, std::size_t size) {
     constexpr std::size_t literals[] = {0x46f90, 0x47078, 0x47134, 0x4a804};
-    if (size <= option || ram[option] > 1) return View::original;
+    if (size <= screenOption || ram[screenOption] > 1) return false;
     for (auto offset : literals) {
         std::uint32_t address;
         std::memcpy(&address, ram + offset, sizeof(address));
-        if (address != 0x0c000000 + option) return View::original; // little-endian host
+        if (address != 0x0c000000 + screenOption) return false; // little-endian host
     }
+    return true;
+}
+
+inline View selectView(std::uint8_t* ram, std::size_t size, DrivingCamera* camera = nullptr) {
+    if (!validScreenOption(ram, size)) return View::original;
     bool driving = false;
-    ram[option] = trackScene(ram, size, camera ? &driving : nullptr) ? 1 : 0;
+    ram[screenOption] = trackScene(ram, size, camera ? &driving : nullptr) ? 1 : 0;
     const bool enabled = camera && camera->update(ram, size, driving);
     float aspect;
     std::memcpy(&aspect, ram + 0x1a3be0, sizeof(aspect));
     if (enabled && nearValue(aspect, 2 * 1.6235412f)) return View::superwide;
-    return ram[option] && nearValue(aspect, 1.6235412f) ? View::wide : View::original;
+    return ram[screenOption] && nearValue(aspect, 1.6235412f) ? View::wide : View::original;
+}
+
+// Stop overriding the game's own screen option after returning to 4:3.
+// Undo all four 32:9 projection and visibility edits before leaving it.
+inline bool switchView(std::uint8_t* ram, std::size_t size, View next, DrivingCamera& camera) {
+    if (next != View::superwide && !camera.release(ram, size)) return false;
+    if (next == View::original && validScreenOption(ram, size)) ram[screenOption] = 0;
+    return true;
 }
 
 inline bool selectTrackAspect(std::uint8_t* ram, std::size_t size) {

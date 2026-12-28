@@ -112,7 +112,7 @@ extern "C" int SDLCALL f355Event(SDL_Event* e) {
 #include "../flycast/debug/f355_trace.h"
 
 namespace f355::app {
-static void pauseForSettings(Settings& preferences, const Settings& initial) {
+static void pauseForSettings(Settings& preferences) {
     session.stop();
     // F and Alt+Enter are session shortcuts. Reflect their current values
     // when editing, but persist them only on explicit save.
@@ -121,13 +121,20 @@ static void pauseForSettings(Settings& preferences, const Settings& initial) {
     const int cursor = SDL_ShowCursor(SDL_ENABLE);
     bool changed = false;
     try {
-        changed = editSettings(static_cast<HWND>(display::nativeWindow()), preferences, initial);
+        changed = editSettings(static_cast<HWND>(display::nativeWindow()), preferences);
     } catch (const std::exception& error) {
         graphics::notify(error.what(), 4000);
     }
+    // The native dialog can receive the key-up for SDL's opening F10.
+    // Otherwise SDL treats the next press as an auto-repeat.
+    SDL_ResetKeyboard();
     SDL_ShowCursor(cursor);
     if (changed) {
-        const auto live = preferences.forSession(initial).desktop(false);
+        if (presentation::requestedView != preferences.view) {
+            presentation::requestedView = preferences.view;
+            quick::waitForScanout();
+        }
+        const auto live = preferences.desktop(false);
         if (!display::apply(live)) graphics::notify("Could not switch window mode", 4000);
         sound::configure(display::nativeWindow(), live.volume);
         showCounter = live.showFPS;
@@ -156,7 +163,7 @@ void runDesktop(const Desktop& options, const SessionPaths& paths, const Setting
         while (!f355trace::stopRequested() && display::pump()) {
             if (settingsRequested && player) {
                 settingsRequested = false;
-                pauseForSettings(preferences, *player);
+                pauseForSettings(preferences);
                 continue;
             }
             if (session.render()) display::present();

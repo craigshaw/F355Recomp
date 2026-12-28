@@ -5,9 +5,10 @@ namespace f355::presentation {
 // These values are also the Widescreen setting in existing installations.
 enum class View { original = 0, wide = 1, superwide = 2 };
 
-// Fixed before the game threads start. The renderer receives the observed
-// view separately at scanout. Live sessions never enable camera captures.
+// F10 writes the request with the worker stopped. Only the game thread
+// updates the camera at scanout and publishes the observed view to DX11.
 inline View requestedView = View::wide;
+inline View appliedView = View::wide;
 inline int cameraCheckHeight = 0;
 
 // Round to the nearest even width for the DX11 main render target.

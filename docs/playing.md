@@ -33,9 +33,9 @@ screen size** reduces the work of rendering 32:9 without narrowing the view.
 | X / Y | X / Y | Z / S |
 
 Press **F10** during play to pause and open the launcher's Settings page.
-**Save & resume** applies render resolution, the Superwide screen limit,
-fullscreen, VSync, the frame counter, volume and controls immediately.
-The driving view, launcher and recording preferences take effect on the
+**Save & resume** applies the driving view, render resolution, Superwide
+screen limit, fullscreen, VSync, frame counter, volume and controls immediately.
+**Skip launcher** and **Record sessions for diagnostics** take effect on the
 next launch. Press **F10** again or choose **Cancel** to discard changes.
 
 Use **Settings → Controls** to remap inputs. **Gamepad** shows live readings
@@ -50,9 +50,10 @@ Each driver has separate memory cards. Back up `saves/` with the game closed.
 - **Progress** — Choose **Save Game → A1 → Yes**, wait for **Data saved**,
   then exit normally. Load car setups separately in **Car Setting → Load**.
 - **Quick save** — Press **F11** to replace the current slot and **F12** to
-  resume. Use the same driver, Windows account, build and view. Superwide
-  has its own slot. Save again after a card write, as older snapshots can
-  no longer restore the changed cards.
+  resume. Use the same driver, Windows account, build and view. **F11**
+  uses the view active when you save. Superwide has its own slot. Original
+  and Wide share one. Save again after a card write, as older snapshots
+  can no longer restore the changed cards.
 
 ## Reporting a problem
 
