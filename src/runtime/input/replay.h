@@ -2,14 +2,18 @@
 #pragma once
 #include "controller.h"
 #include "plan.h"
+#include "../presentation/view.h"
 #include <new>
 #include <string>
+#include <vector>
 
 namespace f355::input {
 
 // Keep actual port A changes in memory, including the intro pulse.
 // No filesystem access or game instruction hooks on the input path.
 class Replay {
+    using View = presentation::View;
+    std::size_t nextView = 0;
     std::string data;
     State held{};
     std::uint64_t last = 0, origin = 0;
@@ -25,8 +29,15 @@ class Replay {
     }
 
 public:
-    void start(bool verifying = false, std::uint64_t afterFrame = 0) {
+    // A camera change affects the game code that runs after this scanout.
+    // Keep its frame relative to the same origin as the input recording.
+    using ViewChanges = std::vector<std::array<unsigned,2>>;
+    View initialView = View::wide;
+    ViewChanges views;
+
+    void start(bool verifying = false, std::uint64_t afterFrame = 0, View view = View::wide) {
         *this = Replay{};
+        initialView = view;
         origin = afterFrame;
         active = true;
         playback = verifying;
@@ -34,6 +45,19 @@ public:
             data.assign("F355MN02");
             word(0);
         }
+    }
+
+    View viewAtScanout(View requested) {
+        if (!active || lost) return requested;
+        const auto frame = clock + 1;
+        if (playback) {
+            if (nextView < views.size() && views[nextView][0] == frame)
+                return View(views[nextView++][1]);
+        } else if (requested != (views.empty() ? initialView : View(views.back()[1]))) {
+            try { views.push_back({unsigned(frame),unsigned(requested)}); }
+            catch (const std::bad_alloc&) { lost = true; }
+        }
+        return requested;
     }
 
     // Plan rows are one-based. A load can land between a scanout and

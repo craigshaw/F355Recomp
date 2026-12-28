@@ -3,10 +3,12 @@
 #include <SDL.h>
 #include "quick.h"
 #ifdef F355_MACHINE
+#include "settings.h"
 #include "../av/display.h"
+#include "../av/graphics.h"
 #include "../av/sound.h"
 namespace {
-bool checking, showCounter;
+bool checking, showCounter, settingsRequested;
 void displayCounter(bool enabled) {
     showCounter = enabled;
     f355::display::counter(enabled);
@@ -33,8 +35,8 @@ namespace { std::string content; }
 #endif
 
 #ifdef F355_NATIVE_DEVICES
-void f355::app::runDesktop(const Desktop& options, const SessionPaths& paths, bool test) {
-    checking = test;
+void f355::app::runDesktop(const Desktop& options, const SessionPaths& paths, const Settings* player) {
+    checking = !player;
     showCounter = options.showFPS;
     runF355Window(options, paths, attachOverlay);
 }
@@ -75,19 +77,22 @@ extern "C" void SDLCALL f355Title(SDL_Window* window, const char*) {
 #endif // F355_MACHINE
 
 // F355 reads XInput and keyboard state independently. Keep window events
-// and Alt+Enter. Only interactive sessions accept quick slot hotkeys.
+// and Alt+Enter. Only interactive sessions accept player shortcuts.
 extern "C" int SDLCALL f355Event(SDL_Event* e) {
     if (!e) return SDL_PollEvent(nullptr);
     f355::quick::pump();
     while (SDL_PollEvent(e)) {
         if (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) {
-            if (!checking && e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_ESCAPE) {
+            if (!checking && e->type == SDL_KEYDOWN && !e->key.repeat && e->key.keysym.sym == SDLK_ESCAPE) {
                 e->type = SDL_QUIT;
                 return 1;
             }
             if (!checking && e->type == SDL_KEYDOWN && !e->key.repeat &&
                 !(e->key.keysym.mod & (KMOD_ALT | KMOD_CTRL | KMOD_SHIFT | KMOD_GUI))) {
                 if (e->key.keysym.sym == SDLK_f) displayCounter(!showCounter);
+#ifdef F355_MACHINE
+                if (e->key.keysym.sym == SDLK_F10) settingsRequested = true;
+#endif
                 if (e->key.keysym.sym == SDLK_F11) f355::quick::request(false);
                 if (e->key.keysym.sym == SDLK_F12) f355::quick::request(true);
             }
@@ -106,10 +111,45 @@ extern "C" int SDLCALL f355Event(SDL_Event* e) {
 #include "session.h"
 #include "../flycast/debug/f355_trace.h"
 
-void f355::app::runDesktop(const Desktop& options, const SessionPaths& paths, bool test) {
-    checking = test;
+namespace f355::app {
+static void pauseForSettings(Settings& preferences) {
+    session.stop();
+    // F and Alt+Enter are session shortcuts. Reflect their current values
+    // when editing, but persist them only on explicit save.
+    preferences.showFPS = showCounter;
+    preferences.fullscreen = display::fullscreen();
+    const int cursor = SDL_ShowCursor(SDL_ENABLE);
+    bool changed = false;
+    try {
+        changed = editSettings(static_cast<HWND>(display::nativeWindow()), preferences);
+    } catch (const std::exception& error) {
+        graphics::notify(error.what(), 4000);
+    }
+    // The native dialog can receive the key-up for SDL's opening F10.
+    // Otherwise SDL treats the next press as an auto-repeat.
+    SDL_ResetKeyboard();
+    SDL_ShowCursor(cursor);
+    if (changed) {
+        if (presentation::requestedView != preferences.view) {
+            presentation::requestedView = preferences.view;
+            quick::waitForScanout();
+        }
+        const auto live = preferences.desktop(false);
+        if (!display::apply(live)) graphics::notify("Could not switch window mode", 4000);
+        sound::configure(display::nativeWindow(), live.volume);
+        showCounter = live.showFPS;
+    }
+    input::resumeWindows(preferences.bindings);
+    displayCounter(showCounter);
+    session.start();
+}
+
+void runDesktop(const Desktop& options, const SessionPaths& paths, const Settings* player) {
+    checking = !player;
+    settingsRequested = false;
+    Settings preferences = player ? *player : Settings{};
     showCounter = options.showFPS;
-    display::open(options, paths, test);
+    display::open(options, paths, checking);
     std::exception_ptr failure;
     auto cleanup = [&](auto fn) {
         try { fn(); }
@@ -120,8 +160,14 @@ void f355::app::runDesktop(const Desktop& options, const SessionPaths& paths, bo
         sound::configure(display::nativeWindow(), options.volume);
         session.loadGame(paths.index.u8string().c_str());
         session.start();
-        while (!f355trace::stopRequested() && display::pump())
+        while (!f355trace::stopRequested() && display::pump()) {
+            if (settingsRequested && player) {
+                settingsRequested = false;
+                pauseForSettings(preferences);
+                continue;
+            }
             if (session.render()) display::present();
+        }
     } catch (...) {
         failure = std::current_exception();
     }
@@ -133,4 +179,5 @@ void f355::app::runDesktop(const Desktop& options, const SessionPaths& paths, bo
     cleanup(display::close);
     if (failure) std::rethrow_exception(failure);
 }
+} // namespace f355::app
 #endif

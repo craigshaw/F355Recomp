@@ -36,6 +36,8 @@ int timer() {
 #ifndef F355_REAL_GRAPHICS
 namespace f355::display {
 void* nativeWindow() { return nullptr; }
+bool fullscreen() { throw std::logic_error("Unexpected interactive settings"); }
+bool apply(const app::Desktop&) { throw std::logic_error("Unexpected display change"); }
 void open(const app::Desktop&, const app::SessionPaths&, bool test) { check(test); }
 void begin() {}
 bool pump() {
@@ -284,7 +286,7 @@ int main(int argc, char** argv) {
             events().listen(event, [](Event e, void*) { eventsSeen.push_back(e); });
         app::SessionPaths paths;
         paths.index = std::filesystem::u8path(argv[1]);
-        app::runDesktop({}, paths, true);
+        app::runDesktop({}, paths, nullptr);
         check(eventsSeen == expected);
 #endif
     } catch (const std::exception& e) {

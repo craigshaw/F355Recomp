@@ -48,17 +48,20 @@ int main() {
     store(0x16ecb0, 0x0c0ac880);
     store(0x16e608, 1);
     expected = ram;
-    check(!disableWideRow(ram.data(), 0x16ecb3));
+    check(!setWideRowLocked(ram.data(), 0x16ecb3, true));
     for (unsigned offset : {0xac254, 0xac97c, 0xac138, 0xac890, 0x16ecb0, 0x16e608}) {
         ram[offset] ^= 1;
-        check(!disableWideRow(ram.data(), ram.size()));
+        check(!setWideRowLocked(ram.data(), ram.size(), true));
         ram[offset] ^= 1;
         check(ram == expected);
     }
-    check(disableWideRow(ram.data(), ram.size()));
-    check(!disableWideRow(ram.data(), ram.size()));
+    const auto unlocked = ram;
+    check(setWideRowLocked(ram.data(), ram.size(), true));
+    check(!setWideRowLocked(ram.data(), ram.size(), true));
     std::uint32_t one = 0x0c16e608;
     for (unsigned offset : {0xac254, 0xac97c})
         std::memcpy(expected.data() + offset, &one, sizeof(one));
     check(ram == expected);
+    check(setWideRowLocked(ram.data(), ram.size(), false));
+    check(ram == unlocked && !setWideRowLocked(ram.data(), ram.size(), false));
 }

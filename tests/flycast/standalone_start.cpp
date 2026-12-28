@@ -13,6 +13,7 @@ struct Window {
     DWORD pid;
     HWND game = nullptr;
     HWND launcher = nullptr;
+    HWND settings = nullptr;
 };
 
 static BOOL CALLBACK findWindow(HWND hwnd, LPARAM param) {
@@ -26,14 +27,79 @@ static BOOL CALLBACK findWindow(HWND hwnd, LPARAM param) {
             found.game = hwnd;
         if (std::wstring(title) == L"F355 Launcher")
             found.launcher = hwnd;
+        if (std::wstring(title) == L"F355 Settings")
+            found.settings = hwnd;
     }
     return TRUE;
+}
+
+static bool inGameSettings(Window& found, const std::filesystem::path& ini) {
+    auto wait = [&](bool open) {
+        for (int i = 0; i < 120; ++i) {
+            Sleep(50);
+            found.launcher = nullptr;
+            found.settings = nullptr;
+            EnumWindows(findWindow, reinterpret_cast<LPARAM>(&found));
+            if (!IsWindow(found.game) || found.launcher) return false;
+            if (!open && !found.settings && IsWindowEnabled(found.game)) return true;
+            if (open && found.settings && !IsWindowEnabled(found.game) &&
+                    GetWindow(found.settings,GW_OWNER) == found.game) return true;
+        }
+        return false;
+    };
+    auto send = [&](UINT msg, WPARAM key = 0, LPARAM bits = 0) {
+        return SendMessageTimeoutW(found.settings,msg,key,bits,SMTO_ABORTIFHUNG,3000,nullptr) != 0;
+    };
+    auto open = [&] {
+        const LPARAM bits = 1 | (MapVirtualKeyW(VK_F10,MAPVK_VK_TO_VSC) << 16);
+        // Key-up normally lands in the new focused window. Sending it
+        // to the game instead would mask a stuck F10 in SDL.
+        return PostMessageW(found.game,WM_SYSKEYDOWN,VK_F10,bits) && wait(true) &&
+               send(WM_SYSKEYUP,VK_F10,bits | 0xc0000000) && send(WM_PAINT);
+    };
+    auto click = [&](int x, int y) {
+        RECT client{};
+        if (!GetClientRect(found.settings,&client)) return false;
+        LPARAM point = MAKELPARAM(MulDiv(x,client.right,1120),MulDiv(y,client.bottom,732));
+        return send(WM_LBUTTONDOWN,MK_LBUTTON,point) && send(WM_LBUTTONUP,0,point)
+            && (!IsWindow(found.settings) || send(WM_PAINT));
+    };
+    auto value = [&](const wchar_t* key) { return GetPrivateProfileIntW(L"F355",key,999,ini.c_str()); };
+    if (!open() || !click(750,470) ||
+        !send(WM_SYSKEYDOWN,VK_F10) || !send(WM_SYSKEYUP,VK_F10) || !wait(false)
+        || value(L"RenderScale") != 1) return false;
+    std::puts("F10 discarded changes and returned to the same game window");
+    if (!open() || !click(971,386) || !click(750,470) || !click(405,565) || !click(892,565)
+        || !click(935,318) // Superwide now, including its own F11 slot
+        || !click(110,263) || !click(853,500) // Controls and steering dead zone
+        || !click(559,65) || !click(607,310) || !send(WM_KEYDOWN,'T') // Keyboard, throttle
+        || !click(120,340) || !click(671,455) // Audio, 50%
+        || !click(120,417) || !click(600,530) // Recording off next launch
+        || !click(961,682) || !wait(false)) return false;
+    if (value(L"Fullscreen") != 1 || value(L"RenderScale") != 2 || value(L"VSync") != 0 ||
+        value(L"ShowFPS") != 1 || value(L"Widescreen") != 2 || value(L"DeadZone") != 20 ||
+        value(L"Key11") != 'T' || value(L"Volume") != 50 || value(L"RecordGameplay") != 0) return false;
+    if (!open()) return false;
+    RECT size{};
+    MONITORINFO monitor{sizeof(monitor)};
+    if (!GetClientRect(found.game,&size) ||
+        !GetMonitorInfoW(MonitorFromWindow(found.game,MONITOR_DEFAULTTONEAREST),&monitor) ||
+        size.right != monitor.rcMonitor.right-monitor.rcMonitor.left ||
+        size.bottom != monitor.rcMonitor.bottom-monitor.rcMonitor.top) return false;
+    if (!click(625,450) || !send(WM_KEYDOWN,VK_ESCAPE) || !send(WM_KEYUP,VK_ESCAPE) ||
+        !wait(false) || value(L"RenderScale") != 2)
+        return false;
+    if (!open() || !click(790,386) || !click(961,682) || !wait(false) || value(L"Fullscreen") != 0)
+        return false;
+    std::puts("In-game display, controls, volume, next-launch preferences and Esc passed");
+    return true;
 }
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 2 || argc > 3) return 2;
     const std::wstring mode = argc == 3 ? argv[2] : L"";
-    const bool quick = mode == L"quick-recording";
+    const bool settings = mode == L"settings";
+    const bool quick = settings || mode == L"quick-recording";
     const bool driver = mode == L"driver";
     const bool gamepad = mode == L"gamepad";
     const bool superwide = mode == L"superwide";
@@ -43,7 +109,7 @@ int wmain(int argc, wchar_t** argv) {
     if (exe.filename() != L"F355.exe" || !std::filesystem::exists(exe)) return 2;
     // The hotkey check writes a new default slot. Never use an existing profile.
     const auto saves = exe.parent_path() / L"saves";
-    if ((driver || gamepad) && std::filesystem::exists(exe.parent_path() / L"settings.ini")) return 14;
+    if ((driver || gamepad || settings) && std::filesystem::exists(exe.parent_path() / L"settings.ini")) return 14;
     if ((driver || gamepad || quick || superwide) && (std::filesystem::exists(saves) ||
                   std::filesystem::exists(exe.parent_path() / L"recordings"))) return 14;
     wchar_t cwd[MAX_PATH];
@@ -199,6 +265,11 @@ int wmain(int argc, wchar_t** argv) {
     found.game = nullptr;
     EnumWindows(findWindow, reinterpret_cast<LPARAM>(&found));
     if (!found.game) return 7;
+    if (settings && !inGameSettings(found,exe.parent_path() / L"settings.ini")) {
+        if (found.settings) PostMessageW(found.settings,WM_CLOSE,0,0);
+        PostMessageW(found.game,WM_CLOSE,0,0);
+        return 23;
+    }
     if (superwide) {
         RECT size{};
         MONITORINFO monitor{sizeof(MONITORINFO)};
@@ -218,7 +289,7 @@ int wmain(int argc, wchar_t** argv) {
             return PostMessageW(found.game, WM_KEYDOWN, vk, bits)
                 && PostMessageW(found.game, WM_KEYUP, vk, bits | 0xc0000000);
         };
-        const auto slot = saves / L"quick-default.f355state";
+        const auto slot = saves / (settings ? L"quick-default.32x9.f355state" : L"quick-default.f355state");
         key('F');
         for (unsigned i = 0; i < 6 && !std::filesystem::exists(slot); ++i) {
             if (!key(VK_F11) || WaitForSingleObject(child.hProcess, 2000) != WAIT_TIMEOUT) break;

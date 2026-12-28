@@ -111,9 +111,8 @@ Json files(const Directory& dir) {
     return result;
 }
 
-std::string snapshotKey(const std::string& name, const Settings& settings) {
-    const char* aspect = settings.superwide() ? "|superwide" : settings.wide() ? "|wide" : "|original";
-    return name + "|" + indexHash + "|" + F355_KERNEL_SHA256 + aspect;
+std::string snapshotKey(const std::string& name) {
+    return name + "|" + indexHash + "|" + F355_KERNEL_SHA256;
 }
 
 bool Session::options(int argc, char** argv) {
@@ -127,7 +126,7 @@ bool Session::options(int argc, char** argv) {
         if ((mode == Startup::launcher || needsImport(home)) && !launch(home, settings)) return false;
         if (!fs::exists(ini)) settings.save(ini);
         input::configureWindows(settings.bindings);
-        if (settings.recordGameplay) input::liveReplay.start();
+        if (settings.recordGameplay) input::liveReplay.start(false, 0, settings.view);
         name = settings.profile;
         run = home / "cache/last";
         runtime = home / "cache/host";
@@ -161,10 +160,11 @@ bool Session::options(int argc, char** argv) {
             plan = run / "input-plan.bin";
             require(fs::create_directories(run), "Choose a fresh replay name");
             write(plan, recording.plan);
-            input::liveReplay.start(true);
-            if (!recording.snapshot.empty()) {
+            if (recording.snapshot.empty()) recording.startPlayback(0);
+            else {
+                input::liveReplay.start(true); // Delay view changes until the snapshot loads.
                 auto driver = token(info.at("profile").get<std::string>());
-                quick::playback(snapshotKey(driver, settings), run, recording);
+                quick::playback(snapshotKey(driver), run, recording);
             }
             return true;
         }
@@ -202,16 +202,15 @@ bool Session::options(int argc, char** argv) {
         std::string action = test ? argv[7] : "";
         captureCheck = test && action.rfind("record@", 0) == 0;
         if (captureCheck) action.replace(0, 6, "load");
-        const auto suffix = settings.superwide() ? ".32x9.f355state" : ".f355state";
-        quick::configure(profile.parent_path() / ("quick-" + name + suffix),
-            snapshotKey(name, settings), run, test ? action.c_str() : nullptr,
+        quick::configure(profile.parent_path() / ("quick-" + name),
+            snapshotKey(name), run, test ? action.c_str() : nullptr,
             (captureCheck || (!test && settings.recordGameplay)) ? &recording : nullptr);
     }
     return true;
 }
 
 void Session::prepare() {
-    presentation::requestedView = settings.view;
+    presentation::appliedView = presentation::requestedView = settings.view;
     presentation::lockWideMenu = settings.wide() && (playback
         ? recording.info.value("wide_menu_locked", false) : presentation::localMenus);
     verify(index);
@@ -313,12 +312,14 @@ void Session::completeRecording() {
     const auto& capture = input::liveReplay;
     require(!capture.failed(), "Recording capacity exceeded or input timeline incomplete");
     recording.plan = capture.plan();
-    recording.info = {{"utc", timestamp()}, {"frames", capture.frames()}, {"wide", settings.wide()},
-        {"local_menus", presentation::localMenus}, {"wide_menu_locked", presentation::lockWideMenu},
+    const bool wide = capture.initialView != presentation::View::original;
+    recording.info = {{"utc", timestamp()}, {"frames", capture.frames()}, {"wide", wide},
+        {"local_menus", presentation::localMenus}, {"wide_menu_locked", wide && presentation::localMenus},
         {"fingerprint", capture.fingerprint()}, {"file_index_sha256", indexHash},
         {"flash_seed_sha256", flashHash}, {"rtc_seed", rtcSeed}, {"kernel_sha256", F355_KERNEL_SHA256},
         {"executable_sha256", fileDigest(exe)}};
-    if (settings.superwide()) recording.info["superwide"] = true;
+    if (capture.initialView == presentation::View::superwide) recording.info["superwide"] = true;
+    if (!capture.views.empty()) recording.info["views"] = capture.views;
     if (!recording.snapshot.empty()) {
         recording.info["profile"] = name;
         recording.info["snapshot_bytes"] = recording.snapshot.size();
@@ -386,8 +387,9 @@ void Session::finish() {
                 const auto data = settings.recordGameplay ? input::liveReplay.plan() : std::string{};
                 Json details{{"schema", 1}, {"utc", timestamp()}, {"execution", cpu},
                     {"kernel_sha256", F355_KERNEL_SHA256}, {"executable_sha256", fileDigest(exe)},
-                    {"profile", name}, {"initial_cards", recordingCards()}, {"wide", settings.wide()},
-                    {"superwide", settings.superwide()},
+                    {"profile", name}, {"initial_cards", recordingCards()},
+                    {"wide", presentation::appliedView != presentation::View::original},
+                    {"superwide", presentation::appliedView == presentation::View::superwide},
                     {"resumed", quick::resumed()},
                     {"profile_sha256", previous.empty() ? "" : digest(previous)},
                     {"recording_enabled", settings.recordGameplay},
@@ -495,7 +497,7 @@ extern "C" int SDL_main(int argc, char** argv) {
             desktop.fitSuperwide = game.settings.fitSuperwide;
             desktop.fullscreen = desktop.fitSuperwide;
         }
-        runDesktop(desktop, {game.index, game.runtime / "data", game.run}, game.test);
+        runDesktop(desktop, {game.index, game.runtime / "data", game.run}, game.test ? nullptr : &game.settings);
 #else
         require(runHardware(argc, argv, game.index.u8string(), game.test, game.settings.showFPS) == 0,
                 "Game host failed");

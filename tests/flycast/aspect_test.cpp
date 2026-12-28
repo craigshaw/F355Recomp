@@ -255,6 +255,22 @@ int main() {
     check(ratio(0x4a818) == 4.f/3);
     store(0x1a3be0, 3.2470824f);
     check(observe() == View::superwide && option == 1);
+    // F10 during the same race. No partial restoration on a mismatch.
+    store(0x4a814, 0.f);
+    check(!switchView(ram.data(),ram.size(),View::wide,probe));
+    check(ratio(0x46f9c) == 32.f/9 && option == 1);
+    store(0x4a814, 32.f/9);
+    check(switchView(ram.data(),ram.size(),View::wide,probe));
+    for (auto offset : {0x46f9c, 0x47084, 0x47140, 0x4a814}) check(ratio(offset) == 16.f/9);
+    store(0x1a3be0, 1.6235412f);
+    check(selectTrackAspect(ram.data(),ram.size()) && option == 1);
+    check(switchView(ram.data(),ram.size(),View::original,probe) && option == 0);
+    check(switchView(ram.data(),ram.size(),View::superwide,probe));
+    store(0x1a3be0, 3.2470824f);
+    check(observe() == View::superwide && option == 1);
+    check(switchView(ram.data(),ram.size(),View::original,probe));
+    check(option == 0 && ratio(0x4a814) == 16.f/9);
+    check(observe() == View::superwide && option == 1);
     // Start suspends the player alongside opponents and other tasks.
     store(0x42c, 0x0c020ee0u);
     store(0x414, 44u);

@@ -49,6 +49,34 @@ int main() {
     check(resumed.pack().substr(0, 8) == "F355RC02" && replay.snapshot == resumed.snapshot
           && replay.initial == resumed.initial && replay.plan == resumed.plan
           && read(longest, good.size()) == good);
+    using f355::presentation::View;
+    live.start(false,310,View::superwide);
+    for (auto view : {View::superwide, View::wide, View::wide, View::original}) {
+        check(live.viewAtScanout(view) == view);
+        live.scanout(311 + live.frames(),0,0);
+    }
+    check(live.initialView == View::superwide && live.views == f355::input::Replay::ViewChanges{{2,1},{4,0}});
+    auto edited = resumed;
+    edited.info["frames"] = 4u;
+    edited.info["views"] = live.views;
+    write(latest,edited.pack());
+    Recording::load(latest).startPlayback(90);
+    const auto& changes = f355::input::liveReplay.views;
+    check(changes == live.views);
+    View current = View::superwide;
+    for (auto expected : {View::superwide, View::wide, View::wide, View::original}) {
+        auto& player = f355::input::liveReplay;
+        current = player.viewAtScanout(current);
+        check(current == expected);
+        player.scanout(91 + player.frames(),0,0);
+    }
+    live.start(false,555,View::original);
+    check(live.initialView == View::original && live.views.empty());
+    for (const auto& invalid : std::vector<f355::input::Replay::ViewChanges>{
+            {{1,3}}, {{0,1}}, {{5,0}}, {{1,1},{1,2}}, {{3,0},{2,2}}}) {
+        edited.info["views"] = invalid;
+        rejects([&] { edited.pack(); });
+    }
     auto bad = resumed;
     bad.info["snapshot_bytes"] = 6u;
     rejects([&] { bad.publish(root); });

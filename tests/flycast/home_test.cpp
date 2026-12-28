@@ -41,7 +41,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     draft.fullscreen = draft.fitSuperwide = true;
     const Settings saved = draft;
     Controls panel;
-    auto render = [&](Section page, const wchar_t* name) {
+    auto render = [&](Section page, const wchar_t* name, bool playing = false) {
         Bitmap image(width,height,PixelFormat32bppPARGB);
         std::vector<Command> commands;
         std::vector<RectF> targets;
@@ -60,7 +60,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
                 if (k >= VK_LEFT && k <= VK_DOWN) return arrows[k-VK_LEFT];
                 if (k == VK_RETURN) return L"Enter";
                 return Text(1,wchar_t(k));
-            }};
+            },playing};
             view.draw(artwork);
         }
         std::vector<Command> expected(4,Command::section);
@@ -111,6 +111,15 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     draft.view = View::wide;
     require(screen.drivingHeight(draft) == 960 && draft.renderSize(960) == L"1706 × 960", "Wide view");
     render(Section::display,L"wide.png");
+    render(Section::display,L"paused.png",true);
+    screen.window = {1600,900};
+    draft.fullscreen = false;
+    require(screen.drivingHeight(draft) == 960,"Wide view ignores Superwide limit");
+    draft.view = View::superwide;
+    require(screen.drivingHeight(draft) == 450,"Resized game window");
+    render(Section::display,L"paused-superwide.png",true);
+    screen.window = {};
+    draft.fullscreen = true;
     draft.view = View::original;
     require(draft.renderSize(960) == L"1280 × 960", "Original view");
     render(Section::display,L"original.png");

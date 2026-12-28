@@ -138,6 +138,23 @@ static void testDevices() {
     check(calls == 1 && live.active == 4);
 }
 
+static void testSettingsResume() {
+    ResumeInput input;
+    Bindings bindings;
+    std::swap(bindings.keys[4],bindings.keys[11]); // Enter now accelerates.
+    bindings.gamepad.bind(0,1);
+    bindings.gamepad.rightStick = true;
+    auto enter = [](int key) { return key == 13; };
+    auto released = [](int) { return false; };
+    PadSample held{0x1010,0,32767,0,255};
+    input.suppress(bindings,enter,held);
+    check(report(input.sample(bindings,enter,held)) == report({0,32767,0,65535}));
+    held.buttons |= 0x2000;
+    check(input.sample(bindings,enter,held).buttons == A);
+    check(report(input.sample(bindings,released,{})) == report({}));
+    check(report(input.sample(bindings,enter,held)) == report({A|B|Start,32767,65535,65535}));
+}
+
 static void testHandoff() {
     Source source;
     unsigned reads = 0;
@@ -154,5 +171,6 @@ int main() {
     testBindings();
     testGamepad();
     testDevices();
+    testSettingsResume();
     testHandoff();
 }

@@ -5,8 +5,8 @@
 #include <string>
 
 namespace f355::app {
-// Passed once, before SDL or any device worker starts. Automated runs
-// always use the same presentation profile, regardless of settings.ini.
+// Window dimensions are initial sizes. Changing render scale during play
+// must leave a manually sized window alone.
 struct Desktop {
     int width = 640, height = 480, resolution = 480, volume = 100;
     bool fullscreen = false, vsync = true, showFPS = false, fitSuperwide = false;
@@ -20,5 +20,7 @@ struct SessionPaths {
         return data / name;
     }
 };
-void runDesktop(const Desktop& options, const SessionPaths& paths, bool checking);
+struct Settings;
+// Automated runs have no player preferences or interactive shortcuts.
+void runDesktop(const Desktop& options, const SessionPaths& paths, const Settings* player);
 } // namespace f355::app
