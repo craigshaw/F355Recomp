@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -91,19 +92,29 @@ struct CourseMap {
     }
 };
 
-// TIME EXTENSION and REVERSE each span two adjacent 128 x 32 strips.
-// Their left halves overlap the timing/standings classification regions.
+// Centred messages use strips up to 128 x 32. Match the whole row before
+// its left edge can be mistaken for a lap time or position.
 template<class Vertex>
-bool layoutRaceMessage(Vertex* v, std::size_t remaining, float scale) {
-    if (remaining < 8 || v->z != 50 || std::abs(v->x - 192) > 0.001f) return false;
+unsigned layoutRaceMessage(Vertex* v, std::size_t remaining, float scale) {
+    if (remaining < 4 || v->z != 50) return 0;
     const float bottom = v->y;
-    if (std::abs(bottom - 132) > 0.001f && std::abs(bottom - 172) > 0.001f) return false;
-    for (int j = 0; j < 8; ++j) {
-        if (v[j].z != 50 || std::abs(v[j].x - (192 + 128 * (j / 4 + j % 2))) > 0.001f
-            || std::abs(v[j].y - (j % 4 < 2 ? bottom : bottom - 32)) > 0.001f) return false;
+    auto at = [bottom](float y) { return std::abs(bottom - y) <= 0.001f; };
+    unsigned width;
+    if (at(132) || at(172)) width = 256; // TIME EXTENSION, REVERSE
+    else if (at(253)) width = 400;       // ROLLING START ends with a 16-pixel strip
+    else if (at(325)) width = 128;       // STEP ON GAS
+    else return 0;
+
+    const unsigned count = 4 * ((width + 127) / 128);
+    if (remaining < count) return 0;
+    const float left = 320 - width * 0.5f;
+    for (unsigned j = 0; j < count; ++j) {
+        const float x = left + std::min(width, 128 * (j / 4 + j % 2));
+        if (v[j].z != 50 || std::abs(v[j].x - x) > 0.001f
+            || std::abs(v[j].y - (j % 4 < 2 ? bottom : bottom - 32)) > 0.001f) return 0;
     }
-    for (int j = 0; j < 8; ++j) v[j].x = 320 + (v[j].x - 320) * scale;
-    return true;
+    for (unsigned j = 0; j < count; ++j) v[j].x = 320 + (v[j].x - 320) * scale;
+    return count;
 }
 
 // With both dials present, the high-depth HUD consists of four-vertex
@@ -115,8 +126,8 @@ void layoutSuperwideSprites(Vertex* vertices, std::size_t count) {
         auto* v = vertices + i;
         const auto z = v->z;
         if (z <= 5.001f || v[1].z != z || v[2].z != z || v[3].z != z) continue;
-        if (layoutRaceMessage(v, count - i, sprite)) {
-            i += 7;
+        if (const auto message = layoutRaceMessage(v, count - i, sprite)) {
+            i += message - 1;
             continue;
         }
         const float x = (v[0].x + v[3].x) * 0.5f;

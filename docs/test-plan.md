@@ -67,9 +67,15 @@ Select the course, level and mode, then **Start**. There is no Arcade time limit
 - **Driving** — Set a lap, pause and choose **Quit** to reach results.
 - **Training** — Check guidance through the final lap and reach results.
 
-The [Motegi runs](../tests/flycast/check_series.py) used
+The original [Motegi runs](../tests/flycast/check_series.py) used
 `79eea820` at 16:9. Courses 07–11 require [unlocks](#course-unlocks).
 Fiorano is a test track. Check that Race is unavailable there in U10.
+
+On 28 December 2026, build `da6034ff` kept the Intermediate Driving
+starts in SD01 and SD02 at 32:9 from the exterior shot through the cockpit
+countdown. Both strict native runs matched all 5,310 frame clocks and
+input events from `b0113ace`. The [camera and HUD checks](../tests/flycast/aspect_test.cpp)
+cover the rolling start and the handoff to normal driving.
 
 | ID | Route | Novice start | Novice end | Inter. start | Inter. end | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -83,8 +89,8 @@ Fiorano is a test track. Check that Race is unavailable there in U10.
 | SR08 | Single Play → Race → Nürburgring |  |  |  |  |  |
 | SR09 | Single Play → Race → Laguna Seca |  |  |  |  |  |
 | SR10 | Single Play → Race → Sepang |  |  |  |  |  |
-| SD01 | Single Play → Driving → Motegi | ✓ |  |  |  | `driving` · 7,200 frames, solo session |
-| SD02 | Single Play → Driving → Suzuka Short |  |  |  |  |  |
+| SD01 | Single Play → Driving → Motegi | ✓ |  | ✓ |  | `driving` · 7,200 frames, solo session. Intermediate rolling start at 32:9 |
+| SD02 | Single Play → Driving → Suzuka Short |  |  | ✓ |  | Intermediate rolling start at 16:9 and 32:9. All 11 on-track captures at 5120 × 1440 in the Superwide camera check |
 | SD03 | Single Play → Driving → Monza |  |  |  |  |  |
 | SD04 | Single Play → Driving → Sugo |  |  |  |  |  |
 | SD05 | Single Play → Driving → Suzuka |  |  |  |  |  |

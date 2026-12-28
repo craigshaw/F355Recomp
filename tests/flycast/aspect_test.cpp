@@ -123,6 +123,30 @@ void raceMessageTest() {
         check(v[9].x == 320 && v[12].x == 320 && v[11].x == v[14].x);
         check(v[8].y == y && v[15].y == y - 32);
     }
+
+    for (bool superwide : {false, true}) {
+        Vertex start[] = {
+            {200,438,50}, {304,438,50}, {200,334,50}, {304,334,50},
+            {335,438,50}, {439,438,50}, {335,334,50}, {439,334,50},
+            // STEP ON GAS, followed by all four ROLLING START strips.
+            {256,325,50}, {384,325,50}, {256,293,50}, {384,293,50},
+            {120,253,50}, {248,253,50}, {120,221,50}, {248,221,50},
+            {248,253,50}, {376,253,50}, {248,221,50}, {376,221,50},
+            {376,253,50}, {504,253,50}, {376,221,50}, {504,221,50},
+            {504,253,50}, {520,253,50}, {504,221,50}, {519.99994f,221,50}
+        };
+        const float scale = superwide ? 0.375f : 0.75f;
+        check(!layoutRaceMessage(start + 12, 15, scale));
+        start[27].y = 220;
+        check(!layoutRaceMessage(start + 12, 16, scale) && start[12].x == 120);
+        start[27].y = 221;
+        auto v = std::vector<Vertex>(start, start + 28);
+        check(layoutRace(v.data(), v.size(), true, superwide));
+        for (unsigned i = 8; i < v.size(); ++i) {
+            check(nearValue(v[i].x, 320 + (start[i].x - 320) * scale));
+            check(v[i].y == start[i].y);
+        }
+    }
 }
 
 void cockpitTest() {
@@ -236,7 +260,14 @@ int main() {
     store(0x2bbde4 + 16, 0x0c000400u);
     store(0x42c, 0x0c03d420u);
     check(observe() == View::wide && ratio(0x46f9c) == 16.f/9); // wrong player
+    // Single Play -> Driving. The rolling start uses the same player task
+    // as the cockpit, but the game changes its callback at GO.
+    store(0x42c, 0x0c03d1c0u);
+    check(observe() == View::wide && ratio(0x46f9c) == 16.f/9); // wrong player
     store(0x410, 0x0c2a40e0u);
+    store(0x42c, 0x0c06ed80u); // another task referring to the same car
+    check(observe() == View::wide && ratio(0x46f9c) == 16.f/9);
+    store(0x42c, 0x0c03d1c0u);
     check(selectTrackAspect(ram.data(), ram.size()) && ratio(0x46f9c) == 16.f/9);
     store(0x47140, 0.f);
     check(observe() == View::wide && ratio(0x46f9c) == 16.f/9); // no partial write
@@ -255,6 +286,8 @@ int main() {
     check(ratio(0x4a818) == 4.f/3);
     store(0x1a3be0, 3.2470824f);
     check(observe() == View::superwide && option == 1);
+    store(0x42c, 0x0c03d420u);
+    check(observe() == View::superwide && ratio(0x4a814) == 32.f/9);
     // F10 during the same race. No partial restoration on a mismatch.
     store(0x4a814, 0.f);
     check(!switchView(ram.data(),ram.size(),View::wide,probe));
@@ -292,6 +325,9 @@ int main() {
         store(offset, saved);
     }
     check(suspendedPlayer());
+    store(0x2a91a0, 0x0c03d1c0u);
+    check(suspendedPlayer());
+    store(0x2a91a0, 0x0c03d420u);
     probe = DrivingCamera{};
     probe.restored(ram.data(), ram.size());
     check(observe() == View::superwide); // F12 while paused
@@ -305,7 +341,7 @@ int main() {
     for (auto offset : {0x46f9c, 0x47084, 0x47140, 0x4a814}) store(offset, 16.f/9);
     probe.restored(ram.data(), ram.size());
     check(observe() == View::superwide && ratio(0x4a814) == 32.f/9);
-    store(0x42c, 0u); // finish camera retains the three track callbacks
+    store(0x42c, 0x0c03b220u); // finish camera retains the car and three track callbacks
     store(0x1a3be0, 1.6235412f);
     check(observe() == View::wide && option == 1);
     for (auto offset : {0x46f9c, 0x47084, 0x47140, 0x4a814}) check(ratio(offset) == 16.f/9);

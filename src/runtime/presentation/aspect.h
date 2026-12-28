@@ -27,7 +27,8 @@ inline bool trackScene(const std::uint8_t* ram, std::size_t size, bool* player =
     };
     const auto count = word(0x2b9bd0);
     if (count >= 256) return false;
-    constexpr std::uint32_t playerCar = 0x0c2a40e0, playerUpdate = 0x0c03d420;
+    constexpr std::uint32_t playerCar = 0x0c2a40e0;
+    constexpr std::uint32_t rollingStart = 0x0c03d1c0, playerUpdate = 0x0c03d420;
     constexpr std::size_t playerRecord = 0x2a9188;
     unsigned seen = 0;
     bool driving = false;
@@ -40,6 +41,9 @@ inline bool trackScene(const std::uint8_t* ram, std::size_t size, bool* player =
             case 0x0c055ec0: seen |= 1; break;
             case 0x0c05ab60: seen |= 2; break;
             case 0x0c049d60: seen |= 4; break;
+            // Single Play uses the rolling start callback for both the
+            // exterior camera and the countdown inside the cockpit.
+            case rollingStart:
             case playerUpdate:
                 if (player && word(offset + 0x10) == playerCar) driving = true;
                 break;
@@ -49,7 +53,8 @@ inline bool trackScene(const std::uint8_t* ram, std::size_t size, bool* player =
                 // callback alone survives resume and even retirement.
                 if (player && word(offset + 0x10) == playerCar
                     && word(playerRecord) == 1 && word(playerRecord + 4) == word(offset + 0x14)
-                    && word(playerRecord + 0x0c) == playerCar && word(playerRecord + 0x18) == playerUpdate)
+                    && word(playerRecord + 0x0c) == playerCar
+                    && (word(playerRecord + 0x18) == rollingStart || word(playerRecord + 0x18) == playerUpdate))
                     driving = true;
                 break;
         }
@@ -182,8 +187,8 @@ bool layoutRace(Vertex* vertices, std::size_t count, bool onTrack, bool superwid
         auto& v = vertices[i];
         if (v.z < 1.99999f) continue;
         if (v.z == 50.f) {
-            if (layoutRaceMessage(&v, count - i, 0.75f)) {
-                i += 7;
+            if (const auto message = layoutRaceMessage(&v, count - i, 0.75f)) {
+                i += message - 1;
                 continue;
             }
             if ((v.x < 260 && v.y < 310) || (v.x < 180 && v.y > 380))
