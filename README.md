@@ -51,8 +51,8 @@ The same moment on the opening lap at Long Beach.
 
 ## Download and install
 
-**[Windows x64 ZIP (0.1.0)](https://github.com/craigshaw/F355Recomp/releases/download/v0.1.0/F355Recomp-v0.1.0-Windows-x64.zip)**
-· [Release notes and checksum](https://github.com/craigshaw/F355Recomp/releases/tag/v0.1.0)
+**[Windows x64 ZIP (0.2.0)](https://github.com/craigshaw/F355Recomp/releases/download/v0.2.0/F355Recomp-v0.2.0-Windows-x64.zip)**
+· [Release notes and checksum](https://github.com/craigshaw/F355Recomp/releases/tag/v0.2.0)
 
 1. Extract the ZIP to a writable folder and run `F355.exe`.
 2. Select your **USA Dreamcast disc image (MK-0100)** and choose **Install game files**.
