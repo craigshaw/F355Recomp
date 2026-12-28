@@ -78,12 +78,15 @@ emulated frames/s without per-frame timings. DX11 saved 31 shaders on
 exit and logged no cache load at startup. Repeat the same start at
 5120×1440 with VSync on and the cache intact before attributing a cause.
 
-### Suzuka Short drive
+### Second DD1 drive
 
-**28 December 2026 · build `19282127` · DD1 · Precision**. In the private
-capture `suzuka-short-20261228-145522`, steering reached −32,342 and
-+32,767 (98.7% left and 100% right). The driver reached these while
-driving. Assuming SEN remained at 540°, that is about 266° left and
+**28 December 2026 · build `19282127` · DD1 · Precision**. The driver
+recalls Long Beach. The original archive name `suzuka-short-20261228-145522`
+reflects the initial report. The logs do not identify the circuit.
+The separate development PC replays used Suzuka Short.
+
+Steering reached −32,342 and +32,767 (98.7% left and 100% right)
+during normal driving. Assuming SEN remained at 540°, that is about 266° left and
 270° right. The summary cannot distinguish touching the endpoint once
 from holding it through a corner. Keep the baseline and measure time at
 full input before adjusting range or sensitivity.
@@ -99,8 +102,57 @@ The driver saw 52–53 FPS during the grid animation and launch with
 VSync on at 5120 × 1440. The renderer loaded 31 cached shaders and
 saved 31 on exit. Input ages only describe samples when polled. They
 do not measure the gaps between frames. A separate 32:9 replay on the
-development PC also slowed down with scripted pad input. Compare the
-same start on the rig at 1440p and 960p with frame timings enabled.
+development PC also slowed down with scripted pad input.
+
+### Timed DD1 drives
+
+**28 December 2026 · Long Beach comparison · DD1 · Precision**. Two
+live runs with a private timing build kept 5120 × 1440 output and VSync
+at 120 Hz. Both showed slowdown. Between 5 and 10 seconds after the
+first grid view, the game averaged 57.68 scanouts/s at 1440p and 57.62
+at 960p, with matching vertex counts on all 300 frames.
+
+In both sessions the wheel reader acquired the device once, logged no
+stale samples or event overflows and delivered samples at most 3 ms old
+when polled. Throttle and brake each reached full range. The reader
+counted 24 and 25 paddle presses. The longest continuous full-right
+input lasted 24 and 30 game samples respectively, about 0.40 and 0.50
+seconds. Both occurred around 80 seconds into the driving view.
+Check the driver's intent there before changing steering ratio.
+
+### Long Beach CPU retest
+
+The standalone CPU now stores smaller timing tables, handles wide
+floating-point moves in one transfer and can resume at 2,565 additional
+points in compiled code. Wheel calibration, steering and shift handling
+are unchanged.
+
+On the development PC the recorded Long Beach start ran at 51.62 and
+53.95 scanouts/s in the two original tests. The updated diagnostic
+averaged 59.99, with a slowest 60 intervals of 59.37, from about 5 to
+25 seconds after the first grid view. The test used a 5120 × 1440 render
+target in a small window and scripted pad input. Some individual frames
+still exceeded the CPU budget.
+
+On the DD1 rig, both Long Beach drives below used 5120 × 1440 for
+rendering and fullscreen output, with VSync on at 120 Hz. The first
+600 frames matched on vertex counts. Later driving differed.
+
+| From the first grid view | Original | Optimised |
+| --- | ---: | ---: |
+| Average scanouts/s at 5–25 s | 55.92 | 59.98 |
+| Slowest 60 intervals at 5–25 s, scanouts/s | 51.70 | 59.37 |
+| Estimated game-thread time at 5–25 s | 17.88 ms | 15.21 ms |
+| Intervals above the CPU budget at 5–25 s | 1,180 / 1,200 | 16 / 1,200 |
+| Average scanouts/s at 80–85 s | 57.24 | 60.05 |
+
+The optimised drive averaged 59.943 scanouts/s over 182 seconds against
+a game clock of 59.945. The slowest second averaged 58.13 at about
+152 seconds. The wheel reader logged 43 paddle pulls, no stale samples
+and no overflows. Both pedals reached full range.
+
+The local replay matched all 5,500 game clocks and all four checkpoints
+for CPU state, RAM and rendered images. All game instructions ran natively.
 
 ### How the precision mode works
 

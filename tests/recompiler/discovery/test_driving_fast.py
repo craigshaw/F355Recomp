@@ -6,7 +6,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[3]/'src/recompiler/discov
 from driving_fast import regions,region_source,operation,supported,connect_regions,resume_hooks,move_run,refresh_transfers,single_transfers,sampled_legacy_blocks,onchip_selection,onchip_source,vram_source
 from live_pilot import emit_static
 from fast_trace import counted_stack_loop
-from driving_fast import poll_selection
+from driving_fast import driving_unit,poll_selection
 
 
 class DrivingFastTests(unittest.TestCase):
@@ -120,6 +120,13 @@ class DrivingFastTests(unittest.TestCase):
         source='\n'.join(region_source(region,ops))
         self.assertIn('if(!ctx.fpscr.SZ) return body_c010000<true>',source)
         self.assertIn('Single?op_f66b_single',source)
+        native=driving_unit([region],ops,set(),set(),set(),set(),native=True)
+        self.assertIn('if(!ctx.regs.wide()) return body_c010000<true>',native)
+        self.assertIn('Single?op_f66b_single(s,memory,false):op_f66b_wide(s,memory,false)',native)
+        self.assertIn('const u32 size=8u,address=s.r[6]',native)
+        self.assertIn('const u32 size=4u,address=s.r[6]',native)
+        self.assertIn('const u32 size=s.cpu.wide()?8u:4u,address=s.r[6]',native)
+        self.assertNotIn('op_f66b_wide',source)
         # A size switch anywhere, including the delay slot, invalidates this
         # one entry-time mode decision. Bank switches leave size unchanged.
         ops[pc+2]=0xfbfd
@@ -130,6 +137,7 @@ class DrivingFastTests(unittest.TestCase):
         ops[pc+2]=0xf1fd;ops[pc+10]=0x000b;ops[pc+12]=0xf3fd
         region.update(branch=pc+10,slot=pc+12)
         self.assertFalse(single_transfers(region,ops))
+        self.assertNotIn('_wide(',driving_unit([region],ops,set(),set(),set(),set(),native=True))
 
     def test_guarded_transfer_refresh_keeps_wide_access_atomic(self):
         old=emit_static(0xf64b).replace('mem.writeTransfer(address,value,size);',

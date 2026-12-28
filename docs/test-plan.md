@@ -482,9 +482,9 @@ column separately.
 | W31 | Check 32:9 at 960p and 1440p with screen limit off and on | ✓ | [Render targets](../tests/flycast/run_camera.py) · 1080p desktop |
 | W32 | Pause a 32:9 Championship race twice, resume, retire to a 4:3 menu | ✓ | `e4b69fc0` · Motegi |
 | W33 | Check map and HUD on the five other initial circuits at 16:9 and 32:9 | ✓ | `91f91143` · Partial Arcade drives |
-| W34 | Check a physical 5120 × 1440 screen in fullscreen and windowed modes |  | Motegi and Suzuka Short ran fullscreen on the DD1 rig. Windowed still open. |
+| W34 | Check a physical 5120 × 1440 screen in fullscreen and windowed modes |  | [Fullscreen on the DD1 rig](wheel-support.md#long-beach-cpu-retest). Windowed still open. |
 | W35 | Resize, switch monitors and toggle Alt+Enter mid-race and while paused |  | Check aspect, HUD and focus |
-| W36 | Compare VSync on and off, toggle F and check pacing through a whole race |  | [Suzuka Short drive](wheel-support.md#suzuka-short-drive) · 5120 × 1440 with VSync. Driver saw 52–53 FPS on the grid and at launch. |
+| W36 | Compare VSync on and off, toggle F and check pacing through a whole race |  | [Long Beach CPU retest](wheel-support.md#long-beach-cpu-retest) · 5120 × 1440 fullscreen with VSync. The retest averaged 59.943 scanouts/s over 182 seconds. VSync off and F still open. |
 | W37 | Compare muted, low and full launcher volume in menus and on track |  |  |
 | W38 | Listen through a race, pause, replay and return to menu |  | Check engine, collisions, announcer, music and dropouts |
 | W39 | Exit via Esc and window close, then reopen with saved settings |  |  |
@@ -509,8 +509,8 @@ remain open until all their steps have been verified.
 | ID | Scenario and expected result | Tested | Evidence or notes |
 | --- | --- | --- | --- |
 | WH01 | Bind the DD1, Porsche rim with Endurance Module and base-connected V3 pedals. Verify centre, both locks, pedal release and overlap. |  | [DD1 probe](wheel-support.md#dd1-input-test) · Porsche, SEN Auto. Pedals independent, overlap confirmed. Partial steering sweeps only. Verify both locks and compare with the Fanatec App in game. |
-| WH02 | Drive Motegi and Suzuka Short. Hold a line, unwind, correct a slide and trail brake. |  | Motegi felt responsive and light. [Suzuka Short](wheel-support.md#suzuka-short-drive) reached full right input. Verify specific manoeuvres and [compare modes](wheel-support.md#first-drive-on-the-dd1). |
-| WH03 | Select Intermediate paddle shift. Check up, down, a held paddle, rapid taps, pause and assists. |  | [DD1 probe](wheel-support.md#dd1-input-test) detected all three pulls. Motegi logged 15 presses and Suzuka Short 17. Check actual gears and limits against E28. |
+| WH02 | Drive Motegi and Suzuka Short. Hold a line, unwind, correct a slide and trail brake. |  | Motegi felt responsive and light. The [second DD1 drive](wheel-support.md#second-dd1-drive) reached full right input. Confirm Suzuka Short, verify manoeuvres and [compare modes](wheel-support.md#first-drive-on-the-dd1). |
+| WH03 | Select Intermediate paddle shift. Check up, down, a held paddle, rapid taps, pause and assists. |  | [DD1 probe](wheel-support.md#dd1-input-test) detected all three pulls. Motegi logged 15 presses and the second DD1 drive logged 17. Check actual gears and limits against E28. |
 | WH04 | Save and cancel F10 edits, restart, change to Formula v2.5 and select its layout. |  | Verify shared pedal setup and separate buttons |
 | WH05 | Lose focus or disconnect with throttle held, then reconnect. No stuck controls or unsolicited takeover. |  | Include a connected XInput pad |
 | WH06 | Bind a second wheel family and independent USB pedals. Reorder devices and relaunch. |  | Include inverted axes |

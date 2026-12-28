@@ -79,11 +79,25 @@ class StandaloneTests(unittest.TestCase):
     def test_scheduling_hints_only(self):
         with fast.PROFILE.open('rb') as f:
             data = tomllib.load(f)
-        entries = [p for key in ('inline', 'dispatch') for group in data[key].values() for p in group]
+        entries = [p for key in ('inline', 'dispatch', 'reentry') for group in data[key].values() for p in group]
         self.assertEqual(len(entries), len(set(entries)))
         self.assertTrue(set(data['batched_counters']) <= set(data['onchip_entries']))
         self.assertIn(data['poll_loop'], entries)
         self.assertTrue(all(0xc000000 <= pc < 0xd000000 and not pc & 1 for pc in entries))
+
+    def test_reentry_keeps_the_branch_and_slot_together(self):
+        words = {BASE: 0xe100, BASE+2: 0x000b, BASE+4: 0x0009}
+        runs = fast.reentries({'branch_1': [BASE]}, words)
+        self.assertEqual(fast.addresses(runs[0]), list(words))
+        for hints in ({'run_2': [BASE]}, {'run_1': [BASE, BASE]}, {'branch_0': [BASE]}):
+            with self.assertRaises(ValueError):
+                fast.reentries(hints, words)
+        for slot in (0x002b, 0x000b, 0x0183, 0xd012):
+            with self.assertRaises(ValueError):
+                fast.reentries({'branch_1': [BASE]}, {**words, BASE+4: slot})
+        pc = guarded.CALL_SITE
+        with self.assertRaises(ValueError):
+            fast.reentries({'branch_0': [pc]}, {pc: 0x410b, pc+2: 9})
 
     def test_kernel_identity_and_input_validation(self):
         with tempfile.TemporaryDirectory() as tmp:

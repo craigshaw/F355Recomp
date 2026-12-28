@@ -128,24 +128,28 @@ struct Memory : region::Ram {
     bool allowedTransfer(u32 address, u32 size) const {
         if (size != 4 && size != 8) return false;
         if (storeQueue::contains(address)) return !(address & 3);
-        return Ram::allowed(address, 4) && (size == 4 || Ram::allowed(address+4, 4));
+        const u32 physical = address & 0x1fffffffu;
+        return ramAccess(address, size) && (physical + size <= first || physical >= last);
     }
     // The SH-4 host masks only the starting queue address. The upper word
     // at offset 60 aliases XF0. Express that explicitly without overrunning
     // either queue or depending on the enclosing CPU layout.
     u64 readTransfer(u32 address, u32 size) const {
-        const u32 low = read(address, 4);
-        if (size == 4) return low;
-        const u32 high = storeQueue::contains(address) && (address & 63) == 60
-            ? u32(FloatBits<u32>{machine.regs.xf}) : read(address+4, 4);
-        return low | (u64(high) << 32);
+        if (size == 4) return read(address, 4);
+        if (!storeQueue::contains(address)) return loadRam<u64>(ctx.ram, address);
+        if ((address & 63) == 60)
+            return read(address, 4) | (u64(u32(FloatBits<u32>{machine.regs.xf})) << 32);
+        u64 value;
+        std::memcpy(&value, machine.queues + (address & 63), sizeof(value));
+        return value;
     }
     void writeTransfer(u32 address, u64 value, u32 size) {
-        write(address, u32(value), 4);
-        if (size == 4) return;
-        if (storeQueue::contains(address) && (address & 63) == 60)
+        if (size == 4) return write(address, u32(value), 4);
+        if (!storeQueue::contains(address)) return storeRam(ctx.ram, address, value);
+        if ((address & 63) == 60) {
+            write(address, u32(value), 4);
             FloatBits<u32>{machine.regs.xf} = u32(value >> 32);
-        else write(address+4, u32(value >> 32), 4);
+        } else std::memcpy(machine.queues + (address & 63), &value, sizeof(value));
     }
 };
 
@@ -205,29 +209,45 @@ struct PollMemory : Memory {
     }
 };
 
-// Store the memory-op delta for each prefix. Negative counters occur after
-// wraparound. Values below -N or above 3 have the same costs as the endpoints.
+// Unit pairing is independent of memory penalties. Tabulate only the base
+// cost and memory count of each prefix. The dispatcher excludes wrap within
+// a block, so the first max(3 - memoryOps, 0) memory operations cost 2 extra.
 template<std::size_t N>
 struct CyclePlan {
-    using Row = std::array<Transition, N+1>;
-    std::array<std::array<Row, N+4>, 6> states{};
+    static_assert(N <= 32);
+    struct Prefix {
+        u16 cycles;
+        std::uint8_t unit, memoryOps;
+    };
+    struct Row {
+        const Prefix* data;
+        int penalised;
+        Transition operator[](std::size_t i) const {
+            const auto prefix = data[i];
+            return {prefix.cycles + 2 * std::min(penalised, int(prefix.memoryOps)),
+                    {prefix.unit, prefix.memoryOps}};
+        }
+        Transition back() const { return (*this)[N]; }
+    };
+    Prefix states[6][N+1];
+#ifdef _MSC_VER
+    __declspec(noinline)
+#endif
     CyclePlan(const u16 (&ops)[N], Issue issue) {
-        for (int unit = 0; unit < 6; ++unit) {
-            for (int m = -int(N); m <= 3; ++m) {
-                auto& row = states[unit][m+N];
-                row[0] = {0, {unit, 0}};
-                Pipeline state{unit, m};
-                for (std::size_t i = 0; i < N; ++i) {
-                    auto cost = issue(state, ops[i]);
-                    state = cost.next;
-                    row[i+1] = {row[i].cycles + cost.cycles, {state.unit, state.memoryOps-m}};
-                }
+        for (std::uint8_t unit = 0; unit < 6; ++unit) {
+            auto& row = states[unit];
+            row[0] = {0, unit, 0};
+            Pipeline state{unit, 3};
+            for (std::size_t i = 0; i < N; ++i) {
+                const auto cost = issue(state, ops[i]);
+                state = cost.next;
+                row[i+1] = {u16(row[i].cycles + cost.cycles),
+                            std::uint8_t(state.unit), std::uint8_t(state.memoryOps - 3)};
             }
         }
     }
-    const Row& row(const Pipeline& state) const {
-        const int m = state.memoryOps < -int(N) ? -int(N) : state.memoryOps > 3 ? 3 : state.memoryOps;
-        return states[state.unit][m+N];
+    Row row(const Pipeline& state) const {
+        return {states[state.unit], 3 - std::clamp(state.memoryOps, 3-int(N), 3)};
     }
 };
 
@@ -235,7 +255,7 @@ template<std::size_t N>
 struct Block {
     Context& ctx;
     u32 pc;
-    const typename CyclePlan<N>::Row& timing;
+    const typename CyclePlan<N>::Row timing;
     Block(Context& c, const CyclePlan<N>& plan) : ctx(c), pc(c.pc), timing(plan.row(c.pipeline)) {}
 
     bool matches(const u16 (&code)[N]) const {

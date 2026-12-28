@@ -71,3 +71,10 @@ return n?n:driving::region_c010000(ctx,cycles,budget,remaining);
                     source.replace("u16 lookup", "u32 lookup"), source.replace("page_c010", "nullptr")):
             with self.assertRaises(ValueError):
                 core.dispatch(bad, "c010000")
+
+    def test_reentries_only_fill_unoccupied_halfwords(self):
+        text = core.dispatch(driving_source(), "c010000", [0xc010002])
+        self.assertIn("entries[32769]=region_c010002;", text)
+        for pc in (0xc010000, 0xc010004, 0xc010001, 0xc011000, 0x8c010002):
+            with self.assertRaises(ValueError):
+                core.dispatch(driving_source(), "c010000", [pc])

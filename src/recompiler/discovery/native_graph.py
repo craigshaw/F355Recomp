@@ -4,7 +4,9 @@ from functools import lru_cache
 import json
 from pathlib import Path
 import re
+import tomllib
 from native_core import complete
+from standalone_fast import PROFILE, emit_reentries, reentries
 
 from live_pilot import emit_static
 from live import emit_control
@@ -152,6 +154,7 @@ def migrate(source, output, plan):
     fp = set()
     units = 0
     sites = set()
+    words = {}
     guarded = []
     for item in files:
         name = Path(item["path"]).name
@@ -170,6 +173,10 @@ def migrate(source, output, plan):
             if len(set(labels)) != len(labels) or sites.intersection(labels):
                 raise ValueError(f"Duplicate dispatch address in {name}")
             sites.update(labels)
+            # Use the verified step and branch guards as the selection for
+            # the retained build. The disc build already has these words.
+            words.update((int(pc, 16), int(op, 16)) for pc, op in re.findall(
+                r"^L([0-9a-f]+): .*?if\(!b\.(?:step|branch)<[^>]+>\(0x([0-9a-f]{4})u\)", body, re.M))
         elif name == "slots.cpp":
             body = slots(body)
         elif name == "expansion-variants.cpp":
@@ -190,10 +197,12 @@ def migrate(source, output, plan):
         kind, n, m = descriptor(op)
         kernels.append(f"F355_KERNEL({op:04x}, {kind}, {n}, {m})\n")
     publish(output / "guarded_kernels.inc", "".join(kernels))
+    with PROFILE.open("rb") as stream:
+        extra = reentries(tomllib.load(stream).get("reentry", {}), words)
     plan = dict(plan, originals=plan["originals"] + guarded,
-                cpu=plan["cpu"] + ["cpu-" + name for name in guarded],
+                cpu=plan["cpu"] + ["cpu-" + name for name in guarded] + emit_reentries(output, extra, words),
                 guarded=dict(units=units, locations=len(sites), sources=len(guarded), kernels=len(fp)))
-    return complete(source, output, plan)
+    return complete(source, output, plan, [r["entry"] for r in extra])
 
 
 if __name__ == "__main__":
