@@ -3,8 +3,10 @@
 #include "f355_types.h"
 #ifdef F355_MACHINE
 #include "../../machine/clock.h"
-#include "../../input/wheel_command.h"
+#include "../../input/wheel_windows.h"
+#include "../../input/force_trace.h"
 #include "../../av/graphics.h"
+#include <chrono>
 #endif
 #include "f355_device.h"
 #include "f355_menu.h"
@@ -48,6 +50,8 @@ FILE* recordOut=nullptr;
 // Sample once per scanout, with the last completed list, never on instruction
 // dispatch. The list number joins to P and C in input-events.csv.
 FILE* wheelOut=nullptr;
+FILE* forceOut=nullptr;
+f355::wheel::force::Trace forceTrace;
 u64 lastList=0, deliveredAt=0;
 void wheelFrame(u64 number) {
     constexpr u32 port=0x2a9358, car=0x2a40e0;
@@ -115,6 +119,12 @@ void init() {
                              "gear1,gear2,rpm1,rpm2,vib_player,vib_id,cooldown,car_gas,car_brake,keys");
             for (int i=0;i<4;++i) fprintf(wheelOut,",w%d,x%d,z%d,lateral%d",i,i,i,i);
             fputc('\n',wheelOut);
+        }
+        const char* trace=nowide::getenv("F355_VIRTUAL_FORCE");
+        if (trace && !strcmp(trace,"1") && (wheelOut || (automaticSkip && f355::wheel::live))) {
+            forceOut=nowide::fopen((directory+"/virtual-force.csv").c_str(),"wbx");
+            if (!forceOut) throw f355::Error("Cannot open virtual force trace");
+            forceTrace.header(forceOut);
         }
 #endif
         if (!automaticSkip) {
@@ -212,6 +222,14 @@ void frame(u64 number) {
 #ifdef F355_MACHINE
     if (f355::wheel::mode == f355::wheel::Mode::precision) f355::wheel::steering.scanout();
     if (wheelOut) wheelFrame(number);
+    if (forceOut) {
+        // Scripted runs have a deterministic clock and no device. Live
+        // diagnostics also discard history after a wall-clock stall.
+        const u64 ms=wheelOut ? number*1000/60 : std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        forceTrace.record(forceOut,number,ms,f355::device::ram(),RAM_SIZE,
+            !f355::input::liveReplay.verifying() && (wheelOut || f355::wheel::inputReady()));
+    }
 #endif
     if (next<actions.size() && actions[next].frame==number) {
         const Action a=actions[next++]; current=a;
@@ -266,6 +284,13 @@ void finish() {
     std::lock_guard<std::mutex> lock(mutex);
     if (closed) return;
 #ifdef F355_MACHINE
+    if (forceOut) {
+        forceTrace.finish(forceOut);
+        const bool bad=ferror(forceOut)!=0;
+        const int status=fclose(forceOut);
+        forceOut=nullptr;
+        if (bad || status) throw f355::Error("Incomplete virtual force trace");
+    }
     if (wheelOut) {
         const bool bad=ferror(wheelOut)!=0;
         const int status=fclose(wheelOut);

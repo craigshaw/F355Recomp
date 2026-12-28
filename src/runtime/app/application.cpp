@@ -233,7 +233,7 @@ void Session::prepare() {
         fs::create_directories(run);
         for (const auto* file : {"static-report.json", "save-report.json", "save-events.csv",
                 "input-report.json", "file-report.json", "recording.json", "menu-events.jsonl", "flycast.log", "metrics.json",
-                "cards/MK-0100_vmu_save_A1.bin", "cards/vmu_save_A2.bin"})
+                "virtual-force.csv", "cards/MK-0100_vmu_save_A1.bin", "cards/vmu_save_A2.bin"})
             fs::remove(run / file);
         fs::remove(run / "cards");
     }

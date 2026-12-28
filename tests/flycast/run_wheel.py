@@ -25,6 +25,19 @@ def route(name):
     data, _, _ = controls("intermediate" if name == "shift" else "grid")
     actions = {f: [button, 0, x, gas, brake]
                for f, button, _, x, gas, brake in ROW.iter_unpack(data[12:]) if f < 3500}
+    if name == "force-pause":
+        actions[4184] = [0, 0, 0, 65535, 0]
+        for f in (4450, 4460, 4468, 4560, 4568):
+            actions[f] = [8 if f in (4460, 4560) else 0, 0, 8192, 65535, 0]
+        actions[4600] = [0, 0, 0, 65535, 0]
+        return encode(actions), 4650
+    if name in ("force-right", "force-left"):
+        sign = 1 if name == "force-right" else -1
+        for f, value in ((3950, 0), (3970, 8192), (3990, 16384), (4010, 0), (4184, 0),
+                         (4450, 8192), (4470, -8192), (4510, 8192), (4530, 0),
+                         (4600, 32767), (4720, 0)):
+            actions[f] = [0, 0, sign * value, 65535 if f >= 4184 else 0, 0]
+        return encode(actions), 4780
     if name in ("straight", "wall"):
         for f in (4184, 4450, 4510, 4540, 4570, 4600, 4650, 4700):
             turn = 32767 if name == "wall" and f >= 4450 else 0
@@ -84,6 +97,8 @@ def check_drive(out, case, port, samples):
     setting = {"left": 0, "right": 6}.get(case, 3)
     by_frame = {s["frame"] - offset: s for s in samples}
     drive = samples[3950 + offset:]
+    if case == "force-pause":
+        drive = samples[3950:4460]  # only require continuous physics before Start
     require(all(s["setting"] == setting for s in drive), "Unexpected Steering setting")
     require(max(s["kph"] for s in drive) > 60, "Car did not get moving")
     with (out / "input-events.csv").open() as stream:
@@ -119,7 +134,7 @@ def check_drive(out, case, port, samples):
             require(tuple(polls[f][2] for f in frames) == FINE, "Lost sub-byte input in plan")
             result[str(start)] = [by_frame[f+2]["car"] for f in frames]
         return {"fine_commands": result}
-    if case in ("straight", "wall"):
+    if case in ("straight", "wall", "force-right", "force-left", "force-pause"):
         return {"retriggers": [(b["frame"], b["vib_id"]) for a, b in zip(drive, drive[1:])
                                if b["cooldown"] > a["cooldown"]]}
 
@@ -177,7 +192,7 @@ def verify(out, case, port, frames):
     return summary
 
 
-def run(home, dest, case, port, aspect):
+def run(home, dest, case, port, aspect, *, force=False):
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = subprocess.SW_HIDE
@@ -188,12 +203,17 @@ def run(home, dest, case, port, aspect):
     print(key, frames, flush=True)
     result = subprocess.run([home / "F355.exe", "--check", key, key, str(frames), "-", aspect],
                             cwd=home, startupinfo=startup, timeout=90+frames/24,
-                            env=dict(os.environ, F355_WHEEL_PROBE=port))
+                            env=dict(os.environ, F355_WHEEL_PROBE=port,
+                                     F355_VIRTUAL_FORCE="1" if force else "0"))
     source = checks / ("run-" + key)
     out = dest / key
     out.mkdir()
     evidence = {"static-report.json", "input-report.json", "save-report.json", "wheel-events.csv",
                 "input-events.csv", "vibration-events.csv", "run.json", "process-exit.json"}
+    if force:
+        evidence.add("virtual-force.csv")
+    else:
+        require(not (source / "virtual-force.csv").exists(), "Unexpected force trace")
     for p in source.iterdir():
         if p.name in evidence or p.suffix == ".png":
             shutil.copyfile(p, out / p.name)

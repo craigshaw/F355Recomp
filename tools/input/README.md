@@ -7,6 +7,15 @@ belong next to the standalone game executable on the rig PC. They use
 the [measured DD1 mapping](../../docs/wheel-support.md#dd1-input-test).
 The diagnostic ZIP below is independent of the playable build.
 
+## Record a virtual force trace
+
+Copy the current standalone build to the game folder as
+`F355-Virtual.exe` alongside the existing executable and enabled wheel
+profile. Put [F355-Record-Force.cmd](F355-Record-Force.cmd) beside it.
+Double-click the command file to enable the [virtual force recorder](../../docs/wheel-support.md#force-feedback)
+for that launch only. No motor commands are sent. Exit normally and
+collect `cache/last/virtual-force.csv` before starting the game again.
+
 ## Test on a separate PC
 
 Copy `build/input/F355-Wheel-Test.zip` to the rig PC. Extract it and

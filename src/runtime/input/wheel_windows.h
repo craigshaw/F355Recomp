@@ -9,6 +9,7 @@ void configure(const std::filesystem::path& ini);
 void start(void* window, const std::filesystem::path& run);
 void stop();
 void reset();
+bool inputReady();
 const char* notice();
 input::State read();
 } // namespace f355::wheel

@@ -268,6 +268,14 @@ void reset() {
     invalidate(Status::waiting);
 }
 
+// Read-only availability check for the optional force trace. Do not consume
+// a second sample or advance the paddle queue.
+bool inputReady() {
+    std::lock_guard<std::mutex> guard(lock);
+    return running && firstLive && feed.ready && GetForegroundWindow() == window
+        && milliseconds() - feed.time <= Feed::staleMs;
+}
+
 const char* notice() {
     const auto current = status.load();
     // Repeat the connection notice when the boot sequence hands over to

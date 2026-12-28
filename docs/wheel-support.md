@@ -154,6 +154,58 @@ and no overflows. Both pedals reached full range.
 The local replay matched all 5,500 game clocks and all four checkpoints
 for CPU state, RAM and rendered images. All game instructions ran natively.
 
+### Cockpit wheel rotation
+
+The USA Dreamcast cockpit wheel turns **119.53° left and 118.60° right**,
+or **238.13° lock to lock**. Use **SEN 240°** as the DD1 visual reference
+with linear Precision input. The driver also liked 300° at Long Beach. That
+setting gives more physical travel for the same command. At 300°, a 90°
+turn sends 60% input and the model turns about 72° left or 71° right.
+The model angle alone cannot establish the arcade cabinet's travel or
+the best steering ratio for driving.
+
+The USA draw routine at `0x0c054940` reads the signed command from
+`B+0xea` at `0x0c054974–0x0c054976`. It shifts right arithmetically by
+eight, negates and multiplies by `0xaa` (170). The call at `0x0c054984`
+passes this angle to the Z rotation at `0x0c0d2900`, which uses
+[FSCA](../src/runtime/cpu/fast_angles.cpp) with 65,536 units per turn.
+The next call draws the model. With right positive on screen, the angle
+in degrees is `(command >> 8) × 170 × 360 / 65536`. The limits ±32,766
+shift to −128 and +127. That accounts for the one-step difference
+between locks. Only the animation loses these low bits at this point.
+
+**Geometry check, 28 December 2026.** A local diagnostic build
+(`293f4a00`) replayed a scripted Precision sweep at Motegi, stationary
+and moving. Both 4:3 and 32:9 completed 4,650 frames under strict native
+execution with no game-instruction interpreter fallback. In each view,
+all 492 sampled frames across 21 distinct commands agreed with the
+formula within 0.06°. No physical wheel or force output was involved.
+
+To measure the model independently, start at the four opaque
+[cockpit draws](hybrid-port.md#dreamcast-cockpit-geometry-at-329).
+The following draw has 570 wheel and hand vertices. Undo projection,
+centre each point set and fit the transform from neutral frame 3966.
+Remove camera motion using the first 81 bonnet vertices as a reference.
+The relative transform's trace gives the rotation magnitude through
+`acos((trace − 1) / 2)`. The private `wheel-rig/angle` and
+`wheel-rig/angle32` results retain the input plan and per-frame fits.
+
+### Long Beach at 240° on the DD1
+
+On 28 December the driver confirmed a close match between the physical
+rim and cockpit animation. Steering felt sensitive and very light with
+game forces off. Keep Precision linear and repeat the drive at 240° with
+feedback off and on once the supervised force checks pass. Compare small
+corrections and recovery before changing the steering curve.
+
+The driver also noticed a possible slight delay. In the private capture
+`diagnostic-20261228-191901`, sample age at the game poll was 1 ms median
+and 2 ms at the 95th percentile across 7,635 polls. No stale samples or
+overflows were reported. To measure end-to-end delay, film the rim and
+display together at high frame rate through several direction changes.
+Compare that with timestamps for input polling, command delivery and
+frame presentation to locate any delay.
+
 ### How the precision mode works
 
 The [steering conversion](../src/runtime/input/wheel_command.h) queues
@@ -518,8 +570,32 @@ The [Sega Twin service manual](https://wwyss.ch/Arcades_Manuals/Manuals/Arcades/
 has a motor test and adjustable steering resistance. The pinned
 [F355 arcade drive-board model](https://github.com/craigshaw/flycast/blob/791b2bc3904f899d9753afcd1c8e709f1df358c1/core/hw/maple/maple_jvs.cpp#L732-L904)
 models a variable spring, vibration and possible friction or damping.
-It labels signed motor torque as a test-menu command. The Dreamcast
-build's retention of any of this logic is **unverified**.
+It labels signed motor torque as a test-menu command. The USA Dreamcast
+game has a live [tyre force calculation](#front-tyre-forces) and an
+independent Jump Pack task. Neither establishes that Sega retained the
+cabinet's motor controller.
+
+### Arcade output search
+
+**28 December 2026 · USA `1ST_READ.BIN` · SHA-256 starts `bf4d89d5`.**
+The image contains NAOMI library identification at `0x0c174dc4` and
+`0x0c174de4`. I checked the steering command consumers, the vibration
+task, nearby pairs of drive-board command values and candidate nibble
+packing in the main image. The apparent `f0/f1` pair at `0x0c063c2e`
+and `0x0c063cca` passes IDs and coordinates to a graphics routine.
+No verified path from steering physics to a cabinet motor emerged.
+Indirect calls, other modes and dormant code remain open. There was
+no comparison with an arcade executable.
+
+A second check recorded Maple request headers before delivery, including
+empty sockets. From boot through the scripted Motegi tests, the Racing
+Controller sweep sent 20,552 requests across 5,123 lists. The pad and
+Jump Pack wall test sent 18,679 across 4,653. Neither sent the arcade
+[JVS bridge command](../third_party/flycast/core/hw/maple/maple_jvs.cpp)
+`0x86`. From frame 3951 the wheel run only polled the controller and
+probed empty ports. The wall run also sent nine Jump Pack writes.
+The tenth vibration write was in the menus. This bounds the negative
+result to these devices, routes and game version.
 
 ### What the game actually sends
 
@@ -545,31 +621,148 @@ arcade motor command has been verified.
   `0x0c1bf0c1`. Follow the script pointers at `0x0c18b3ac` through
   `0x0c0eec80` and `0x0c0ee9d4`. Join `vibration-events.csv` to the
   input trace by poll number. Scripted tests never send device output.
-* The four candidate records are at
-  `W = 0x0c2bc46c + 0x110 + 0xf8 × i`, for i from 0 to 3.
-  In 160 retained observations across eight cars and five snapshots,
-  the vector at `W+0x94` matched the unit vector at `W+0x64` times
-  the signed value at `W+0xb4` to within 0.0001 per component.
-  In the wheel sweep this last value for wheel 0 went from about −459
-  to +699 as the input reversed from +32 to −32 at frames 4522/4532.
-  These are candidates for tyre forces. Direction, units, contact and
-  the relationship to steering effort still need validation.
+* The table has 18 script pointers. The selector at `0x0c079180` checks
+  the impact counter `B+0x49` for 30, written at `0x0c051a5c`. For
+  `B+0x30c & 0x60`, it chooses effect 1 above 19 km/h and 0 otherwise.
+  All six observed wall impacts matched, including the 19 km/h boundary.
+  The signed angle difference at `B+0xee` was positive for the right
+  test and negative for the left. Both first impacts selected effect 1.
+  Check more contact geometries before using the angle for direction.
+* With the cooldown clear, the branch at `0x0c07930a` tests bit 3 of
+  `F+0x4fc`. It selects effect 6 at 6–19 km/h or 7 above 19 km/h.
+  The Precision sweep selected 7 on 22 reloads, including at zero
+  steering. This is a repeating event, separate from the tyre force.
+  The pad and Jump Pack sweep above used a different input path.
 
-### Investigate without moving the wheel
+### Front tyre forces
 
-1. Trace from steering, contact and player update routines to possible
-   outputs. Look for changing spring strength, damping and impact events
-   as well as a signed aligning moment. Check for callers and live updates
-   during driving. A matching constant or inactive routine is insufficient.
-2. Extend the Jump Pack comparison to clean laps, kerbs, both sides
-   of the track and car-to-car contact. Separate impact and sustained
-   effects from steering load.
-3. Prefer a verified aligning moment. If only arcade effect parameters
-   survive, reproduce their measured behaviour as a separate option.
-   Otherwise test a derived model using verified front tyre load, lateral
-   force and slip. Compare both turn directions, steady cornering, front
-   grip loss, recovery and impacts.
-   If only centring and damping are defensible, label them as such.
+The player update at `0x0c03d420` calls `0x0c041a00`. With
+`B = 0x0c2a40e0` and `F = 0x0c2bc46c`, the four wheel pointers at
+`F+0x100` through `F+0x10c` resolve to `W = F + 0x110 + 0xf8 × i`.
+The front pair (0 and 1) have local Z −1.429 and receive the steering
+angle from `B+0x3c`. The rear pair have Z +1.021 and omit that term.
+
+| Per-wheel field | Evidence in the USA game |
+| --- | --- |
+| `+0x34` | Normal load proxy. `0x0c03f980` projects the nonnegative suspension term onto the contact normal. `0x0c042ba0` uses it to calculate the limit at `+0xc8`, which can be averaged across an axle. |
+| `+0xf2` | Signed slip angle. `0x0c0421ec` stores travel direction (`+0xf0`) minus wheel direction (`+0x32`), wrapped to 16 bits. Multiply by 360/65,536 for degrees. Prefer the individual wheels during impacts. |
+| `+0xac`, `+0xe8` | `0x0c043780` computes lateral demand from folded slip, speed and tyre parameters. `0x0c043f56–0x0c043fbe` mixes the response factors across axles, scales demand and stores the applied factor. |
+| `+0xb4` | Signed lateral force in game units. `0x0c044000` rotates the reduced lateral and longitudinal terms into the travel frame. The store at `0x0c0440f4` includes a half-strength branch when the previous longitudinal slip ratio at `+0xe4` is at least 1. The new ratio is written later at `0x0c0441be`. |
+| `+0x94` | Force vector. `0x0c0447ce–0x0c0447da` scales the lateral axis at `+0x64` by `+0xb4`. The car update consumes the vector at `0x0c03e346` and `0x0c03e58e`. The latter path also computes a moment about the car body. |
+
+**Mirrored steering tests.** Each column below gives the mean of the two
+front `+0xb4` values. Right and left identify the initial steering direction
+in two separate runs. A return to centre can leave a sizeable force.
+
+| Frame | Input in each run | Right first | Left first |
+| ---: | --- | ---: | ---: |
+| 4452 | 25% at 79 km/h | −448 | +426 |
+| 4471 | Still at 25% | −146 | +130 |
+| 4472 | Reverse direction | +722 | −741 |
+| 4532 | Return to centre after a second reversal | +279 | −292 |
+| 4602 | Full steering at 111 km/h | −1,779 | +1,769 |
+| 4625 | Still at full steering at 110 km/h | −601 | +600 |
+
+The first impacts came later, at 4645 and 4676. The response factor
+fell from about 0.90 to 0.27–0.28 before impact while slip increased.
+At frame 3972, 25% steering at zero wheel travel speed yielded zero
+lateral force in both tests. Low-speed resistance needs separate study.
+These forces support a **derived** steering model. No calibrated steering
+axis moment, steering trail or motor polarity has been established.
+
+### Force trace checks
+
+Private results are under `private/recomp/static-v1/wheel-rig/force-20261228/`.
+The local physics diagnostic `d6d43d54` sampled the car and wheel records
+at scanout. The independent bus diagnostic `4e5548e6` repeated the
+[scripted](../tests/flycast/run_wheel.py) `sweep wheel-fine` and
+`wall pad-vib` cases. Wheel traces matched the retained references
+byte for byte. Both diagnostics used disposable homes and simulated
+devices. All six runs completed under strict native execution with no
+game-instruction interpreter fallback or physical device output.
+
+For the mirrored tests use the same grid plan, full throttle from 4184,
+and signed input steps at 3970, 3990, 4010, 4450, 4470, 4510, 4530,
+4600 and 4720. Use 8192, 16384, 0, 8192, −8192, 8192, 0, 32767 and 0
+for the right run. Negate each for the left run. End at 4780.
+
+From frame 3951, all 14,680 wheel samples across the four physics runs
+matched the wrapped slip subtraction exactly. Recomputing the demand
+with the recorded response factor, the force rotation and the vector
+projection gave absolute errors below 0.002 game units. This checks how
+the game applies its factor. Predicting the factor from surface and
+tyre state remains open. See `verification.json`, `maple.json`,
+`tyre-traces.csv` and the interactive `front-tyres.html`.
+
+### Stage 1 · Virtual force feedback
+
+The [model](../src/runtime/input/virtual_force.h) produces a signed number
+from −1 (left) to +1 (right). The only output is a
+[CSV trace](../src/runtime/input/force_trace.h). There is no device
+effect, torque calibration or change to the steering command. The model
+uses the command consumed by the car, so it follows the game's input
+timing. These gains are starting points for comparison.
+
+* **Tyres.** Take the front mean of `+0xb4` divided by 2,400. Keep the
+  sign even when the steering returns to centre. The game already scales
+  lateral force by `+0xe8`. Fade linearly to zero below 6 km/h and below
+  80 combined front load units (about a tenth of the stationary reading).
+  In the pad wall test both loads read zero at frame 4510 despite a mean
+  of −2,878. The load check removes that spike.
+* **Slow steering.** Below 12 km/h, blend in centring opposite displacement
+  (0.10 at full lock when stopped) and damping opposite the change in
+  steering per tick (gain 1.2, capped at 0.10). Both fade out at 12 km/h.
+* **Walls.** On the edge to counter 30, require the contact mask, a
+  nonzero angle and a drop in speed. Use the opposite sign to the angle
+  and 0.005 per km/h lost, capped at 0.15. Apply 100%, 75%, 50% and 25%
+  over four ticks. This sign is provisional. Ignore Jump Pack repeats.
+* **Limits.** Log each component, the sum (`target`) and the result
+  (`output`) after clamping to ±1 and limiting changes to 0.375 per tick.
+  This preserves the quarter-lock reversals in the scripts. These limits
+  apply only to the virtual trace.
+
+The guest thread samples at scanout. Require the active player callback
+on track and all four expected wheel pointers. Invalid data, an inactive
+player, a repeated or skipped tick, or a gap over 100 ms cuts output to
+zero and clears force history. The first valid sample establishes a
+baseline at zero. Scripted checks use a deterministic clock. Live traces
+also require fresh foreground wheel input and use a monotonic clock.
+The final `end` row is an explicit zero after the last scanout.
+An in-process recorder cannot stop a real device if the game stalls.
+
+**Reproduce.** After the standalone build, run
+`python -B tests/flycast/run_force.py` with installed USA data. This
+uses disposable homes, scripted inputs and no physical devices. For
+optional live diagnostics set `F355_VIRTUAL_FORCE=1` in the launch
+environment with the wheel profile enabled. Save
+`cache/last/virtual-force.csv` before the next launch. Recording is off
+by default. The switch also works with the cold scripted wheel probe.
+Ordinary pad play and recording playback do not open the trace.
+
+Five original-view Motegi checks with build `fcd4f093` completed in
+strict native mode with zero game-instruction fallback. The four
+existing wheel traces matched byte for byte. All 7,340 front wheel
+samples from frame 3951 matched the earlier capture for force, load,
+response and slip. Repeating the right run with the recorder off gave
+identical input and wheel traces, execution, input and save reports.
+See `private/recomp/static-v1/wheel-rig/virtual-force-v1/virtual-force.html`
+for an interactive comparison.
+
+| Test | Peak absolute output | Rate-limited ticks | Wall pulses |
+| --- | ---: | ---: | ---: |
+| Right first | 0.517 | 2 | 2 |
+| Left first | 0.513 | 1 | 1 |
+| Precision sweep | 0.594 | 5 | 0 |
+| Pad wall with Jump Pack | 0.807 | 4 | 3 |
+| Pause at quarter lock | 0.190 | 0 | 0 |
+
+No target clipped. At frame 4472 the virtual force reversed immediately
+to +0.301 and −0.309. The release at 4532 left +0.116 and −0.122,
+settling within 0.004 of zero by 4552. The full-lock step at 4602 hit
+the rate limit. Output peaked one tick later, then softened to −0.250
+and +0.250 by 4625. The pause check was silent from 4462 through 4561,
+primed at 4562 and resumed at 4563. Check clean laps, kerbs, opposing
+cars, in-game replays and a live wheel trace before tuning for hardware.
 
 ### Before enabling motors
 

@@ -17,7 +17,8 @@ inline bool nearValue(float a, float b, float tolerance = 0.001f) {
 // The finish camera and credits outlive the player and the dial sprites.
 // These three callbacks remain scheduled together across the race and
 // track flybys, then disappear on the menu. Read only on the guest thread.
-inline bool trackScene(const std::uint8_t* ram, std::size_t size, bool* player = nullptr) {
+inline bool trackScene(const std::uint8_t* ram, std::size_t size, bool* player = nullptr,
+                       bool includePaused = true) {
     if (player) *player = false;
     if (size < 0x2bbde4 + 256 * 4) return false;
     auto word = [ram](std::size_t offset) {
@@ -47,7 +48,7 @@ inline bool trackScene(const std::uint8_t* ram, std::size_t size, bool* player =
                 // Pause suspends several tasks with the same idle callback.
                 // Only accept the live player record for this task. The saved
                 // callback alone survives resume and even retirement.
-                if (player && word(offset + 0x10) == playerCar
+                if (includePaused && player && word(offset + 0x10) == playerCar
                     && word(playerRecord) == 1 && word(playerRecord + 4) == word(offset + 0x14)
                     && word(playerRecord + 0x0c) == playerCar && word(playerRecord + 0x18) == playerUpdate)
                     driving = true;

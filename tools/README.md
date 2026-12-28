@@ -75,6 +75,6 @@ python -B tests/flycast/run_quick.py --install private/F355-Test
 | Directory | Purpose |
 | --- | --- |
 | [disc](disc/) | Inspect images, extract files and verify archive contents. |
-| [input](input/) | Inspect Windows wheel and pedal input without sending force feedback. |
+| [input](input/) | Inspect Windows wheel and pedal input and [record virtual forces](input/README.md#record-a-virtual-force-trace) without sending force feedback. |
 | [recomp](recomp/) | Build analysis tools and compare translations with reference execution. |
 | [flycast](flycast/) | Build and package the game or run the research host. |
