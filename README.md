@@ -23,6 +23,8 @@ tested every combination of mode, track and settings yet.
   of the track, with the mirrors, instruments and circuit map repositioned.
 - **Configurable controls.** Remap the keyboard or an XInput controller.
   Test steering and pedals live and adjust sensitivity and dead zones.
+- **Screenshots.** Press **F9** to save a full-resolution PNG in
+  `screenshots/` beside `F355.exe`.
 - **In-game settings.** Press **F10** to pause, change the driving view,
   resolution, controls or volume, then save and resume the same race.
 - **Driver profiles.** Each driver has separate memory cards and quick

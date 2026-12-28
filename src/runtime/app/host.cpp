@@ -7,8 +7,12 @@
 #include "../av/display.h"
 #include "../av/graphics.h"
 #include "../av/sound.h"
+#include <stb_image_write.h>
+#include <chrono>
+#include <cstdio>
+#include <future>
 namespace {
-bool checking, showCounter, settingsRequested;
+bool checking, showCounter, settingsRequested, screenshotRequested;
 void displayCounter(bool enabled) {
     showCounter = enabled;
     f355::display::counter(enabled);
@@ -91,6 +95,7 @@ extern "C" int SDLCALL f355Event(SDL_Event* e) {
                 !(e->key.keysym.mod & (KMOD_ALT | KMOD_CTRL | KMOD_SHIFT | KMOD_GUI))) {
                 if (e->key.keysym.sym == SDLK_f) displayCounter(!showCounter);
 #ifdef F355_MACHINE
+                if (e->key.keysym.sym == SDLK_F9) screenshotRequested = true;
                 if (e->key.keysym.sym == SDLK_F10) settingsRequested = true;
 #endif
                 if (e->key.keysym.sym == SDLK_F11) f355::quick::request(false);
@@ -112,6 +117,47 @@ extern "C" int SDLCALL f355Event(SDL_Event* e) {
 #include "../flycast/debug/f355_trace.h"
 
 namespace f355::app {
+static void saveScreenshot(std::vector<graphics::Byte> rgb, int width, int height, SYSTEMTIME t) {
+    std::string png;
+    auto append = [](void* out, void* data, int size) {
+        static_cast<std::string*>(out)->append(static_cast<const char*>(data), size);
+    };
+    require(stbi_write_png_to_func(append, &png, width, height, 3, rgb.data(), 0), "Cannot encode screenshot");
+    const auto dir = executable().parent_path() / "screenshots";
+    fs::create_directories(dir);
+    char name[48];
+    std::snprintf(name, sizeof(name), "F355-%04u%02u%02u-%02u%02u%02u-%03u.png",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+    publish(dir / name, png, false);
+}
+
+static void pumpScreenshot(std::future<void>& writing) {
+    try {
+        if (writing.valid()) {
+            // A second press should capture this frame, even during a slow write.
+            if (!screenshotRequested && writing.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return;
+            writing.get();
+            graphics::notify("Screenshot saved", 1800);
+        }
+        if (!screenshotRequested) return;
+        screenshotRequested = false;
+        // Read the last game frame on the render thread at its native size.
+        // Only PNG compression and file I/O run in the background.
+        std::vector<graphics::Byte> rgb;
+        int width = 0, height = 0;
+        if (!graphics::frame(rgb, width, height)) {
+            graphics::notify("No frame available", 1800);
+            return;
+        }
+        SYSTEMTIME now;
+        GetLocalTime(&now);
+        writing = std::async(std::launch::async, saveScreenshot, std::move(rgb), width, height, now);
+    } catch (const std::exception&) {
+        graphics::notify("Could not save screenshot", 3000);
+    }
+}
+
 static void pauseForSettings(Settings& preferences) {
     session.stop();
     // F and Alt+Enter are session shortcuts. Reflect their current values
@@ -147,6 +193,7 @@ static void pauseForSettings(Settings& preferences) {
 void runDesktop(const Desktop& options, const SessionPaths& paths, const Settings* player) {
     checking = !player;
     settingsRequested = false;
+    screenshotRequested = false;
     Settings preferences = player ? *player : Settings{};
     showCounter = options.showFPS;
     display::open(options, paths, checking);
@@ -160,7 +207,9 @@ void runDesktop(const Desktop& options, const SessionPaths& paths, const Setting
         sound::configure(display::nativeWindow(), options.volume);
         session.loadGame(paths.index.u8string().c_str());
         session.start();
+        std::future<void> screenshot;
         while (!f355trace::stopRequested() && display::pump()) {
+            if (screenshotRequested || screenshot.valid()) pumpScreenshot(screenshot);
             if (settingsRequested && player) {
                 settingsRequested = false;
                 pauseForSettings(preferences);

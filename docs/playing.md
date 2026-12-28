@@ -32,6 +32,10 @@ screen size** reduces the work of rendering 32:9 without narrowing the view.
 | Throttle / brake | Right / left trigger | V / B |
 | X / Y | X / Y | Z / S |
 
+Press **F9** to save the current game frame as a timestamped PNG in
+`screenshots/` beside `F355.exe`. Screenshots use the full render
+resolution even when the game window is smaller.
+
 Press **F10** during play to pause and open the launcher's Settings page.
 **Save & resume** applies the driving view, render resolution, Superwide
 screen limit, fullscreen, VSync, frame counter, volume and controls immediately.

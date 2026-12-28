@@ -488,6 +488,7 @@ column separately.
 | W37 | Compare muted, low and full launcher volume in menus and on track |  |  |
 | W38 | Listen through a race, pause, replay and return to menu |  | Check engine, collisions, announcer, music and dropouts |
 | W39 | Exit via Esc and window close, then reopen with saved settings |  |  |
+| W40 | Press F9 to save the full game frame, hold it, then press twice quickly | ✓ | 28 Dec 2026 · `909b6a3f` · Three 1280 × 960 PNGs from a 960 × 720 window at the title screen. Recovered after a file blocked the folder. |
 
 ### Quick saves and recordings
 
