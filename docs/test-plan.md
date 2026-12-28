@@ -1,0 +1,513 @@
+# Gameplay test plan
+
+**✓ means tested. A blank means we still need evidence.** Tick only the
+steps you checked in the USA Windows game. In the last column, add the
+date, build and what happened. If something fails, leave the tick blank
+and note the step, symptoms and any [stop address](playing.md#reporting-a-problem).
+Keep saves, recordings and full reports private.
+
+[Arcade](#arcade) · [Single Play](#single-play) · [Championship](#championship) ·
+[Unlocks](#course-unlocks) · [Race events](#race-events) · [Menus](#menus-and-options) ·
+[Car settings](#car-settings) · [Saves and Driving Data](#saves-and-driving-data) ·
+[Windows](#windows-and-launcher)
+
+**Start** means the chosen course loaded into the correct session.
+**End** means you completed the steps listed for that mode. Leave Race
+end blank after a preview, timeout or retirement. **Inter.** means
+Intermediate. Use the default lap setting for the first pass. Note
+changes to level, view, controls or setup alongside the result.
+
+Existing ticks come from standalone runs on several builds. Eight-character
+codes identify executable hashes. Script links point to related test code.
+Use the [controls guide](playing.md#driving) and a separate test driver
+for saves and unlocks.
+
+## Arcade
+
+Choose **course → level → mode**. The tables group by mode so you can work
+down the tracks. **Suzuka** means the full circuit throughout.
+
+- **Race** — Finish all laps against the field. Check placing, time and
+  the post-race sequence through the driving-data prompt.
+- **Driving** — Set a lap time, let the clock expire and let Continue
+  count down. Check the end screen. Test accepting Continue separately.
+- **Training** — Follow the line and braking instructions, complete the
+  required laps and check the end screen.
+
+The [short Training and Driving runs](../tests/flycast/check_modes.py)
+used `46370232` unless noted. The [Race plans](../tests/flycast/track_plans.py)
+reuse Motegi steering on other tracks and can hit barriers.
+
+| ID | Route | Novice start | Novice end | Inter. start | Inter. end | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| AR01 | Arcade → Race → Motegi | ✓ | ✓ |  |  | `9c5f5534` · [4:3 and 16:9](../tests/flycast/check_saves.py) · third, 2:49.045, into race two |
+| AR02 | Arcade → Race → Suzuka Short | ✓ | ✓ |  |  | `b8923836` · [16:9](../tests/flycast/check_suzuka.py) · second, 2:58.832, credits and prompt |
+| AR03 | Arcade → Race → Monza | ✓ |  |  |  | `91f91143` · 16:9 and 32:9 · partial drive |
+| AR04 | Arcade → Race → Sugo | ✓ |  |  |  | `91f91143` · 16:9 and 32:9 · partial drive |
+| AR05 | Arcade → Race → Suzuka | ✓ |  |  |  | `91f91143` · 16:9 and 32:9 · partial drive |
+| AR06 | Arcade → Race → Long Beach | ✓ |  |  |  | `91f91143` · 16:9 and 32:9 · partial drive |
+| AD01 | Arcade → Driving → Motegi | ✓ |  |  |  | `driving` · 16:9 |
+| AD02 | Arcade → Driving → Suzuka Short |  |  |  |  |  |
+| AD03 | Arcade → Driving → Monza |  |  |  |  |  |
+| AD04 | Arcade → Driving → Sugo | ✓ |  |  |  | `driving-sugo` · 16:9 |
+| AD05 | Arcade → Driving → Suzuka |  |  |  |  |  |
+| AD06 | Arcade → Driving → Long Beach | ✓ |  |  |  | 28 Dec 2026 · [mode audit](../tests/flycast/check_modes.py) · `cf99c7c4`, 16:9, lap 1 at 0:49.368 |
+| AT01 | Arcade → Training → Motegi | ✓ |  |  |  | `training` · 4:3, matched reference |
+| AT02 | Arcade → Training → Suzuka Short |  |  |  |  |  |
+| AT03 | Arcade → Training → Monza |  |  |  |  |  |
+| AT04 | Arcade → Training → Sugo |  |  |  |  |  |
+| AT05 | Arcade → Training → Suzuka | ✓ |  |  |  | `training-suzuka` · 16:9 |
+| AT06 | Arcade → Training → Long Beach |  |  |  |  |  |
+
+## Single Play
+
+Select the course, level and mode, then **Start**. There is no Arcade time limit.
+
+- **Race** — Finish and check the lap breakdown and results menu.
+- **Driving** — Set a lap, pause and choose **Quit** to reach results.
+- **Training** — Check guidance through the final lap and reach results.
+
+The [Motegi runs](../tests/flycast/check_series.py) used
+`79eea820` at 16:9. Courses 07–11 require [unlocks](#course-unlocks).
+Fiorano is a test track. Check that Race is unavailable there in U10.
+
+| ID | Route | Novice start | Novice end | Inter. start | Inter. end | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| SR01 | Single Play → Race → Motegi | ✓ | ✓ |  |  | `race` · third, 2:49.045, name entry and Retry |
+| SR02 | Single Play → Race → Suzuka Short |  |  |  |  |  |
+| SR03 | Single Play → Race → Monza |  |  |  |  |  |
+| SR04 | Single Play → Race → Sugo |  |  |  |  |  |
+| SR05 | Single Play → Race → Suzuka |  |  |  |  |  |
+| SR06 | Single Play → Race → Long Beach |  |  |  |  |  |
+| SR07 | Single Play → Race → Atlanta |  |  |  |  |  |
+| SR08 | Single Play → Race → Nürburgring |  |  |  |  |  |
+| SR09 | Single Play → Race → Laguna Seca |  |  |  |  |  |
+| SR10 | Single Play → Race → Sepang |  |  |  |  |  |
+| SD01 | Single Play → Driving → Motegi | ✓ |  |  |  | `driving` · 7,200 frames, solo session |
+| SD02 | Single Play → Driving → Suzuka Short |  |  |  |  |  |
+| SD03 | Single Play → Driving → Monza |  |  |  |  |  |
+| SD04 | Single Play → Driving → Sugo |  |  |  |  |  |
+| SD05 | Single Play → Driving → Suzuka |  |  |  |  |  |
+| SD06 | Single Play → Driving → Long Beach |  |  |  |  |  |
+| SD07 | Single Play → Driving → Atlanta |  |  |  |  |  |
+| SD08 | Single Play → Driving → Nürburgring |  |  |  |  |  |
+| SD09 | Single Play → Driving → Laguna Seca |  |  |  |  |  |
+| SD10 | Single Play → Driving → Sepang |  |  |  |  |  |
+| SD11 | Single Play → Driving → Fiorano |  |  |  |  |  |
+| ST01 | Single Play → Training → Motegi | ✓ |  |  |  | `single` · 7,200 frames, guidance visible |
+| ST02 | Single Play → Training → Suzuka Short |  |  |  |  |  |
+| ST03 | Single Play → Training → Monza |  |  |  |  |  |
+| ST04 | Single Play → Training → Sugo |  |  |  |  |  |
+| ST05 | Single Play → Training → Suzuka |  |  |  |  |  |
+| ST06 | Single Play → Training → Long Beach |  |  |  |  |  |
+| ST07 | Single Play → Training → Atlanta |  |  |  |  |  |
+| ST08 | Single Play → Training → Nürburgring |  |  |  |  |  |
+| ST09 | Single Play → Training → Laguna Seca |  |  |  |  |  |
+| ST10 | Single Play → Training → Sepang |  |  |  |  |  |
+| ST11 | Single Play → Training → Fiorano |  |  |  |  |  |
+
+## Championship
+
+Select the level once for the series. **Start Race** needs a finish,
+correct points and progression to the next round or final standings.
+For **Test Run**, complete a timed lap, choose **Quit** and start that
+round's race. **Retire** forfeits the round.
+
+The [scoring run](../tests/flycast/check_series.py) drove
+into round two on `79eea820`. The [retirement run](../tests/flycast/championship_edges.py)
+on `b7bf1380` loaded all six circuits and scored zero. Keep those results separate.
+
+| ID | Route | Novice start | Novice end | Inter. start | Inter. end | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| CR01 | R1 Motegi → Start Race | ✓ | ✓ | ✓ |  | `championship` · third, 10 points. `intermediate` · retired |
+| CR02 | R2 Suzuka Short → Start Race | ✓ |  | ✓ |  | 1:16.744 into round two. `intermediate` · start only |
+| CR03 | R3 Monza → Start Race | ✓ |  |  |  | `final` · retired |
+| CR04 | R4 Sugo → Start Race | ✓ |  |  |  | `final` · retired |
+| CR05 | R5 Suzuka → Start Race | ✓ |  |  |  | `final` · retired |
+| CR06 | R6 Long Beach → Start Race | ✓ |  |  |  | `final` · retired |
+| CT01 | R1 Motegi → Test Run | ✓ |  |  |  | `testrun` · 4:3 rolling start. Quit checked separately in C04 |
+| CT02 | R2 Suzuka Short → Test Run |  |  |  |  |  |
+| CT03 | R3 Monza → Test Run |  |  |  |  |  |
+| CT04 | R4 Sugo → Test Run |  |  |  |  |  |
+| CT05 | R5 Suzuka → Test Run |  |  |  |  |  |
+| CT06 | R6 Long Beach → Test Run |  |  |  |  |  |
+
+### Championship branches
+
+| ID | Action and expected result | Tested | Evidence or next check |
+| --- | --- | --- | --- |
+| C01 | Start a new series and reach the Motegi grid | ✓ | `3b790197` · [`grid`](../tests/flycast/check_series.py) · 3,690 frames |
+| C02 | Pick Intermediate and paddle shift, retire and start Suzuka Short | ✓ | `b7bf1380` · [`intermediate`](../tests/flycast/championship_edges.py) · no completed lap |
+| C03 | Test Run → Retire → standings → Exit → opening logo | ✓ | `b7bf1380` · [`testretire`](../tests/flycast/championship_edges.py) |
+| C04 | Test Run → Quit → Start Race on the same course | ✓ | `b7bf1380` · [`testquit`](../tests/flycast/championship_edges.py) · Motegi |
+| C05 | Repeat Test Run after a setup change and keep it for Start Race |  | Compare a visible number or colour |
+| C06 | Start Race → Retire → Exit → title → opening logos | ✓ | `b7bf1380` · [`retire`](../tests/flycast/championship_edges.py) · Motegi |
+| C07 | Retire all six times, advance, enter name at zero points and reach the demo | ✓ | `b7bf1380` · [`final`](../tests/flycast/championship_edges.py) · 17,430 frames |
+| C08 | Finish a race, watch Digest Replay, skip a second viewing and advance |  | Points stay unchanged |
+| C09 | Show cumulative standings after a finish and a retirement |  | Check individual scores and totals |
+| C10 | Finish all six outside the top three overall |  | Check final replay, ranking and exit |
+| C11 | Finish second or third overall |  | Check final ranking, name entry and U07 |
+| C12 | Win the series without winning every round |  | Check ending and points record |
+| C13 | Win all six rounds |  | Check ending and U08 |
+| C14 | Tie on points at the end of the series |  | Record the displayed order and award |
+| C15 | Exit a series early, then enter a new one |  | Round one with no carried points |
+| C16 | Pause twice during a race, toggle BGM, resume and recheck the clock | ✓ | `7cdc1a7e` · [`pause`](../tests/flycast/check_series.py) · menu and clock only |
+| C17 | Check BGM after Next Race and after leaving Championship |  | Listen and compare with the displayed setting |
+| C18 | Pause on the countdown, resume through the start |  | Check lights, timer and controls |
+
+### Setup by round
+
+Open **Car Setting** before the race. Save a distinct preset, reload it
+and check that the car on the grid matches. Check each step separately.
+
+| ID | Round | Open editor | Save | Load | Grid | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| CS01 | 1 · Motegi | ✓ | ✓ | ✓ |  | K10 and K11 |
+| CS02 | 2 · Suzuka Short | ✓ | ✓ |  |  | K15 and Q11 |
+| CS03 | 3 · Monza |  |  |  |  |  |
+| CS04 | 4 · Sugo |  |  |  |  |  |
+| CS05 | 5 · Suzuka |  |  |  |  |  |
+| CS06 | 6 · Long Beach |  |  |  |  |  |
+
+## Course unlocks
+
+Use a fresh test driver for each award. Check the announcement on exit.
+Then select the new track in Single Play, save progress, restart and
+check availability again. Record each step independently. Rows U01–U08
+track the announcement only. The [Dreamcast FAQ](https://www.cheatcodes.com/guide/faq-f355-challenge-passione-rossa-dreamcast-14927/)
+describes these triggers, distance thresholds and mode restrictions. Treat
+them as expectations to verify on the USA port.
+
+| ID | Result to check | Tested | Evidence or next check |
+| --- | --- | --- | --- |
+| U01 | Arcade podium at Motegi → Atlanta | ✓ | `9c5f5534` · Motegi reference · frame 19,800 |
+| U02 | Arcade podium at Suzuka Short → Atlanta |  | AR02 ended at the save question |
+| U03 | Arcade podium at Monza → Nürburgring |  | AR03 |
+| U04 | Arcade podium at Sugo → Nürburgring |  | AR04 |
+| U05 | Arcade podium at Suzuka → Laguna Seca |  | AR05 |
+| U06 | Arcade podium at Long Beach → Laguna Seca |  | AR06 |
+| U07 | Championship podium → Sepang |  | C11 or C12 |
+| U08 | Six Championship wins → Fiorano |  | C13 |
+| U09 | Re-earn a track, then earn several together |  | Check for duplicate or missing announcements |
+| U10 | Select Fiorano and inspect mode choices and Records |  | Expect Training and Driving only, Free records |
+| U11 | After unlocking, recheck Arcade course list | ✓ | `9c5f5534` · Motegi reference · still six after Atlanta at frame 22,400 |
+| U12 | Single Play → Random with a new driver |  | Play the chosen course and verify it was available |
+| U13 | Single Play → Random with all tracks available |  | Check mode choices agree with chosen course |
+| U14 | Options → hold X + Y → Password, cancel or enter an invalid value |  | No new course, normal exit |
+| U15 | Finish fourth on a fresh Arcade profile |  | Check no podium award |
+
+Use separate drivers for distance and password checks. Cross each threshold from
+below, finish the event and check which tracks appear. Enter each
+[course password](https://www.cheatcc.com/articles/cheatcc-f355-challenge-passione-rossa-cheats-codes-guides-walkthroughs-and-cheat-codes-dreamcast-dc/)
+with the original case. Tick **Save and reload** once the unlock survives a
+clean restart and remains private to that driver.
+
+| ID | Course | Distance target | Distance | Password | Save and reload | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| U16 | Atlanta | 500 km |  |  |  |  |
+| U17 | Nürburgring | 600 km |  |  |  |  |
+| U18 | Laguna Seca | 700 km |  |  |  |  |
+| U19 | Sepang | 800 km |  |  |  |  |
+| U20 | Fiorano | 1,000 km |  |  |  |  |
+
+## Race events
+
+Use a named route above and note its ID when marking a branch. Repeat on
+a different circuit if the behaviour depends on its layout. These checks
+are independent of the route's finish status.
+
+| ID | Action and expected result | Tested | Evidence or next check |
+| --- | --- | --- | --- |
+| E01 | Arcade Race → beat a checkpoint and gain time |  | Compare clock just before and after the extension |
+| E02 | Arcade Race → time out before the finish |  | Check Game Over without a continue |
+| E03 | Arcade Training → time out |  | Check Game Over without a continue |
+| E04 | Arcade Driving → Start during Continue |  | Check added time and drive through the next checkpoint |
+| E05 | Arcade Driving → let Continue expire |  | Check end sequence with and without a completed lap |
+| E06 | Finish first in Arcade Race |  | Check win, ranking, credits and prompts |
+| E07 | Finish off the podium in Arcade Race |  | Check replay and ranking behaviour |
+| E08 | Arcade Race → let credits finish without input | ✓ | `b8923836` · [AR02](../tests/flycast/check_suzuka.py) · prompt by frame 20,400 |
+| E09 | Arcade Race → advance credits with A and Start | ✓ | `b8923836` · [AR02](../tests/flycast/check_suzuka.py) · prompt by frame 18,700 |
+| E10 | Arcade → decline driving-data save, enter initials and start again | ✓ | `9c5f5534` · [AR01](../tests/flycast/check_saves.py) · AAA, unchanged cards |
+| E11 | Arcade → accept driving-data save and reload it |  | Verify the correct course and best lap |
+| E12 | Arcade → open card selection then back out |  | Check exit and unchanged cards |
+| E13 | Single Play Race → Retry after a finish | ✓ | `79eea820` · [SR01](../tests/flycast/check_series.py) · back to grid |
+| E14 | Single Play Race → Digest Replay, let it end, replay and skip |  | Return to unchanged results both times |
+| E15 | Single Play → Course Change → start a different mode and track |  | No stale lap, map or ghost |
+| E16 | Single Play → Car Setting from results → Retry |  | Check changed car on restart |
+| E17 | Single Play → Exit from results → title → re-enter |  | Check normal navigation |
+| E18 | Single Play Training → end session, retry and save a lap |  | Check guidance and Free record |
+| E19 | Single Play Driving → Quit before completing a lap |  | Check empty result and save availability |
+| E20 | Single Play Driving → Quit after several laps → save |  | Check fastest valid lap |
+| E21 | Set a time outside the ranking table |  | No replacement of a faster entry |
+| E22 | Set a record, edit initials, confirm and beat it again |  | Check ordering and retained initials |
+| E23 | Hit a wall, trigger Reverse and keep driving | ✓ | `79eea820` · [`offcourse`](../tests/flycast/check_series.py) · Motegi, beyond frame 7,823 |
+| E24 | Spin, rejoin and pass the next timing line |  | Check warning clears and lap counts once |
+| E25 | Pass, be passed and collide in traffic |  | Compare position, radar, mirror and results |
+| E26 | Enter and leave the pits where available |  | Check speed, pit animation, controls and timing |
+| E27 | Toggle SC, TC, ABS and IBS separately in Novice |  | Check each lamp and effect, then all off |
+| E28 | Shift up and down in Intermediate |  | Check gear limits, available assists and IBS restriction |
+| E29 | Training with IBS on, then off |  | Compare speed advice, line, brake and voice cues |
+
+### Pause menu
+
+Log the available actions in each mode. Check that pause freezes the clock,
+BGM toggles, Resume restores input and each exit goes to the right screen.
+Try each exit separately. Mark **N/A** only after confirming that an
+action is unavailable in that mode.
+
+| ID | Session | Resume | BGM display | Retry | Retire | Quit | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| P01 | Arcade Race |  |  |  |  |  |  |
+| P02 | Arcade Driving |  |  |  |  |  |  |
+| P03 | Arcade Training |  |  |  |  |  |  |
+| P04 | Single Play Race |  |  |  |  |  |  |
+| P05 | Single Play Driving |  |  |  |  |  |  |
+| P06 | Single Play Training |  |  |  |  |  |  |
+| P07 | Championship Race | ✓ | ✓ |  | ✓ |  | C16, C06 |
+| P08 | Championship Test Run |  |  |  | ✓ | ✓ | C03, C04 |
+
+## Menus and options
+
+The [Dreamcast manual](https://manuals.plus/m/9a3563866a85a6395767d24bf9f9cfc1632a977528c41df0525bf6358421e2a4)
+describes the game rules and menu actions. The [local menu](../tests/flycast/check_series.py)
+has eight selectable entries. This plan covers one player on port A.
+Online services, split-screen, cable play and playing the skipped intro
+are outside the current port's scope.
+
+| ID | Scenario and expected result | Tested | Evidence or notes |
+| --- | --- | --- | --- |
+| M01 | Boot → automatic intro skip → title → Start → main menu | ✓ | `3b790197` · [`menu`](../tests/flycast/check_series.py) |
+| M02 | Leave the title idle until the demo shows the Start prompt | ✓ | `46370232` · [`idle`](../tests/flycast/check_modes.py) |
+| M03 | Interrupt the demo with Start and enter the main menu |  |  |
+| M04 | Let the demo return to the title and start a second cycle |  |  |
+| M05 | Navigate all eight rows both ways and wrap at each end | ✓ | `3b790197` · [`menu`](../tests/flycast/check_series.py) · 18 screens |
+| M06 | Skip disabled Network Race, Home Page and Versus Play | ✓ | `3b790197` · One-controller menu |
+| M07 | Enter each selectable main menu item | ✓ | Local menu sweep |
+| M08 | Preview all six initial courses and all three modes | ✓ | Local menu sweep |
+| M09 | Back out of Arcade at course, level and mode selection, then reselect |  |  |
+| M10 | Back out of Single Play at each selection and at the Start screen |  |  |
+| M11 | Back out of Championship before starting round one |  |  |
+| M12 | Return to the title with A+B+X+Y+Start during a race, then start again |  |  |
+| M13 | Switch Arcade → Single Play → Championship without restarting |  | Check car, assists and lap times each time |
+
+### Options
+
+| ID | Scenario and expected result | Tested | Evidence or notes |
+| --- | --- | --- | --- |
+| O01 | Game Settings → Ghost Car off to on → exit to main menu | ✓ | `3b790197` · [`options`](../tests/flycast/check_series.py) |
+| O02 | Reopen Game Settings in the same session | ✓ | `690adfee` |
+| O03 | Set Steering to each limit and compare response on track |  |  |
+| O04 | Change the starting assists and cursor, then check the cockpit |  |  |
+| O05 | Time Difficulty → Easy, Normal, Hard and Hardest on the same Arcade route |  | Record starting time and extension for each |
+| O06 | Magic Weather → Fine and Random, repeat a race and inspect sky and lighting |  |  |
+| O07 | Cycle Handicap settings, back out and reopen |  | Menu only |
+| O08 | Change Driver Name and Country, save to A1 and restart | ✓ | `4831cc2d` · [Identity check](../tests/flycast/run_driver.py) · CA to MX |
+| O09 | Edit a maximum-length name, delete characters, cancel and reopen |  |  |
+| O10 | Save changed options, restart, verify and restore defaults |  |  |
+| O11 | Device Settings → Type A to B, confirm and leave | ✓ | `3b790197` · [`devices`](../tests/flycast/check_series.py) |
+| O12 | Drive with each controller preset and confirm its actions |  |  |
+| O13 | Assign a custom layout including a direct assist button, reload and use it |  |  |
+| O14 | Analog Calibration → visit stick and both trigger rows, then exit | ✓ | `3b790197` · [`devices`](../tests/flycast/check_series.py) · scripted input |
+| O15 | Calibrate a physical pad at neutral and extremes, drive and reset |  |  |
+| O16 | Sound & Screen → change sound settings, adjust screen to (1, 1), exit | ✓ | `3b790197` · [`devices`](../tests/flycast/check_series.py) · menu only |
+| O17 | Compare stereo and mono, BGM volume limits, BGM Test and Default by ear |  |  |
+| O18 | Check Wide is grey and skipped in both directions with launcher widescreen | ✓ | `3b790197` · [`devices`](../tests/flycast/check_series.py) |
+| O19 | At 4:3 switch in-game Wide on and back off | ✓ | `3b790197` · Menu sweep |
+| O20 | Adjust screen to each edge, restore centre and confirm on track |  |  |
+
+### Longer races
+
+For each available lap setting, start **Single Play → Race**, check the
+lap counter, finish the full distance and review the results. The
+[Single Play table](#single-play) tracks the default distance. Record
+the level and actual lap count here.
+
+| ID | Circuit | Grand Prix | Endurance | Evidence |
+| --- | --- | --- | --- | --- |
+| L01 | Motegi |  |  |  |
+| L02 | Suzuka Short |  |  |  |
+| L03 | Monza |  |  |  |
+| L04 | Sugo |  |  |  |
+| L05 | Suzuka |  |  |  |
+| L06 | Long Beach |  |  |  |
+| L07 | Atlanta |  |  |  |
+| L08 | Nürburgring |  |  |  |
+| L09 | Laguna Seca |  |  |  |
+| L10 | Sepang |  |  |  |
+
+## Car settings
+
+Check the main editor and the separate Car Setting screens in Single
+Play and Championship. Use disposable setups. After saving, exit normally
+and [load the setup explicitly](playing.md#saving).
+
+| ID | Scenario and expected result | Tested | Evidence or notes |
+| --- | --- | --- | --- |
+| K01 | Main menu → edit setup name and restore defaults | ✓ | Local menu sweep |
+| K02 | Check car number limits (1 and 99) and all eight colours | ✓ | USA setup checks · bounds and swatches |
+| K03 | Main menu → save, overwrite, delete, check empty slots and reload car 3 | ✓ | Local menu sweep |
+| K04 | Save two differently named setups and overwrite only one | ✓ | Setup save and overwrite check |
+| K05 | Load a setup from a full 16-entry card | ✓ | USA setup checks · prepared card |
+| K06 | Try to add a 17th setup, cancel replacement and check all existing entries |  |  |
+| K07 | Save a setup on A2, load it from a fresh process and delete it |  | Check A1 unchanged |
+| K08 | Single Play → change the car before Start and inspect it in the race |  |  |
+| K09 | Single Play → load an existing preset, race and retry with it |  |  |
+| K10 | Championship → save car 2 to A1, exit, restart and load it | ✓ | `b7bf1380` · [`setup` full](../tests/flycast/check_series.py) |
+| K11 | Championship → change number, colour and front ride height, save and reload | ✓ | [`7944b495`](../tests/flycast/check_series.py) |
+| K12 | Championship → cancel save, restore Default and Delete on empty card | ✓ | `b7bf1380` · [`default`](../tests/flycast/championship_edges.py) |
+| K13 | Championship → overwrite car 2 with car 3 in the same slot | ✓ | `b7bf1380` · [`overwrite`](../tests/flycast/championship_edges.py) |
+| K14 | Championship → save, delete and check original settings restored | ✓ | `b7bf1380` · [`delete`](../tests/flycast/championship_edges.py) |
+| K15 | Retire once, save a setup before loading round two | ✓ | `b7bf1380` · [`round2save`](../tests/flycast/championship_edges.py) |
+| K16 | Load a main-menu setup in Championship and use it for two races |  | Check visible car and retained values |
+| K17 | Cancel Load, Delete and exit confirmation after editing a setup |  | Check in-memory changes and card contents |
+| K18 | Save Game after changing car appearance without saving a preset | ✓ | White car 99 · restart at red car 1 |
+
+For each adjustment below, set a low and high value, confirm it survives
+a save and load, then drive with it. Vary the front and rear separately
+where available.
+
+| ID | Adjustment | Front | Rear | Evidence |
+| --- | --- | --- | --- | --- |
+| K19 | Ride height |  |  |  |
+| K20 | Spring |  |  |  |
+| K21 | Stabilizer |  |  |  |
+| K22 | Camber |  |  |  |
+| K23 | Toe |  |  |  |
+| K24 | LSD lock rate | N/A |  |  |
+| K25 | Wing | N/A |  |  |
+
+## Saves and Driving Data
+
+**Save Game** stores progress. **Car Setting → Save** stores a preset.
+**Save Driving Data** stores a lap. Check the selected driver, card and
+record after a clean exit and restart. Use a throwaway profile for
+overwrite, deletion and damage tests.
+
+| ID | Scenario and expected result | Tested | Evidence or notes |
+| --- | --- | --- | --- |
+| S01 | Set a Motegi best time, start another race without saving and see it in memory | ✓ | [AR01](../tests/flycast/check_saves.py) · cards unchanged |
+| S02 | Save Game → A1 → Yes → restart, recover the new best time | ✓ | [Restart check](../tests/flycast/check_save_progress.py) · AAA 2:49.045 |
+| S03 | Save Game → A2, restart and Load Game from A2 | ✓ | `3b790197` · Menu sweep |
+| S04 | Change a setting, manually Load Game → A1 and verify it reverts |  |  |
+| S05 | Save different progress to A1 and A2 and load each in turn |  | Check startup choice separately |
+| S06 | Cancel Save Game and Load Game at card and confirmation screens |  | No writes or lost changes |
+| S07 | Attempt Load Game with no valid progress on the selected card |  | Check message and return |
+| S08 | Save over an existing game, restart and check previous backup |  |  |
+| S09 | Run out of card space during a new lap save |  | Existing laps survive, retry on other card |
+| S10 | Decline overwriting a lap, reload and verify the original |  |  |
+| S11 | Overwrite a lap, reload and verify only that course changed |  |  |
+| S12 | Save two different laps of the same course on A1 and A2 |  | Compare in D13 |
+| S13 | Save laps for two courses on the same card, then reload both |  |  |
+| S14 | Save race progress after a setup and a lap, then recover all three |  |  |
+
+### By course
+
+Check **Records** opens on the selected circuit. For **Save**, write a
+best lap from Single Play. **Load** it into Data Area 1 after a restart.
+Check the graph in **Analysis** and watch the saved lap in **Replay**.
+Turn Ghost Car on and check the saved **Ghost** in Driving. Tick each
+column separately.
+
+| ID | Course | Records | Save | Load | Analysis | Replay | Ghost | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| D01 | Motegi | ✓ | ✓ | ✓ | ✓ | ✓ |  | [Records](../tests/flycast/check_series.py) · [A1 lap](../tests/flycast/run_lap.py) · 39.081 s |
+| D02 | Suzuka Short | ✓ |  |  |  |  |  | [`data`](../tests/flycast/check_series.py) · clean cards |
+| D03 | Monza |  |  |  |  |  |  |  |
+| D04 | Sugo |  |  |  |  |  |  |  |
+| D05 | Suzuka |  |  |  |  |  |  |  |
+| D06 | Long Beach |  |  |  |  |  |  |  |
+| D07 | Atlanta |  |  |  |  |  |  |  |
+| D08 | Nürburgring |  |  |  |  |  |  |  |
+| D09 | Laguna Seca |  |  |  |  |  |  |  |
+| D10 | Sepang |  |  |  |  |  |  |  |
+| D11 | Fiorano |  |  |  |  |  |  |  |
+
+### Comparison and replay
+
+| ID | Scenario and expected result | Tested | Evidence or notes |
+| --- | --- | --- | --- |
+| D12 | Load the same Motegi lap into both areas and open Analysis and Replay | ✓ | `3b790197` · Menu sweep |
+| D13 | Load two distinct laps of the same track, compare graphs and replay both |  | Check both cars and swap which is followed |
+| D14 | Try two different circuits in the data areas |  | Check mismatch handling and recovery |
+| D15 | Load from empty A1, dismiss the message and leave | ✓ | `677ef2c1` · Driving Data |
+| D16 | Load into Area 2 first, then replace each area and cancel a load |  | Check available actions after each step |
+| D17 | Move graph marker, change camera, pause, resume and back out | ✓ | `3b790197` · [A1 Motegi](../tests/flycast/run_lap.py) · no card writes |
+| D18 | Let a complete lap replay return to Driving Data automatically | ✓ | A1 Motegi |
+| D19 | Try all four replay views and seek forward and back near both ends |  |  |
+| D20 | Cycle Records through levels, Race, Free and Championship |  | Check saved times and points after restart |
+| D21 | Enable Ghost Car without a saved lap, then disable it and repeat |  | Check default ghost and clean solo view |
+| D22 | Enable Ghost Car for a Championship Test Run |  | Check correct circuit and behaviour on Quit |
+
+## Windows and launcher
+
+### First run and profiles
+
+| ID | Scenario and expected result | Tested | Evidence or notes |
+| --- | --- | --- | --- |
+| W01 | Choose a USA CHD, install, Play now and close normally | ✓ | `be88b3a6` · [Windows picker](../tests/flycast/run_media.py) · startup only |
+| W02 | Drag and drop a USA image, change the selection and install |  |  |
+| W03 | Reject a wrong-region image, cancel a valid import and retry successfully | ✓ | [`a0e78101`](../tests/flycast/run_media.py) |
+| W04 | Import GDI with raw and cooked tracks | ✓ | `a0e78101` · [Media checks](../tests/flycast/run_media.py) · converted fixtures |
+| W05 | Import split and shared CUE/BIN tracks | ✓ | `a0e78101` · [Media checks](../tests/flycast/run_media.py) · converted fixtures |
+| W06 | Import a high-density ISO | ✓ | `a0e78101` · [Media checks](../tests/flycast/run_media.py) · converted fixture |
+| W07 | Import an independent, compatible CDI dump |  | Earlier coverage used synthetic CDI tables |
+| W08 | Reject missing tracks and changed media without leaving a partial install | ✓ | `a0e78101` · [Media checks](../tests/flycast/run_media.py) |
+| W09 | Try installation with insufficient space, then retry after freeing space |  |  |
+| W10 | Verify installed files, detect a missing file in a copy and recover |  |  |
+| W11 | Check another disc image without replacing installed files or saves |  |  |
+| W12 | Quick setup → Escape, then Save changes and check the next launch | ✓ | `a0e78101` · [First-run check](../tests/flycast/run_media.py) |
+| W13 | Skip driver creation | ✓ | First-run profile check |
+| W14 | Create a driver, Play now and reopen with that driver selected | ✓ | First-run profile check |
+| W15 | Try a duplicate name and switch between existing drivers | ✓ | First-run profile check |
+| W16 | Check empty, invalid, 1-, 12- and 13-character names and all country choices |  |  |
+| W17 | Rename a driver in-game, then confirm the launcher keeps the original file |  |  |
+| W18 | Give two drivers different records, setups and F11 slots, switch and check isolation |  |  |
+| W19 | Move an installed copy to a writable path with spaces and non-ASCII characters |  | Play without the original image |
+| W20 | Skip launcher, hold Shift to reopen, then try `--launcher` and `--play` |  | Check one-off overrides leave the preference intact |
+
+### Controls, picture and sound
+
+| ID | Scenario and expected result | Tested | Evidence or notes |
+| --- | --- | --- | --- |
+| W21 | Navigate launcher and settings with mouse, keyboard and pad separately |  |  |
+| W22 | Edit all four settings sections, Cancel, then repeat with Save changes |  | Reopen and compare each setting |
+| W23 | Remap a key, swap a conflict, cancel a binding, reset and drive |  |  |
+| W24 | Steer and operate pedals from the keyboard, press both steering keys |  | Check return to centre |
+| W25 | Choose Automatic and a numbered XInput slot, drive with each |  | Include an empty slot and keyboard fallback |
+| W26 | Try Test buttons, swap stick, triggers and face buttons, then drive |  | Compare physical input with mapped meters |
+| W27 | Adjust sensitivity and dead zones through limits, check full travel and reset |  | Physical pad needed |
+| W28 | Disconnect and reconnect during a race and at the launcher |  | Check keyboard takeover and no stuck inputs |
+| W29 | Lose focus with a pedal held, release it and return to play |  |  |
+| W30 | Compare the same Motegi drive in 4:3, 16:9 and 32:9 | ✓ | `064f7bf8` · [Camera checks](../tests/flycast/run_camera.py) |
+| W31 | Check 32:9 at 960p and 1440p with screen limit off and on | ✓ | [Render targets](../tests/flycast/run_camera.py) · 1080p desktop |
+| W32 | Pause a 32:9 Championship race twice, resume, retire to a 4:3 menu | ✓ | `e4b69fc0` · Motegi |
+| W33 | Check map and HUD on the five other initial circuits at 16:9 and 32:9 | ✓ | `91f91143` · Partial Arcade drives |
+| W34 | Check a physical 5120 × 1440 screen in fullscreen and windowed modes |  |  |
+| W35 | Resize, switch monitors and toggle Alt+Enter mid-race and while paused |  | Check aspect, HUD and focus |
+| W36 | Compare VSync on and off, toggle F and check pacing through a whole race |  | Record GPU, resolution and slow sections |
+| W37 | Compare muted, low and full launcher volume in menus and on track |  |  |
+| W38 | Listen through a race, pause, replay and return to menu |  | Check engine, collisions, announcer, music and dropouts |
+| W39 | Exit via Esc and window close, then reopen with saved settings |  |  |
+
+### Quick saves and recordings
+
+| ID | Scenario and expected result | Tested | Evidence or notes |
+| --- | --- | --- | --- |
+| Q01 | F11 → exit → F12 in a new process, restore the same race state | ✓ | `9c5f5534` · [Fresh slot](../tests/flycast/run_quick.py) |
+| Q02 | Restore a paused 32:9 race and keep the wide view | ✓ | `e4b69fc0` · Pause check |
+| Q03 | Load a damaged slot and keep the current profile and slot intact | ✓ | `9c5f5534` · [Damaged-slot check](../tests/flycast/run_quick.py) |
+| Q04 | Change card data after a quick save, then reject the outdated slot | ✓ | `7893e59e` · “Profile changed since quick save” |
+| Q05 | Try F12 without a slot, then save, replace and load twice |  |  |
+| Q06 | Try F11 during a card write, then retry after it finishes |  | Check previous slot remains safe |
+| Q07 | Save separate 16:9 and 32:9 slots, switch views and load each |  |  |
+| Q08 | Switch 4:3 to 16:9 with a shared slot, then return to the original view |  | Reject mismatched view without losing progress |
+| Q09 | Change render resolution within one view and resume |  |  |
+| Q10 | Resume Championship round two, start Suzuka Short and pause on Retire | ✓ | `9c5f5534` · [Archived race](../tests/flycast/run_resume.py) |
+| Q11 | Resume round two and save car 2 to A1, leaving A2 unchanged | ✓ | `9c5f5534` · [Archived setup](../tests/flycast/run_resume.py) |
+| Q12 | Record a normal session, disable recording and play the preserved file | ✓ | [Toggle check](../tests/flycast/standalone_start.cpp) · `8446f82c`, 2,425 frames |
+| Q13 | Replay a session started from a quick save | ✓ | `9c5f5534` · embedded snapshot, 179 frames |
+| Q14 | Play a 16:9 recording while the launcher is set to 32:9 | ✓ | `064f7bf8` · replay matched 6,551 frames |
+| Q15 | Record shorter, longer and equal-length sessions, check latest and longest |  |  |
+| Q16 | Reject a damaged recording and verify saves and quick slots are unchanged |  |  |
+| Q17 | Reproduce a strict stop after resume from a recording | ✓ | Test build · reproduced `0x0C0F188E` |
+| Q18 | On a real stop, check the report and reproduce it with recording enabled |  | Use [diagnostics](playing.md#reporting-a-problem) and record the address only |

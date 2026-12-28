@@ -16,8 +16,8 @@ You supply your own USA Dreamcast disc image.
 
 ## Status and features
 
-Arcade, Single Play and Championship are playable offline. Some routes
-still reach untranslated code and stop the game.
+Arcade, Single Play and Championship are playable offline. We haven’t
+tested every combination of mode, track and settings yet.
 
 - **Widescreen racing.** Choose 4:3, 16:9 or 32:9. Wider views show more
   of the track, with the mirrors, instruments and circuit map repositioned.
