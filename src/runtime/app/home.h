@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "first_run.h"
-#include "home_art.h"
 
 namespace f355::app::ui {
 struct HomeMenu {
@@ -23,7 +22,7 @@ struct HomeMenu {
 struct HomeView {
     using Panel = HomeMenu::Panel;
     using Command = HomeMenu::Command;
-    static constexpr ARGB yellow = 0xffffda05, deck = 0xff16181b, steel = 0xff292c31, silver = 0xffbec2ca;
+    static constexpr ARGB steel = charcoal;
     Canvas& c;
     const HomeMenu& menu;
     const Settings& draft;

@@ -66,7 +66,7 @@ def check(root):
               or p.match("cpu-*.cpp")):
             yield f"{path}: local file, game data or generated output"
         elif eol == "-text":
-            if path != "src/runtime/app/race.png" and not (str(p.parent) == "docs/images" and p.suffix == ".webp"):
+            if path != "src/runtime/app/motegi.png" and not (str(p.parent) == "docs/images" and p.suffix == ".webp"):
                 yield f"{path}: unexpected binary"
         elif p.suffix == ".md":
             pages[path] = git(root, "show", ":" + path)

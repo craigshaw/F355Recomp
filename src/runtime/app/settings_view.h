@@ -53,8 +53,7 @@ struct SettingsView {
     enum class Command { section, camera, window, resolution, limit, vsync, fps, bind, reset,
                          inputPage, open, choose, test, deadZone, sensitivity, throttleDead, brakeDead,
                          volume, mute, full, skip, record, cancel, save };
-    static constexpr ARGB yellow = 0xffffda05, background = 0xff17191d, rail = 0xff0e1013,
-        chip = 0xff292c31, silver = 0xffb9bec8, divider = 0xff363a40;
+    static constexpr ARGB background = 0xff17191d, rail = 0xff0b0e10, chip = charcoal;
     static constexpr int left = 307, right = 1082, span = right-left;
     Canvas& c;
     Section section;
@@ -73,7 +72,7 @@ struct SettingsView {
     }
 
     // Cache both the original lettering and the panoramic Motegi strip once.
-    static void artwork(Canvas& bg, Bitmap* motegi, Bitmap* poster, const fs::path& game) {
+    static void artwork(Canvas& bg, const LauncherArt& art) {
         bg.fill({0,0,width,height},background);
         bg.fill({0,0,268,height},rail);
         bg.line(268,0,268,height,divider,1);
@@ -85,22 +84,16 @@ struct SettingsView {
         bg.g.MultiplyTransform(&skew);
         bg.label(L"SETTINGS",{0,0,240,50},34,white,false,StringAlignmentNear,L"Arial Black");
         bg.g.Restore(state);
-        if (!gameTitle(bg,game,{28,644,212,42}))
-            bg.center(L"F355 Challenge",{20,638,228,54},20,white);
+        art.title(bg,{28,644,212,42});
         RectF image{left,74,span,218};
-        if (motegi)
-            bg.g.DrawImage(motegi,image,222.f,383.f,1848.f,520.f,UnitPixel);
-        else {
-            const float w = float(poster->GetWidth()), h = float(poster->GetHeight());
-            bg.g.DrawImage(poster,image,0.f,(h-w*9/32)/2,w,w*9/32,UnitPixel);
-        }
+        bg.g.DrawImage(art.image.get(),image,168.f,383.f,1848.f,520.f,UnitPixel);
         // Shade the edge HUD without changing the camera framing.
         std::vector<ARGB> mask(span*218);
         for (int y=0; y<218; ++y) for (int x=0; x<span; ++x) {
             const float u = float(x)/span, v = y/218.f;
             const float side = .4f+.6f*std::clamp((std::min)(u,1-u)/.18f,0.f,1.f);
             const float edge = .55f+.45f*std::clamp((std::min)(v,1-v)/.18f,0.f,1.f);
-            const float corner = motegi ? std::clamp((std::hypot((u-.09f)/.19f,v/.39f)-.58f)/.4f,0.f,1.f) : 1;
+            const float corner = std::clamp((std::hypot((u-.09f)/.19f,v/.39f)-.58f)/.4f,0.f,1.f);
             mask[y*span+x] = (ARGB(255.5f-255*side*edge*corner)<<24) | 0x0b0e10;
         }
         Bitmap overlay(span,218,span*4,PixelFormat32bppARGB,reinterpret_cast<BYTE*>(mask.data()));

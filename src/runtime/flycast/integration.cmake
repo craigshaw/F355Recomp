@@ -227,10 +227,11 @@ if(F355_STANDALONE)
         APPEND PROPERTY COMPILE_DEFINITIONS initDrive=flycastInitDrive libGDR_GetDiscType=flycastGetDiscType)
     set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME F355)
     target_sources(${PROJECT_NAME} PRIVATE "${app}/application.cpp" "${app}/host.cpp"
-        "${app}/launcher.cpp" "${app}/quick.cpp" "${app}/F355.rc")
+        "${app}/launcher.cpp" "${app}/quick.cpp" "${app}/F355.rc"
+        "${app}/../media/image.cpp" "${app}/../media/import.cpp")
     set_property(SOURCE "${app}/F355.rc" TARGET_DIRECTORY ${PROJECT_NAME}
         APPEND PROPERTY INCLUDE_DIRECTORIES "${app}")
-    target_link_libraries(${PROJECT_NAME} PRIVATE bcrypt crypt32 gdiplus shlwapi)
+    target_link_libraries(${PROJECT_NAME} PRIVATE bcrypt crypt32 gdiplus shlwapi comdlg32 shell32)
     set_source_files_properties("${core}/../shell/windows/flycast.rc"
         TARGET_DIRECTORY ${PROJECT_NAME} PROPERTIES HEADER_FILE_ONLY TRUE)
     if(NOT F355_NATIVE_UNIT)

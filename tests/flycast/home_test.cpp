@@ -7,14 +7,32 @@ namespace {
 using namespace f355::app;
 using namespace f355::app::ui;
 
-void settingsPages(Bitmap* frame, Bitmap* poster, const fs::path& game, const fs::path& out) {
+// Check the rendered regions without depending on exact GDI+ resampling.
+void checkMotegi(Bitmap& image, Rect title, Rect body) {
+    unsigned lettering = 0, script = 0, paint = 0;
+    for (const Rect& area : {title,body}) {
+        for (int y=area.Y; y<area.GetBottom(); y+=3) {
+            for (int x=area.X; x<area.GetRight(); x+=3) {
+                Color color;
+                require(image.GetPixel(x,y,&color) == Ok, "Cannot read launcher preview");
+                const bool red = color.GetR() > 130 && color.GetG() < 70 && color.GetB() < 70;
+                if (body.Contains(x,y)) paint += red;
+                else if (y >= title.Y+title.Height/2) script += red;
+                else if (color.GetR() > 170 && color.GetG() > 170 && color.GetB() > 170) ++lettering;
+            }
+        }
+    }
+    require(lettering > 100 && script > 40 && paint > 800, "Missing Motegi car or two-part title");
+}
+
+void settingsPages(const LauncherArt& art, const fs::path& out) {
     using Command = SettingsView::Command;
     using Section = SettingsView::Section;
     using f355::presentation::View;
     Bitmap artwork(width,height,PixelFormat32bppPARGB);
     {
         Canvas bg(artwork,1);
-        SettingsView::artwork(bg,frame,poster,game);
+        SettingsView::artwork(bg,art);
     }
     DisplayArea screen{{1920,1080},{1920,1040},1};
     Settings draft;
@@ -136,29 +154,26 @@ void settingsPages(Bitmap* frame, Bitmap* poster, const fs::path& game, const fs
 }
 }
 
-// By default exercise the artwork fallback without a disc or an installation.
-// Supply a game folder, Motegi frame and output folder for native previews.
+// Pass a directory to capture native previews. No installation is required.
 int wmain(int argc, wchar_t** argv) {
     using namespace f355::app;
     using namespace f355::app::ui;
     using Command = HomeMenu::Command;
-    if (argc != 2 && argc != 5) return 2;
+    if (argc > 2) return 2;
     GraphicsSession graphics;
-    Bitmap poster(argv[1]);
-    require(poster.GetLastStatus() == Ok, "Missing launcher illustration");
-    const bool preview = argc == 5;
-    std::unique_ptr<Bitmap> frame;
-    if (preview) {
-        frame = std::make_unique<Bitmap>(argv[3]);
-        require(frame->GetWidth() == 5120 && frame->GetHeight() == 1440, "Expected the 1440p Motegi frame");
-    }
+    const bool preview = argc == 2;
+    LauncherArt art;
     Bitmap background(width,homeFooter,PixelFormat32bppPARGB);
     {
         Canvas c(background,1);
-        fs::path game = preview ? fs::path(argv[2]) : fs::path(argv[1]);
-        require(gameTitle(c,game) == preview, "Unexpected title sprite availability");
-        homePoster(c,frame.get(),&poster,game);
+        art.setup(c);
     }
+    checkMotegi(background,{180,22,500,96},{530,200,370,140});
+    {
+        Canvas c(background,1);
+        art.home(c);
+    }
+    checkMotegi(background,{48,54,570,110},{500,260,370,160});
     HomeMenu menu;
     Settings draft;
     draft.profile = "sid";
@@ -184,7 +199,7 @@ int wmain(int argc, wchar_t** argv) {
                 "Unexpected home controls or focus order");
         if (preview) {
             constexpr CLSID png{0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
-            require(image.Save((fs::path(argv[4])/name).c_str(),&png) == Ok,"Cannot save home preview");
+            require(image.Save((fs::path(argv[1])/name).c_str(),&png) == Ok,"Cannot save home preview");
         }
     };
     render(L"home.png",{Command::play,Command::drivers,Command::settings,Command::files});
@@ -202,6 +217,6 @@ int wmain(int argc, wchar_t** argv) {
     render(L"files.png",{Command::verify,Command::browse,Command::back,Command::back});
     files = {files.folder,L"F355 Challenge (USA).chd",true,true,false,false,42};
     render(L"check.png",{Command::back,Command::back});
-    settingsPages(frame.get(),&poster,preview ? argv[2] : argv[1],preview ? argv[4] : L"");
+    settingsPages(art,preview ? argv[1] : L"");
     std::puts("Launcher home, driver selection, game files and settings pages passed");
 }

@@ -10,10 +10,9 @@ int wmain(int argc, wchar_t** argv) {
     using Step = FirstRun::Step;
     using Dialog = FirstRun::Dialog;
     using Command = FirstRun::Command;
-    if (argc != 2 && argc != 3) return 2;
+    if (argc > 2) return 2;
     GraphicsSession graphics;
-    Gdiplus::Bitmap poster(argv[1]);
-    require(poster.GetLastStatus() == Gdiplus::Ok, "Missing launcher art");
+    LauncherArt art;
     Settings saved, draft;
     FirstRun page;
     auto render = [&](const wchar_t* name, std::initializer_list<Command> expected) {
@@ -21,7 +20,7 @@ int wmain(int argc, wchar_t** argv) {
         std::vector<Command> commands;
         {
             Canvas c(image,1);
-            firstRunPoster(c,&poster);
+            art.setup(c);
             FirstRunView view{c,page,saved,draft,[&](Gdiplus::RectF rect,Command command,int) {
                 require(rect.X >= 0 && rect.Y >= 0 && rect.GetRight() <= width && rect.GetBottom() <= height,
                         "Offscreen first-run control");
@@ -32,9 +31,9 @@ int wmain(int argc, wchar_t** argv) {
         }
         require(std::equal(commands.begin(),commands.end(),expected.begin(),expected.end()),
                 "Unexpected first-run controls or focus order");
-        if (argc == 3) {
+        if (argc == 2) {
             constexpr CLSID png{0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
-            auto path = fs::path(argv[2]) / name;
+            auto path = fs::path(argv[1]) / name;
             require(image.Save(path.c_str(),&png) == Gdiplus::Ok, "Cannot save first-run preview");
         }
     };

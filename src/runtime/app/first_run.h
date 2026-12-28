@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include "canvas.h"
+#include "home_art.h"
 #include "driver_name.h"
 #include "settings.h"
 #include <functional>
@@ -69,62 +69,7 @@ struct FirstRun {
         const auto& codes = DriverName::countries;
         return 1 + int(std::find(std::begin(codes),std::end(codes),driver.country) - codes);
     }
-
 };
-
-// The poster is cached separately from the controls and live progress.
-inline void firstRunPoster(Canvas& c, Bitmap* poster) {
-    c.g.DrawImage(poster,RectF(-1,-152,width+2,632));
-    auto state = c.g.Save();
-    c.g.TranslateTransform(56,54);
-    c.g.ScaleTransform(.83f,.83f);
-    SolidBrush brush(ink);
-    auto letters = c.g.Save();
-    c.g.TranslateTransform(20,3);
-    Matrix shear;
-    shear.Shear(-.21f,0);
-    c.g.MultiplyTransform(&shear);
-    Point f[]{{0,0},{83,0},{83,21},{29,21},{29,34},{76,34},{76,54},{29,54},{29,83},{0,83}};
-    c.g.FillPolygon(&brush,f,10);
-    GraphicsPath three;
-    three.AddLine(88,0,149,0);
-    three.AddBezier(149,0,162,0,168,6,168,17);
-    three.AddBezier(168,26,168,34,164,39,156,41);
-    three.AddBezier(156,41,165,42,169,47,169,56);
-    three.AddBezier(169,66,169,77,162,83,149,83);
-    three.AddLine(85,83,85,63);
-    three.AddBezier(135,63,139,63,141,61,141,58);
-    three.AddBezier(141,56,141,53,139,51,135,51);
-    three.AddLine(99,51,99,32);
-    three.AddBezier(134,32,138,32,140,30,140,27);
-    three.AddBezier(140,25,140,22,138,20,134,20);
-    three.AddLine(88,20,88,0);
-    c.g.FillPath(&brush,&three);
-    GraphicsPath five;
-    five.AddLine(177,0,258,0);
-    five.AddLine(258,20,203,20);
-    five.AddLine(203,32,239,32);
-    five.AddBezier(239,32,252,32,259,38,259,50);
-    five.AddBezier(259,64,259,77,252,83,238,83);
-    five.AddLine(175,83,175,63);
-    five.AddBezier(225,63,229,63,231,61,231,58);
-    five.AddBezier(231,56,231,52,229,50,225,50);
-    five.AddLine(177,50,177,0);
-    c.g.FillPath(&brush,&five);
-    c.g.TranslateTransform(90,0);
-    c.g.FillPath(&brush,&five);
-    c.g.Restore(letters);
-    auto spaced = [&](const Text& text, float x, float y, float gap, float size, ARGB color) {
-        for (size_t i = 0; i < text.size(); ++i)
-            c.label(text.substr(i,1),{x+i*gap-16,y,32,30},size,color,false,StringAlignmentCenter,L"Arial Black");
-    };
-    spaced(L"CHALLENGE",12,93,41.5f,25,ink);
-    c.fill({3,139,23,10},0xff00814c);
-    c.fill({26,139,23,10},white);
-    c.fill({49,139,23,10},red);
-    spaced(L"PASSIONE ROSSA",96,129,19,17,0xffbf1714);
-    c.g.Restore(state);
-}
 
 // Painting and hit regions use the same coordinates. A modal registers only
 // its own controls so keyboard and controller focus cannot reach the page below.
@@ -132,9 +77,9 @@ struct FirstRunView {
     using Step = FirstRun::Step;
     using Dialog = FirstRun::Dialog;
     using Command = FirstRun::Command;
-    static constexpr ARGB coal = 0xff1c1d20, bar = 0xff151619, accent = 0xffdf211a;
-    static constexpr ARGB copy = 0xffcbcbcc, subtle = 0xffb6b7bb, green = 0xff8bdbb1;
-    static constexpr int top = 410, bottom = 667;
+    static constexpr ARGB bar = 0xff0e1013;
+    static constexpr ARGB copy = 0xffcbcbcc, subtle = silver, green = 0xff8bdbb1;
+    static constexpr int top = setupHeight, bottom = 667;
     Canvas& c;
     const FirstRun& page;
     const Settings& saved;
@@ -163,7 +108,7 @@ struct FirstRunView {
             c.line(57,y+10,62,y+15,green);
             c.line(62,y+15,73,y+4,green);
         } else {
-            for (float x : {59.f,68.f,77.f}) c.line(x,y+17,x+7,y+3,accent,5);
+            for (float x : {59.f,68.f,77.f}) c.line(x,y+17,x+7,y+3,yellow,5);
         }
         c.label(caption,{color == green ? 86.f : 96.f,y,419,20},14,color,true);
         c.label(title,{52,y+24,519,59},43,white,true);
@@ -179,14 +124,14 @@ struct FirstRunView {
     }
     void primary(const Text& title, Command action) {
         RectF r{664,484,340,61};
-        c.fill(r,active(r,action) ? 0xfff12b22 : accent);
-        c.label(title,{691,483,261,61},20,white,true);
+        c.action(r,active(r,action));
+        c.label(title,{691,483,261,61},20,ink,true);
         if (action == Command::play) {
             Point triangle[]{{959,505},{976,515},{959,525}};
-            SolidBrush brush(white);
+            SolidBrush brush(ink);
             c.g.FillPolygon(&brush,triangle,3);
-        } else if (action == Command::browse) folder(953,506,white);
-        else arrow(964,515,white);
+        } else if (action == Command::browse) folder(953,506,ink);
+        else arrow(964,515,ink);
     }
     void secondary(const Text& text, Command action) {
         RectF r{664,555,340,45};
@@ -261,9 +206,9 @@ struct FirstRunView {
         c.label(page.error.empty() ? L"Change these later in Options → Game Settings." : page.error,
                 {54,bottom,550,64},16,page.error.empty() ? subtle : 0xffff948a);
         RectF create{832,676,232,47};
-        c.fill(create,active(create,Command::create) ? 0xfff12b22 : accent);
-        c.label(L"Create driver",{852,675,160,47},18,white,true);
-        arrow(1035,699,white);
+        c.action(create,active(create,Command::create));
+        c.label(L"Create driver",{852,675,160,47},18,ink,true);
+        arrow(1022,699,ink);
         RectF skip{605,676,212,47};
         if (active(skip,Command::back)) c.fill(skip,charcoal);
         c.center(page.fromProfiles ? L"Cancel" : saved.profile == "default" ? L"Use default driver" :
@@ -271,9 +216,10 @@ struct FirstRunView {
     }
 
     void draw(unsigned percent, unsigned copied, bool cancelling) {
-        c.fill({0,top,width,bottom-top},coal);
+        c.fill({0,top,width,bottom-top},deck);
         c.fill({0,bottom,width,height-bottom},bar);
-        c.line(0,bottom,width,bottom,0xff38393e,1);
+        c.line(0,bottom,width,bottom,divider,1);
+        c.tricolor(56,top);
         const Text destination = L"Installs beside F355.exe in the game folder";
         switch (page.step) {
         case Step::choose: {
@@ -282,13 +228,13 @@ struct FirstRunView {
                       {54,544,440,98},18.5f,copy);
             RectF drop{602,447,462,184};
             bool hot = active(drop,Command::browse);
-            c.fill(drop,hot ? 0xff292a2e : charcoal);
+            c.fill(drop,hot ? 0xff34383e : charcoal);
             Pen dash(hot ? 0xffabaeb4 : 0xff72747c,1.5f);
             dash.SetDashStyle(DashStyleDash);
             c.g.DrawRectangle(&dash,drop);
-            c.fill({671,476,324,61},hot ? 0xfff12b22 : accent);
-            folder(728,498,white);
-            c.label(L"Choose disc image",{761,475,224,61},20,white,true);
+            c.action({671,476,324,61},hot);
+            folder(728,498,ink);
+            c.label(L"Choose disc image",{761,475,224,61},20,ink,true);
             c.center(L"or drag and drop it here",{602,545,462,32},16,copy,false);
             c.center(L"CHD   ·   GDI   ·   CUE   ·   CDI   ·   ISO",{602,579,462,30},14,subtle);
             foot(L"250 MiB free space required",L"Which file should I choose?",Command::help);
@@ -318,7 +264,7 @@ struct FirstRunView {
             skew.Shear(-.32f,0);
             c.g.MultiplyTransform(&skew);
             c.fill({0,0,459,13},0xff424348);
-            if (percent) c.fill({0,0,4.59f*percent,13},accent);
+            if (percent) c.fill({0,0,4.59f*percent,13},yellow);
             c.g.Restore(state);
             Text info = reading ? page.source.filename().wstring() : std::to_wstring(copied)+L" of 467 files copied";
             c.label(info,{600,558,465,34},16,copy);
@@ -352,64 +298,64 @@ struct FirstRunView {
     void dialog() {
         const bool help = page.dialog == Dialog::help;
         c.fill({0,0,width,height},0xaa0a0a0e);
-        c.fill({228,108,664,516},0xfffffaf2);
-        c.label(help ? L"Which file should I choose?" : L"Quick setup",{264,139,533,46},30,ink,true);
+        c.fill({228,108,664,516},deck);
+        c.label(help ? L"Which file should I choose?" : L"Quick setup",{264,139,533,46},30,white,true);
         if (help) {
             c.paragraph(L"Use a disc image of F355 Challenge – Passione Rossa for Dreamcast. The US release has product code MK-0100.",
-                      {264,201,584,64},17,muted);
-            c.line(266,271,852,271,rule,1);
+                      {264,201,584,64},17,silver);
+            c.line(266,271,852,271,divider,1);
             auto row = [&](float y, const Text& tag, const Text& text) {
-                c.label(tag,{264,y,120,25},16,ink,true);
-                c.paragraph(text,{380,y,475,49},16,muted);
+                c.label(tag,{264,y,120,25},16,white,true);
+                c.paragraph(text,{380,y,475,49},16,silver);
             };
             row(289,L"CHD",L"Choose the single CHD v5 file.");
             row(328,L"GDI or CUE",L"Choose the GDI or CUE file. Keep all its BIN and RAW tracks beside it.");
             row(387,L"CDI",L"The original disc layout must be intact. Modified self-boot images may fail verification.");
             row(448,L"ISO",L"Choose the complete high-density data track.");
-            c.line(266,505,852,505,rule,1);
+            c.line(266,505,852,505,divider,1);
         } else {
             const wchar_t* fields[]{L"Driving view",L"Window mode",L"Render resolution"};
             for (int i=0; i<3; ++i) {
                 const float y = 208.f+68*i;
-                c.label(fields[i],{264,y,190,50},18,ink,true);
+                c.label(fields[i],{264,y,190,50},18,white,true);
                 RectF box{466,y,386,50};
                 const bool hot = page.dropdown < 0 && add(box,Command::field,i);
-                c.fill(box,white);
-                c.outline(box,hot || page.dropdown == i ? accent : rule,1.5f);
-                c.label(FirstRun::choice(draft,i,FirstRun::selected(draft,i)),{480,y,315,50},18,ink);
-                c.line(818,y+22,825,y+29,ink);
-                c.line(825,y+29,832,y+22,ink);
+                c.fill(box,charcoal);
+                c.outline(box,hot || page.dropdown == i ? yellow : divider,1.5f);
+                c.label(FirstRun::choice(draft,i,FirstRun::selected(draft,i)),{480,y,315,50},18,white);
+                c.line(818,y+22,825,y+29,white);
+                c.line(825,y+29,832,y+22,white);
             }
-            c.label(L"Use the left stick to steer, RT to accelerate and LT to brake.",{264,424,590,30},17,muted);
-            c.label(L"On a keyboard use J, L, V and B.",{264,455,590,30},17,muted);
+            c.label(L"Use the left stick to steer, RT to accelerate and LT to brake.",{264,424,590,30},17,silver);
+            c.label(L"On a keyboard use J, L, V and B.",{264,455,590,30},17,silver);
         }
         RectF submit{266,535,help ? 257.f : 202.f,53};
         bool active = page.dropdown < 0 && add(submit,help ? Command::browse : Command::save,0);
-        c.fill(submit,active ? 0xfff12b22 : accent);
-        c.label(help ? L"Choose disc image" : L"Save changes",{289,535,submit.Width-50,53},18,white,true);
-        if (help) arrow(489,561,white);
+        c.action(submit,active);
+        c.label(help ? L"Choose disc image" : L"Save changes",{289,535,submit.Width-50,53},18,ink,true);
+        if (help) arrow(482,561,ink);
         else {
-            c.line(426,561,432,567,white);
-            c.line(432,567,444,555,white);
+            c.line(416,561,422,567,ink);
+            c.line(422,567,434,555,ink);
         }
         RectF x{812,142,40,40};
         bool close = page.dropdown < 0 && add(x,Command::back,0);
-        c.outline(x,close ? ink : rule,1.5f);
-        c.line(826,156,838,168,ink);
-        c.line(826,168,838,156,ink);
+        c.outline(x,close ? yellow : silver,1.5f);
+        c.line(826,156,838,168,white);
+        c.line(826,168,838,156,white);
         if (page.dropdown >= 0) {
             const int field = page.dropdown;
             const int count = FirstRun::counts[field];
             const float start = 259.f+68*field;
-            c.fill({466,start,386,45.f*count},white);
+            c.fill({466,start,386,45.f*count},charcoal);
             for (int i=0; i<count; ++i) {
                 RectF item{466,start+i*45,386,45};
                 bool hot = add(item,Command::pick,i);
                 bool current = FirstRun::selected(draft,field) == i;
-                if (hot || current) c.fill(item,hot ? accent : ink);
-                c.label(FirstRun::choice(draft,field,i),{480,item.Y,320,45},18,hot || current ? white : ink);
+                if (hot || current) c.fill(item,hot ? white : yellow);
+                c.label(FirstRun::choice(draft,field,i),{480,item.Y,320,45},18,hot || current ? ink : white);
             }
-            c.outline({466,start,386,45.f*count},rule,1);
+            c.outline({466,start,386,45.f*count},divider,1);
         }
     }
 };
