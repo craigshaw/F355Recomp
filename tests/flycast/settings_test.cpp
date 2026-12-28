@@ -33,7 +33,7 @@ int main() {
     check(startup(7, "--check-camera", true, true) == Startup::check);
     check(startup(8, "--check-camera", true, true) == Startup::check);
     check(startup(8, "--check", true, true) == Startup::check);
-    check(!bindable('F') && !bindable(VK_F11) && !bindable(VK_F12));
+    check(!bindable('F') && !bindable(VK_F10) && !bindable(VK_F11) && !bindable(VK_F12));
     check(startup(4, "--replay", true, true) == Startup::replay);
     check(startup(3, "--replay-stop", true, true) == Startup::replay);
     check(token("Test_2-3") == "test_2-3");
@@ -129,6 +129,18 @@ int main() {
     ultra = Settings::load(ini);
     check(ultra.desktop(false).fitSuperwide && ultra.desktop(false).resolution == 1440);
     check(!ultra.desktop(true).fitSuperwide);
+    // Saving while playing must not change the identity of a quick slot
+    // or start/stop a recording that was configured at launch.
+    const Settings initial{};
+    auto live = ultra.forSession(initial);
+    check(live.profile == initial.profile && live.view == View::wide && !live.recordGameplay && !live.skip);
+    check(live.desktop(false).resolution == 1440 && !live.desktop(false).fitSuperwide);
+    check(live.volume == 65 && live.fullscreen && live.showFPS && !live.vsync);
+    check(live.bindings.keys == ultra.bindings.keys && live.bindings.gamepad == ultra.bindings.gamepad);
+    auto next = initial;
+    next.fitSuperwide = true;
+    check(next.forSession(ultra).desktop(false).fitSuperwide && next.forSession(ultra).recordGameplay);
+    check(ultra.samePreferences(Settings::load(ini)));
     ultra.view = View::wide;
     check(!ultra.desktop(false).fitSuperwide);
     ultra.view = View::original;

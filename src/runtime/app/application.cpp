@@ -495,7 +495,7 @@ extern "C" int SDL_main(int argc, char** argv) {
             desktop.fitSuperwide = game.settings.fitSuperwide;
             desktop.fullscreen = desktop.fitSuperwide;
         }
-        runDesktop(desktop, {game.index, game.runtime / "data", game.run}, game.test);
+        runDesktop(desktop, {game.index, game.runtime / "data", game.run}, game.test ? nullptr : &game.settings);
 #else
         require(runHardware(argc, argv, game.index.u8string(), game.test, game.settings.showFPS) == 0,
                 "Game host failed");

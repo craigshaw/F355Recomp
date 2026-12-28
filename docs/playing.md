@@ -32,9 +32,16 @@ screen size** reduces the work of rendering 32:9 without narrowing the view.
 | Throttle / brake | Right / left trigger | V / B |
 | X / Y | X / Y | Z / S |
 
+Press **F10** during play to pause and open the launcher's Settings page.
+**Save & resume** applies render resolution, the Superwide screen limit,
+fullscreen, VSync, the frame counter, volume and controls immediately.
+The driving view, launcher and recording preferences take effect on the
+next launch. Press **F10** again or choose **Cancel** to discard changes.
+
 Use **Settings → Controls** to remap inputs. **Gamepad** shows live readings
 and lets you adjust steering sensitivity and dead zones. **Alt+Enter** toggles
-fullscreen, **F** toggles the frame counter and **Esc** closes the game.
+fullscreen and **F** toggles the frame counter. **Esc** backs out of Settings.
+During play it closes the game.
 
 ## Saving
 

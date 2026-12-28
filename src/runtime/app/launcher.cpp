@@ -39,13 +39,14 @@ struct Launcher {
     const fs::path home;
     Settings& saved;
     Settings draft;
+    const Settings* playing;
     LauncherArt art;
     std::unique_ptr<Bitmap> background;
     std::vector<ARGB> pixels;
     Page page = homePage;
     std::vector<Button> buttons;
     int hovered = -1, focus = 0, pressed = -1, capture = -1;
-    bool keyboard = false, play = false;
+    bool keyboard = false, accepted = false;
     std::vector<std::string> drivers;
     DriverProfile profile;
     HomeMenu menu;
@@ -69,10 +70,16 @@ struct Launcher {
     Text fileStatus;
     bool verified = false;
     WORD previousPad = 0;
+    WPARAM dismissKey = 0;
     std::exception_ptr failure;
 
-    Launcher(const fs::path& home, Settings& prefs) : home(home), saved(prefs), draft(prefs) {
-        if (needsImport(home)) page = firstRun;
+    Launcher(const fs::path& home, Settings& prefs, const Settings* session = nullptr)
+        : home(home), saved(prefs), draft(prefs), playing(session) {
+        if (playing) {
+            page = preferences;
+            previousPad = 0xffff;
+            keyboard = true;
+        } else if (needsImport(home)) page = firstRun;
         else profile = readDriver(home,draft.profile);
     }
 
@@ -114,6 +121,24 @@ struct Launcher {
     void save() {
         draft.save(home / "settings.ini");
         saved = draft;
+    }
+    void close() {
+        // Re-enable the game before Windows chooses the next active window.
+        if (playing) EnableWindow(GetWindow(window,GW_OWNER),TRUE);
+        DestroyWindow(window);
+    }
+    void leaveSettings(bool apply) {
+        if (apply) {
+            try { save(); }
+            catch (const std::exception& e) {
+                MessageBoxA(window,e.what(),"Could not save settings",MB_ICONERROR | MB_OK);
+                return;
+            }
+        } else draft = saved;
+        if (playing) {
+            accepted = apply;
+            close();
+        } else change(homePage);
     }
     void back() {
         if (page == preferences && section == Section::controls) {
@@ -166,6 +191,7 @@ struct Launcher {
             return;
         }
         if (capture >= 0) capture = -1;
+        else if (page == preferences) { leaveSettings(false); return; }
         else if (page != homePage) {
             draft = saved;
             change(homePage);
@@ -198,7 +224,7 @@ struct Launcher {
 
     void startGame() {
         if (!fs::exists(home / "settings.ini")) save();
-        play = true;
+        accepted = true;
         DestroyWindow(window);
     }
     void driverPage(int number) {
@@ -227,7 +253,7 @@ struct Launcher {
             draft = saved;
             section = Section::display;
             panel.page = Controls::gamepad;
-            screen = DisplayArea::primary();
+            screen = DisplayArea::measure();
             change(preferences);
             break;
         case HomeCommand::files: change(files); break;
@@ -292,8 +318,8 @@ struct Launcher {
         case Setting::volume: break; // Adjusted by dragging or pressing Left/Right.
         case Setting::skip: draft.skip = !draft.skip; break;
         case Setting::record: draft.recordGameplay = !draft.recordGameplay; break;
-        case Setting::cancel: draft = saved; change(homePage); break;
-        case Setting::save: save(); change(homePage); break;
+        case Setting::cancel: leaveSettings(false); break;
+        case Setting::save: leaveSettings(true); break;
         }
     }
     void preferencesPage(Canvas& c) {
@@ -319,7 +345,7 @@ struct Launcher {
                 b.step = command == Setting::volume ? 5 : 1;
             }
             return hot;
-        },keyName};
+        },keyName,playing};
         view.draw(*settingsArt);
     }
     bool slide(LPARAM point) {
@@ -574,11 +600,13 @@ struct Launcher {
             welcome(c);
         } else profilesPage(c);
         if ((page != firstRun || intro.dialog == Dialog::none) && menu.panel == Panel::none && panel.dropdown < 0) {
-            bool mini = button({1016,0,52,43},[this]{ ShowWindow(window,SW_MINIMIZE); });
-            bool close = button({1068,0,52,43},[this]{ DestroyWindow(window); });
-            c.fill({1016,0,52,43},mini ? charcoal : 0xec151619);
-            c.fill({1068,0,52,43},close ? red : 0xec151619);
-            c.line(1035,24,1049,24,white,1.6f);
+            if (!playing) {
+                bool mini = button({1016,0,52,43},[this]{ ShowWindow(window,SW_MINIMIZE); });
+                c.fill({1016,0,52,43},mini ? charcoal : 0xec151619);
+                c.line(1035,24,1049,24,white,1.6f);
+            }
+            bool exitHot = button({1068,0,52,43},[this]{ close(); });
+            c.fill({1068,0,52,43},exitHot ? red : 0xec151619);
             c.line(1088,15,1100,27,white,1.6f);
             c.line(1088,27,1100,15,white,1.6f);
         }
@@ -714,6 +742,7 @@ struct Launcher {
     LRESULT event(UINT msg, WPARAM wp, LPARAM lp) {
         switch (msg) {
         case WM_KILLFOCUS:
+            dismissKey = 0;
             panel.testing = false;
             panel.devices.pad = {};
             previousPad = 0xffff;
@@ -722,7 +751,7 @@ struct Launcher {
         case WM_DISPLAYCHANGE:
         case WM_SETTINGCHANGE:
             if (page == preferences) {
-                screen = DisplayArea::primary();
+                screen = DisplayArea::measure(GetWindow(window,GW_OWNER),saved.fullscreen);
                 refresh();
             }
             break;
@@ -742,6 +771,7 @@ struct Launcher {
             }
             return 0;
         }
+        case WM_CLOSE: close(); return 0;
         case WM_DESTROY:
             progress.cancel = true;
             // A synchronous WM_CLOSE can arrive inside GetMessage. Wake it
@@ -805,9 +835,26 @@ struct Launcher {
             pressed = -1;
             return 0;
         }
+        case WM_SYSKEYDOWN:
         case WM_KEYDOWN:
+            // Don't send a held Esc or F10 to SDL as a fresh press when
+            // focus returns. Ignore the release of the opening F10.
+            if (playing && (wp == VK_F10 || wp == VK_ESCAPE)) {
+                if (!(lp & (1LL << 30))) dismissKey = wp;
+                return 0;
+            }
+            if (msg == WM_SYSKEYDOWN) break;
             if (!(lp & (1LL << 30)) || wp == VK_BACK) key(int(wp));
             return 0;
+        case WM_SYSKEYUP:
+        case WM_KEYUP:
+            if (playing && wp == dismissKey && dismissKey) {
+                dismissKey = 0;
+                if (wp == VK_F10) leaveSettings(false);
+                else back();
+                return 0;
+            }
+            break;
         case WM_CHAR:
             if (page == firstRun && intro.step == Step::driver && focus == 0 && wp >= 32) {
                 intro.type(wchar_t(wp));
@@ -831,40 +878,57 @@ struct Launcher {
             return self->event(msg,wp,lp);
         } catch (...) {
             self->failure = std::current_exception();
-            DestroyWindow(hwnd);
+            self->close();
             return 0;
         }
     }
-    bool run() {
+    bool run(HWND owner = nullptr) {
         WNDCLASSW wc{};
         wc.hInstance = GetModuleHandleW(nullptr);
         wc.lpszClassName = L"F355Launcher";
         wc.lpfnWndProc = route;
         wc.hCursor = LoadCursor(nullptr,IDC_ARROW);
         require(RegisterClassW(&wc) != 0,"Cannot register launcher");
-        RECT area{};
-        SystemParametersInfoW(SPI_GETWORKAREA,0,&area,0);
+        MONITORINFO monitor{sizeof(monitor)};
+        GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTOPRIMARY),&monitor);
+        RECT area = monitor.rcWork;
         int w = area.right-area.left, h = area.bottom-area.top;
-        scale = (std::min)({GetDpiForSystem()/96.f, w*.96f/width, h*.96f/height});
+        float dpi = owner ? GetDpiForWindow(owner) : GetDpiForSystem();
+        scale = (std::min)({dpi/96.f, w*.96f/width, h*.96f/height});
         int cx = int(width*scale+.5f), cy = int(height*scale+.5f);
-        require(CreateWindowExW(WS_EX_APPWINDOW,wc.lpszClassName,L"F355 Launcher",
-            WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX,area.left+(w-cx)/2,area.top+(h-cy)/2,
-            cx,cy,nullptr,nullptr,wc.hInstance,this) != nullptr,"Cannot create launcher");
+        RECT anchor = area;
+        if (owner) {
+            screen = DisplayArea::measure(owner,saved.fullscreen);
+            GetWindowRect(owner,&anchor);
+        }
+        int x = std::clamp((anchor.left+anchor.right-cx)/2,area.left,area.right-cx);
+        int y = std::clamp((anchor.top+anchor.bottom-cy)/2,area.top,area.bottom-cy);
+        if (!CreateWindowExW(owner ? 0 : WS_EX_APPWINDOW,wc.lpszClassName,
+                owner ? L"F355 Settings" : L"F355 Launcher",
+                WS_POPUP | WS_SYSMENU | (owner ? 0 : WS_MINIMIZEBOX),x,y,cx,cy,owner,nullptr,wc.hInstance,this)) {
+            UnregisterClassW(wc.lpszClassName,wc.hInstance);
+            throw std::runtime_error("Cannot create launcher");
+        }
+        if (owner) EnableWindow(owner,FALSE);
         SetTimer(window,1,40,nullptr);
         DragAcceptFiles(window,page == firstRun);
         ShowWindow(window,SW_SHOWDEFAULT);
         UpdateWindow(window);
-        // Never post WM_QUIT. SDL will reuse this thread and its message queue.
+        // SDL reuses this thread. Preserve any quit already addressed to the game.
         MSG message{};
         while (IsWindow(window)) {
             int result = GetMessageW(&message,nullptr,0,0);
-            if (result <= 0) { DestroyWindow(window); break; }
+            if (result <= 0) {
+                close();
+                if (!result && owner) PostQuitMessage(int(message.wParam));
+                break;
+            }
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
         UnregisterClassW(wc.lpszClassName,wc.hInstance);
         if (failure) std::rethrow_exception(failure);
-        return play;
+        return accepted;
     }
 };
 } // namespace f355::app::ui
@@ -874,5 +938,11 @@ bool launch(const fs::path& home, Settings& settings) {
     ui::GraphicsSession graphics;
     ui::Launcher launcher(home,settings);
     return launcher.run();
+}
+bool editSettings(HWND owner, Settings& preferences, const Settings& initial) {
+    require(owner != nullptr,"Cannot locate the game window");
+    ui::GraphicsSession graphics;
+    ui::Launcher launcher(executable().parent_path(),preferences,&initial);
+    return launcher.run(owner);
 }
 } // namespace f355::app

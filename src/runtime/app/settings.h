@@ -46,6 +46,17 @@ struct Settings {
     bool wide() const { return view != presentation::View::original; }
     bool superwide() const { return view == presentation::View::superwide; }
 
+    // The quick slot, camera patches and recording origin are fixed at
+    // startup. Keep next-launch preferences separate from live changes.
+    Settings forSession(const Settings& initial) const {
+        auto live = *this;
+        live.profile = initial.profile;
+        live.view = initial.view;
+        live.recordGameplay = initial.recordGameplay;
+        live.skip = initial.skip;
+        return live;
+    }
+
     std::wstring renderSize(int height) const {
         return std::to_wstring(presentation::renderWidth(view,height)) + L" \u00d7 " + std::to_wstring(height);
     }
@@ -195,4 +206,5 @@ inline bool needsImport(const fs::path& home) {
 
 void verifyInstallation(const fs::path& home);
 bool launch(const fs::path& home, Settings& settings);
+bool editSettings(HWND owner, Settings& preferences, const Settings& initial);
 } // namespace f355::app

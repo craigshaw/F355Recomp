@@ -39,8 +39,25 @@ static HWND nativeHwnd() {
     return info.info.win.window;
 }
 
+static bool setFullscreen(bool enabled) {
+    if (enabled != fullscreen && SDL_SetWindowFullscreen(window, enabled ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0))
+        return false;
+    fullscreen = enabled;
+    SDL_ShowCursor(fullscreen ? SDL_DISABLE : SDL_ENABLE);
+    return true;
+}
+
 #ifdef F355_BACKEND
 void* f355::display::nativeWindow() { return nativeHwnd(); }
+bool f355::display::fullscreen() { return ::fullscreen; }
+bool f355::display::apply(const app::Desktop& requested) {
+    // The game worker is joined. The next scene picks up the new target
+    // dimensions, and the normal SDL resize events update the swap chain.
+    options = requested;
+    config::RenderResolution = requested.resolution;
+    config::VSync = requested.vsync;
+    return setFullscreen(requested.fullscreen);
+}
 int f355::display::superwideHeight(int selected) {
     // The render thread updates these metrics on resize, Alt+Enter and
     // monitor changes. No per-frame window system query is needed.
@@ -135,9 +152,7 @@ void pump() {
         }
         if (event.type == SDL_KEYDOWN && !event.key.repeat && event.key.keysym.sym == SDLK_RETURN
                 && (event.key.keysym.mod & KMOD_ALT)) {
-            if (!SDL_SetWindowFullscreen(window, fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP))
-                fullscreen = !fullscreen;
-            SDL_ShowCursor(fullscreen ? SDL_DISABLE : SDL_ENABLE);
+            setFullscreen(!fullscreen);
         }
         if (event.type == SDL_DROPFILE || event.type == SDL_DROPTEXT) SDL_free(event.drop.file);
         if (event.type != SDL_WINDOWEVENT || event.window.windowID != SDL_GetWindowID(window)) continue;

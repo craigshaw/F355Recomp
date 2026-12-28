@@ -7,23 +7,26 @@
 #include <functional>
 
 namespace f355::app::ui {
-// SDL starts on the primary display. The preview describes the initial window,
-// while the renderer follows the actual client size after a move or resize.
+// Use the primary monitor on startup and the game's own monitor during play.
 struct DisplayArea {
     presentation::Size screen, work;
     float scale;
+    presentation::Size window{};
 
-    static DisplayArea primary() {
+    static DisplayArea measure(HWND owner = nullptr, bool fullscreen = false) {
         auto previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        presentation::Size size{GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN)};
-        RECT r{0,0,size.width,size.height};
-        SystemParametersInfoW(SPI_GETWORKAREA,0,&r,0);
-        const float scale = GetDpiForSystem()/96.f;
+        MONITORINFO monitor{sizeof(monitor)};
+        GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTOPRIMARY),&monitor);
+        auto size = [](RECT r) { return presentation::Size{int(r.right-r.left),int(r.bottom-r.top)}; };
+        RECT window{};
+        if (owner && !fullscreen) GetClientRect(owner,&window);
+        const float scale = (owner ? GetDpiForWindow(owner) : GetDpiForSystem())/96.f;
         if (previous) SetThreadDpiAwarenessContext(previous);
-        return {size,{int(r.right-r.left),int(r.bottom-r.top)},scale};
+        return {size(monitor.rcMonitor),size(monitor.rcWork),scale,size(window)};
     }
     presentation::Size client(const Settings& s) const {
         if (s.fullscreen) return screen;
+        if (window.width && window.height) return window;
         auto desktop = s.desktop(false);
         presentation::Size initial{int(desktop.width*scale),int(desktop.height*scale)};
         return s.superwide() ? presentation::superwideWindow(initial,work) : initial;
@@ -64,6 +67,7 @@ struct SettingsView {
     const Controls& controls;
     std::function<bool(RectF,Command,int)> registerButton;
     std::function<Text(int)> keyName;
+    const Settings* playing = nullptr;
     RectF picker{};
 
     bool add(RectF rect, Command cmd, int value) {
@@ -170,8 +174,10 @@ struct SettingsView {
     }
     void video() {
         using presentation::View;
-        c.label(L"Driving view",{left-4,23,410,44},24,white,true);
-        c.label(L"Menus stay at 4:3",{641,22,354,44},16,silver,false,StringAlignmentFar);
+        const auto live = playing ? draft.forSession(*playing) : draft;
+        c.label(playing ? L"Driving view on next launch" : L"Driving view",{left-4,23,410,44},24,white,true);
+        const wchar_t* current = live.superwide() ? L"Driving now at 32:9" : live.wide() ? L"Driving now at 16:9" : L"Driving now at 4:3";
+        c.label(playing ? current : L"Menus stay at 4:3",{641,22,354,44},16,silver,false,StringAlignmentFar);
         const float fraction = draft.superwide() ? 1.f : draft.wide() ? .5f : .375f;
         const float outside = span*(1-fraction)/2;
         if (outside > 0) {
@@ -197,11 +203,12 @@ struct SettingsView {
             c.outline({start,311,icons[i],14},color,1.6f);
             c.label(modes[i],{start+icons[i]+11,292,169,53},18,color,true);
         }
-        const auto size = display.client(draft);
-        const float step = draft.superwide() ? 67.f : 89.f;
+        const auto size = display.client(live);
+        const float step = live.superwide() ? 67.f : 89.f;
         float y = 357;
         c.label(L"Window mode",{left-3,y+3,300,28},20,white,true);
-        Text info = draft.fullscreen ? L"Desktop  " : L"Initial window  ";
+        Text info = draft.fullscreen ? L"Desktop  " : !playing ? L"Initial window  " :
+                    display.window.width ? L"Window  " : L"Estimated window  ";
         info += std::to_wstring(size.width)+L" × "+std::to_wstring(size.height);
         c.label(info,{left-3,y+32,300,24},15.5f,silver);
         segment({678,y+6,201,46},Command::window,0,L"Windowed",!draft.fullscreen);
@@ -209,14 +216,14 @@ struct SettingsView {
         y += step;
         c.line(left,y-5,right,y-5,divider,1);
         c.label(L"Render resolution",{left-3,y+3,280,28},20,white,true);
-        c.label(draft.superwide() && draft.fitSuperwide ? L"Maximum while driving" : L"Resolution while driving",
+        c.label(live.superwide() && live.fitSuperwide ? L"Maximum while driving" : L"Resolution while driving",
                 {left-3,y+32,280,24},15.5f,silver);
         for (int i=1; i<=4; ++i)
-            segment({float(582+125*(i-1)),y+6,123,46},Command::resolution,i,draft.renderSize(i*480),draft.scale == i,16);
+            segment({float(582+125*(i-1)),y+6,123,46},Command::resolution,i,live.renderSize(i*480),draft.scale == i,16);
         y += step;
-        if (draft.superwide()) {
+        if (live.superwide()) {
             c.line(left,y-5,right,y-5,divider,1);
-            toggle({left,y,span,57},Command::limit,L"Limit to screen size",display.explanation(draft),draft.fitSuperwide);
+            toggle({left,y,span,57},Command::limit,L"Limit to screen size",display.explanation(live),live.fitSuperwide);
             y += step;
         }
         c.line(left,y-5,right,y-5,divider,1);
@@ -441,7 +448,8 @@ struct SettingsView {
     void sound() {
         c.label(L"Master volume",{left-4,321,456,48},25,white,true);
         c.label(std::to_wstring(draft.volume)+L"%",{800,318,282,52},36,yellow,false,StringAlignmentFar,L"Arial Black");
-        c.label(L"Applies to all game audio on the next launch.",{left-3,367,span,33},17,silver);
+        c.label(playing ? L"Applies to all game audio when you save and resume."
+                        : L"Applies to all game audio on the next launch.",{left-3,367,span,33},17,silver);
         const auto mute = add({left,429,63,97},Command::mute,0) ? yellow : silver;
         c.outline({312,450,8,10},mute);
         c.line(320,450,327,443,mute); c.line(320,460,327,467,mute);
@@ -454,6 +462,7 @@ struct SettingsView {
         c.label(L"Full volume",{956,481,126,35},17,full,true,StringAlignmentFar);
     }
     void launcher() {
+        if (playing) c.label(L"Changes here take effect on the next launch.",{left-3,584,span,30},16,yellow);
         c.label(L"S T A R T U P",{left-3,316,480,27},15,yellow,true);
         toggle({left,351,span,65},Command::skip,L"Skip launcher",
                L"Go straight to the game. Hold Shift at startup to open the launcher again.",draft.skip);
@@ -467,7 +476,12 @@ struct SettingsView {
     void footerBar() {
         c.fill({269,632,851,100},0xff121417);
         c.line(269,632,width,632,divider,1);
-        if (!draft.samePreferences(saved)) c.label(L"Unsaved changes",{left-3,650,302,64},16,silver);
+        const bool dirty = !draft.samePreferences(saved);
+        if (playing) {
+            c.label(L"Game paused",{left-3,650,320,30},18,white,true);
+            c.label(dirty ? L"F10 to discard changes and resume" : L"F10 to resume",{left-3,681,330,26},16,silver);
+        } else c.label(dirty ? L"Unsaved changes" : L"Press F10 for Settings during play.",
+                       {left-3,650,330,64},16,silver);
         RectF cancel{646,654,147,56};
         c.center(L"Cancel",cancel,20,add(cancel,Command::cancel,0) ? yellow : silver);
         const auto color = add({806,654,276,56},Command::save,0) ? white : yellow;
@@ -482,7 +496,7 @@ struct SettingsView {
         c.g.Restore(state);
         c.line(845,682,852,689,rail,3);
         c.line(852,689,866,675,rail,3);
-        c.label(L"Save changes",{878,654,164,56},20,rail,true);
+        c.label(playing ? L"Save & resume" : L"Save changes",{878,654,164,56},20,rail,true);
     }
     void draw(Bitmap& backdrop) {
         c.g.DrawImage(&backdrop,RectF(0,0,width,height));

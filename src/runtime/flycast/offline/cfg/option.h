@@ -10,7 +10,7 @@
 #include <cmath>
 
 namespace config {
-// Mutable only during startup or graphics API recovery.
+// The desktop also updates resolution, VSync and volume while play is stopped.
 inline RenderType RendererType = RenderType::DirectX11;
 inline int RenderResolution = 480;
 inline bool VSync = true;

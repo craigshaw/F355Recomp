@@ -111,6 +111,32 @@ struct Bindings {
     }
 };
 void configureWindows(const Bindings& bindings);
+void resumeWindows(const Bindings& bindings);
+
+// Enter, A and Start can all dismiss Settings. Only pass held buttons
+// through to their new game actions after a release and a fresh press.
+struct ResumeInput {
+    std::array<bool,256> heldKeys{};
+    std::uint16_t heldButtons = 0;
+
+    template<class IsDown>
+    void suppress(const Bindings& bindings, IsDown down, PadSample pad) {
+        heldKeys.fill(false);
+        for (int key : bindings.keys) heldKeys[key] = down(key);
+        heldButtons = pad.buttons;
+    }
+    template<class IsDown>
+    State sample(const Bindings& bindings, IsDown down, PadSample pad) {
+        auto keys = bindings.sample([&](int key) {
+            const bool pressed = down(key);
+            if (!pressed) heldKeys[key] = false;
+            return pressed && !heldKeys[key];
+        });
+        heldButtons &= pad.buttons;
+        pad.buttons &= ~heldButtons;
+        return bindings.gamepad.map(pad,keys);
+    }
+};
 
 struct Gamepads {
     std::array<bool,4> connected{};

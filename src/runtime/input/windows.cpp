@@ -9,8 +9,10 @@
 
 namespace f355::input {
 static Bindings current;
+static Gamepads pads;
+static ResumeInput resumed;
 
-// Set once on the startup thread, before hardware or input threads exist.
+// Only configure while the game worker is stopped.
 void configureWindows(const Bindings& bindings) { current = bindings; }
 
 void Gamepads::pollWindows(int slot, bool list) {
@@ -23,16 +25,21 @@ void Gamepads::pollWindows(int slot, bool list) {
     },list);
 }
 
+static bool keyDown(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
+
+void resumeWindows(const Bindings& bindings) {
+    configureWindows(bindings);
+    pads = {};
+    pads.pollWindows(current.gamepad.slot,false);
+    resumed.suppress(current,keyDown,pads.pad);
+}
+
 State readWindows() {
     DWORD owner = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &owner);
     if (owner != GetCurrentProcessId()) return {};
 
-    auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
-    const auto keys = current.sample(down);
-
-    static Gamepads pads;
     pads.pollWindows(current.gamepad.slot,false);
-    return current.gamepad.map(pads.pad,keys);
+    return resumed.sample(current,keyDown,pads.pad);
 }
 } // namespace f355::input

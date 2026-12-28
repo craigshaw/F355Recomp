@@ -41,7 +41,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     draft.fullscreen = draft.fitSuperwide = true;
     const Settings saved = draft;
     Controls panel;
-    auto render = [&](Section page, const wchar_t* name) {
+    auto render = [&](Section page, const wchar_t* name, const Settings* playing = nullptr) {
         Bitmap image(width,height,PixelFormat32bppPARGB);
         std::vector<Command> commands;
         std::vector<RectF> targets;
@@ -60,7 +60,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
                 if (k >= VK_LEFT && k <= VK_DOWN) return arrows[k-VK_LEFT];
                 if (k == VK_RETURN) return L"Enter";
                 return Text(1,wchar_t(k));
-            }};
+            },playing};
             view.draw(artwork);
         }
         std::vector<Command> expected(4,Command::section);
@@ -68,7 +68,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
             expected.insert(expected.end(),3,Command::camera);
             expected.insert(expected.end(),2,Command::window);
             expected.insert(expected.end(),4,Command::resolution);
-            if (draft.superwide()) expected.push_back(Command::limit);
+            if ((playing ? *playing : draft).superwide()) expected.push_back(Command::limit);
             expected.insert(expected.end(),{Command::vsync,Command::fps});
         } else if (page == Section::controls) {
             expected.insert(expected.end(),{Command::inputPage,Command::inputPage,Command::reset});
@@ -111,6 +111,13 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     draft.view = View::wide;
     require(screen.drivingHeight(draft) == 960 && draft.renderSize(960) == L"1706 × 960", "Wide view");
     render(Section::display,L"wide.png");
+    // Changing next launch's view leaves this race's render choices intact.
+    render(Section::display,L"paused.png",&saved);
+    screen.window = {1600,900};
+    draft.fullscreen = false;
+    require(screen.drivingHeight(draft.forSession(saved)) == 450,"Resized game window");
+    screen.window = {};
+    draft.fullscreen = true;
     draft.view = View::original;
     require(draft.renderSize(960) == L"1280 × 960", "Original view");
     render(Section::display,L"original.png");
