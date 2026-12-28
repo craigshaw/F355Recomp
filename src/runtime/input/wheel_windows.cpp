@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "wheel_windows.h"
+#include "wheel.h"
+#define WIN32_LEAN_AND_MEAN
+#define DIRECTINPUT_VERSION 0x0800
+#include <windows.h>
+#include <initguid.h>
+#include <dinput.h>
+#include <wrl/client.h>
+#include <atomic>
+#include <chrono>
+#include <fstream>
+#include <mutex>
+#include <thread>
+#include <stdexcept>
+
+namespace f355::wheel {
+namespace {
+using Microsoft::WRL::ComPtr;
+Profile config;
+HWND window;
+std::thread worker;
+std::mutex lock;
+Feed feed;
+std::atomic<bool> running{false};
+std::atomic<unsigned> epoch{0};
+enum class Status { none, searching, unavailable, ambiguous, waiting, ready, failed };
+std::atomic<Status> status{Status::none};
+Status shown = Status::none;
+std::ofstream logFile;
+unsigned reads, pulls, overflows, stale, polls, acquisitions;
+int minimum = 32767, maximum = -32768;
+unsigned maxGas, maxBrake, overlaps;
+bool readyNotice = false;
+std::atomic<bool> firstLive{false};
+
+std::uint64_t milliseconds() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+std::uint64_t age[Feed::staleMs+1]{};
+
+void invalidate(Status next) {
+    std::lock_guard<std::mutex> guard(lock);
+    feed.clear();
+    status = next;
+}
+
+struct Candidate {
+    IDirectInput8W* input;
+    ComPtr<IDirectInputDevice8W> device;
+    GUID id{};
+    unsigned matches = 0;
+};
+BOOL CALLBACK findDevice(const DIDEVICEINSTANCEW* info, void* context) {
+    auto& choice = *static_cast<Candidate*>(context);
+    ComPtr<IDirectInputDevice8W> device;
+    if (FAILED(choice.input->CreateDevice(info->guidInstance,&device,nullptr))) return DIENUM_CONTINUE;
+    DIPROPDWORD product{{sizeof(product),sizeof(DIPROPHEADER),0,DIPH_DEVICE},0};
+    DIDEVCAPS caps{sizeof(caps)};
+    if (FAILED(device->GetProperty(DIPROP_VIDPID,&product.diph)) ||
+        FAILED(device->GetCapabilities(&caps)) ||
+        !config.matches(LOWORD(product.dwData), HIWORD(product.dwData), caps.dwButtons))
+        return DIENUM_CONTINUE;
+    choice.device = device;
+    choice.id = info->guidInstance;
+    ++choice.matches;
+    return DIENUM_CONTINUE;
+}
+
+struct Reader {
+    ComPtr<IDirectInputDevice8W> device;
+    Mapping mapping;
+    bool held[128]{};
+    bool buffered = false;
+    bool setup() {
+        mapping.profile = config;
+        if (FAILED(device->SetDataFormat(&c_dfDIJoystick2)) ||
+            FAILED(device->SetCooperativeLevel(window, DISCL_FOREGROUND | DISCL_NONEXCLUSIVE))) return false;
+        for (auto index : {config.steeringAxis, config.throttleAxis, config.brakeAxis}) {
+            const DWORD offset = DWORD(index * sizeof(LONG));
+            DIDEVICEOBJECTINSTANCEW object{sizeof(object)};
+            DIPROPRANGE range{{sizeof(range),sizeof(DIPROPHEADER),offset,DIPH_BYOFFSET},0,0};
+            if (FAILED(device->GetObjectInfo(&object,offset,DIPH_BYOFFSET)) ||
+                FAILED(device->GetProperty(DIPROP_RANGE,&range.diph)) || range.lMax <= range.lMin)
+                return false;
+            mapping.axes[index] = {range.lMin,range.lMax};
+            logFile << "axis " << index << " usage " << object.wUsage << " range "
+                    << range.lMin << ".." << range.lMax << '\n';
+        }
+        DIPROPDWORD buffer{{sizeof(buffer),sizeof(DIPROPHEADER),0,DIPH_DEVICE},512};
+        buffered = SUCCEEDED(device->SetProperty(DIPROP_BUFFERSIZE,&buffer.diph));
+        logFile << "buffered " << buffered << std::endl;
+        return true;
+    }
+    void change(unsigned index, bool down) {
+        if (down && !held[index]) {
+            const unsigned key = config.button(index+1);
+            if (key) feed.press(key);
+            if (key == input::Up || key == input::Down) ++pulls;
+        }
+        held[index] = down;
+    }
+    bool sample(unsigned generation) {
+        if (FAILED(device->Poll())) return false;
+        DIDEVICEOBJECTDATA events[512];
+        DWORD count = 512;
+        bool sync = !buffered;
+        if (buffered) {
+            const auto result = device->GetDeviceData(sizeof(events[0]),events,&count,0);
+            if (FAILED(result)) return false;
+            if (result == DI_BUFFEROVERFLOW) { ++overflows; return false; }
+        }
+        DIJOYSTATE2 raw{};
+        if (FAILED(device->GetDeviceState(sizeof(raw),&raw))) return false;
+        const std::int32_t values[]{raw.lX,raw.lY,raw.lZ,raw.lRx,raw.lRy,raw.lRz,
+                                    raw.rglSlider[0],raw.rglSlider[1]};
+        const auto now = milliseconds();
+        std::lock_guard<std::mutex> guard(lock);
+        if (generation != epoch || GetForegroundWindow() != window) return false;
+        ++reads;
+        sync |= !feed.ready;
+        if (!sync) {
+            for (DWORD i=0; i<count; ++i) {
+                const auto& e = events[i];
+                if (e.dwOfs >= DIJOFS_BUTTON(0) && e.dwOfs < DIJOFS_BUTTON(128))
+                    change(e.dwOfs - DIJOFS_BUTTON(0), (e.dwData & 0x80)!=0);
+            }
+        }
+        unsigned buttons = 0;
+        for (unsigned i=0; i<128; ++i) {
+            if (sync) change(i, (raw.rgbButtons[i]&0x80)!=0);
+            if (held[i]) buttons |= config.button(i+1);
+        }
+        // Shifts are queued edges. A held paddle cannot repeat, but must
+        // be physically released to re-arm after loss of input.
+        if (feed.ready) buttons &= ~(input::Up | input::Down);
+        feed.update(mapping.sample(values, buttons, raw.rgdwPOV[0]), now);
+        status = feed.ready ? Status::ready : Status::waiting;
+        return true;
+    }
+};
+
+// Never acquire exclusively, change driver calibration or create effects.
+// Keep discovery, device I/O and reconnect delays off the game thread.
+void capture() {
+    ComPtr<IDirectInput8W> input;
+    if (FAILED(DirectInput8Create(GetModuleHandleW(nullptr),DIRECTINPUT_VERSION,IID_IDirectInput8W,
+            reinterpret_cast<void**>(input.GetAddressOf()),nullptr))) {
+        invalidate(Status::failed);
+        return;
+    }
+    GUID selected{};
+    bool selectedOnce = false;
+    // Use a local waitable timer to avoid changing system timer resolution.
+    HANDLE timer = CreateWaitableTimerExW(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,TIMER_ALL_ACCESS);
+    while (running) {
+        if (GetForegroundWindow() != window) { Sleep(30); continue; }
+        Candidate choice{input.Get()};
+        const auto result = input->EnumDevices(DI8DEVCLASS_GAMECTRL,findDevice,&choice,DIEDFL_ATTACHEDONLY);
+        if (FAILED(result) || choice.matches != 1 || (selectedOnce && !IsEqualGUID(selected,choice.id))) {
+            invalidate(choice.matches > 1 ? Status::ambiguous : Status::unavailable);
+        } else {
+            Reader reader;
+            reader.device = choice.device;
+            const auto generation = epoch.load();
+            if (!reader.setup()) invalidate(Status::failed);
+            else if (FAILED(reader.device->Acquire())) invalidate(Status::unavailable);
+            else {
+                ++acquisitions;
+                selected = choice.id;
+                selectedOnce = true;
+                invalidate(Status::waiting);
+                while (running && epoch == generation && GetForegroundWindow() == window &&
+                       reader.sample(generation)) {
+                    LARGE_INTEGER due{};
+                    due.QuadPart = -20000;
+                    if (timer && SetWaitableTimer(timer,&due,0,nullptr,nullptr,FALSE))
+                        WaitForSingleObject(timer,10);
+                    else Sleep(2);
+                }
+                reader.device->Unacquire();
+                invalidate(Status::unavailable);
+            }
+        }
+        for (int i=0; i<20 && running; ++i) Sleep(25);
+    }
+    if (timer) CloseHandle(timer);
+}
+} // namespace
+
+void configure(const std::filesystem::path& ini) {
+    if (!std::filesystem::exists(ini)) return;
+    auto option = [&](const wchar_t* key, const wchar_t* fallback) {
+        wchar_t value[64]{};
+        GetPrivateProfileStringW(L"Wheel",key,fallback,value,64,ini.c_str());
+        return std::wstring(value);
+    };
+    const auto value = option(L"Mode",L"Off");
+    if (!_wcsicmp(value.c_str(),L"Off")) return;
+    if (!_wcsicmp(value.c_str(),L"Precision")) mode = Mode::precision;
+    else if (!_wcsicmp(value.c_str(),L"Original")) mode = Mode::original;
+    else throw std::runtime_error("wheel.ini: choose Precision, Original or Off");
+    auto number = [&](const wchar_t* key, unsigned fallback, unsigned maximum) {
+        const auto n = GetPrivateProfileIntW(L"Wheel",key,int(fallback),ini.c_str());
+        if (n > maximum) throw std::runtime_error("wheel.ini: value out of range");
+        return n;
+    };
+    auto axis = [&](const wchar_t* key, const wchar_t* fallback) {
+        const auto name = option(key,fallback);
+        constexpr const wchar_t* names[]{L"X",L"Y",L"Z",L"Rx",L"Ry",L"Rz",L"S0",L"S1"};
+        for (unsigned i=0;i<8;++i) if (!_wcsicmp(name.c_str(),names[i])) return i;
+        throw std::runtime_error("wheel.ini: unknown axis");
+    };
+    config.vendor = number(L"Vendor",0x0eb7,65535);
+    config.product = number(L"Product",6,65535);
+    config.buttons = number(L"DeviceButtons",108,128);
+    config.steeringAxis = axis(L"Steering",L"X");
+    config.throttleAxis = axis(L"Throttle",L"Y");
+    config.brakeAxis = axis(L"Brake",L"Rz");
+    config.invertSteering = number(L"InvertSteering",0,1)!=0;
+    config.invertThrottle = number(L"InvertThrottle",1,1)!=0;
+    config.invertBrake = number(L"InvertBrake",1,1)!=0;
+    config.down = number(L"ShiftDown",6,128);
+    config.up = number(L"ShiftUp",5,128);
+    config.confirm = number(L"Confirm",0,128);
+    config.back = number(L"Back",0,128);
+    config.start = number(L"Start",0,128);
+    if (config.steeringAxis == config.throttleAxis || config.steeringAxis == config.brakeAxis ||
+        config.throttleAxis == config.brakeAxis)
+        throw std::runtime_error("wheel.ini: assign three separate axes");
+    bool used[129]{};
+    for (auto button : {config.down,config.up,config.confirm,config.back,config.start}) {
+        if (!button) continue;
+        if (used[button] || (config.buttons && button>config.buttons))
+            throw std::runtime_error("wheel.ini: invalid or duplicate button");
+        used[button] = true;
+    }
+    live = true;
+}
+
+void start(void* hwnd, const std::filesystem::path& run) {
+    window = static_cast<HWND>(hwnd);
+    if (!window) throw std::runtime_error("Missing wheel input window");
+    logFile.open(run / "wheel-input.txt");
+    logFile << "Wheel " << (mode == Mode::precision ? "precision" : "original")
+            << " VID/PID " << config.vendor << "/" << config.product
+            << " buttons " << config.buttons << std::endl;
+    running = true;
+    status = Status::searching;
+    worker = std::thread([] { try { capture(); } catch (...) { invalidate(Status::failed); } });
+}
+
+void stop() {
+    running = false;
+    if (worker.joinable()) worker.join();
+    logFile << "acquisitions " << acquisitions << " steering " << minimum << ".." << maximum
+            << " max gas " << maxGas << " max brake " << maxBrake << " overlap polls " << overlaps << "\n";
+    logFile << "reads " << reads << " pulls " << pulls << " overflows " << overflows
+            << " stale " << stale << " game polls " << polls << "\nsample age ms/count";
+    for (unsigned i=0; i<=Feed::staleMs; ++i) if (age[i]) logFile << " " << i << "/" << age[i];
+    logFile << "\n";
+    logFile.close();
+}
+
+void reset() {
+    ++epoch;
+    invalidate(Status::waiting);
+}
+
+const char* notice() {
+    const auto current = status.load();
+    // Repeat the connection notice when the boot sequence hands over to
+    // the player. It may have expired before the first rendered frame.
+    const bool handoff = !readyNotice && firstLive.load();
+    if (handoff) readyNotice = true;
+    if (!handoff && current == shown) return nullptr;
+    shown = current;
+    switch (current) {
+    case Status::waiting: return "Centre wheel and release pedals and paddles";
+    case Status::unavailable: return "Wheel unavailable - check connection and PC mode";
+    case Status::ambiguous: return "Multiple matching wheels - check wheel.ini";
+    case Status::failed: return "Check wheel axes and DirectInput driver";
+    case Status::ready: return mode == Mode::precision ? "Wheel ready - precision" : "Wheel ready - original";
+    default: return nullptr;
+    }
+}
+
+input::State read() {
+    std::lock_guard<std::mutex> guard(lock);
+    const auto now = milliseconds();
+    if (GetForegroundWindow() != window) { feed.clear(); return {}; }
+    // Discard taps collected during the scripted intro or a stalled game.
+    static std::uint64_t previous = 0;
+    if (!previous || now - previous > 250) {
+        feed.count = feed.pressed = 0;
+        feed.releasing = false;
+    }
+    if (!previous) firstLive = true;
+    previous = now;
+    if (feed.ready) {
+        if (now - feed.time > Feed::staleMs) ++stale;
+        else {
+            ++polls;
+            ++age[now-feed.time];
+            minimum = std::min(minimum, feed.last.steering);
+            maximum = std::max(maximum, feed.last.steering);
+            maxGas = std::max(maxGas, feed.last.throttle);
+            maxBrake = std::max(maxBrake, feed.last.brake);
+            if (feed.last.throttle > 655 && feed.last.brake > 655) ++overlaps;
+        }
+    }
+    return feed.consume(now);
+}
+} // namespace f355::wheel

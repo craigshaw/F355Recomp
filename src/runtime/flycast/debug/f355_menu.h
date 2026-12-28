@@ -5,6 +5,9 @@
 #include "f355_pad.h"
 namespace f355menu {
 void frame(u64 number);
+#ifdef F355_MACHINE
+void mapleDelivery(u64 list);
+#endif
 u64 frameNumber();
 void awaitSnapshot();
 void resumeInput();

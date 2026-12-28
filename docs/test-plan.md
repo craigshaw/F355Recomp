@@ -9,7 +9,7 @@ Keep saves, recordings and full reports private.
 [Arcade](#arcade) · [Single Play](#single-play) · [Championship](#championship) ·
 [Unlocks](#course-unlocks) · [Race events](#race-events) · [Menus](#menus-and-options) ·
 [Car settings](#car-settings) · [Saves and Driving Data](#saves-and-driving-data) ·
-[Windows](#windows-and-launcher)
+[Windows](#windows-and-launcher) · [Wheel and pedals](#wheel-and-pedals)
 
 **Start** means the chosen course loaded into the correct session.
 **End** means you completed the steps listed for that mode. Leave Race
@@ -296,7 +296,7 @@ are outside the current port's scope.
 | --- | --- | --- | --- |
 | O01 | Game Settings → Ghost Car off to on → exit to main menu | ✓ | `3b790197` · [`options`](../tests/flycast/check_series.py) |
 | O02 | Reopen Game Settings in the same session | ✓ | `690adfee` |
-| O03 | Set Steering to each limit and compare response on track |  |  |
+| O03 | Set Steering to each limit and compare response on track | ✓ | 28 Dec 2026 · `35908c1c` · [Scripted comparison](wheel-support.md#what-changed-on-track). Pad response changed. Wheel commands matched at both limits. |
 | O04 | Change the starting assists and cursor, then check the cockpit |  |  |
 | O05 | Time Difficulty → Easy, Normal, Hard and Hardest on the same Arcade route |  | Record starting time and extension for each |
 | O06 | Magic Weather → Fine and Random, repeat a race and inspect sky and lighting |  |  |
@@ -482,13 +482,42 @@ column separately.
 | W31 | Check 32:9 at 960p and 1440p with screen limit off and on | ✓ | [Render targets](../tests/flycast/run_camera.py) · 1080p desktop |
 | W32 | Pause a 32:9 Championship race twice, resume, retire to a 4:3 menu | ✓ | `e4b69fc0` · Motegi |
 | W33 | Check map and HUD on the five other initial circuits at 16:9 and 32:9 | ✓ | `91f91143` · Partial Arcade drives |
-| W34 | Check a physical 5120 × 1440 screen in fullscreen and windowed modes |  |  |
+| W34 | Check a physical 5120 × 1440 screen in fullscreen and windowed modes |  | Motegi and Suzuka Short ran fullscreen on the DD1 rig. Windowed still open. |
 | W35 | Resize, switch monitors and toggle Alt+Enter mid-race and while paused |  | Check aspect, HUD and focus |
-| W36 | Compare VSync on and off, toggle F and check pacing through a whole race |  | Record GPU, resolution and slow sections |
+| W36 | Compare VSync on and off, toggle F and check pacing through a whole race |  | [Suzuka Short drive](wheel-support.md#suzuka-short-drive) · 5120 × 1440 with VSync. Driver saw 52–53 FPS on the grid and at launch. |
 | W37 | Compare muted, low and full launcher volume in menus and on track |  |  |
 | W38 | Listen through a race, pause, replay and return to menu |  | Check engine, collisions, announcer, music and dropouts |
 | W39 | Exit via Esc and window close, then reopen with saved settings |  |  |
 | W40 | Press F9 to save the full game frame, hold it, then press twice quickly | ✓ | 28 Dec 2026 · `909b6a3f` · Three 1280 × 960 PNGs from a 960 × 720 window at the title screen. Recovered after a file blocked the folder. |
+
+### Wheel and pedals
+
+[Scripted results](wheel-support.md#phase-1-findings) are separate from these physical checks. Record the base,
+rim, pedal connection, rotation, assist settings and build for each pass.
+Run the input checks with game forces off. Use the [motor test precautions](wheel-support.md#before-enabling-motors)
+for supervised feedback tests only.
+
+**First playable build `19282127` · 28 Dec 2026.** The
+[precision mode](wheel-support.md#first-playable-build) passed the
+widescreen `fine`, `sweep` and `shift` runs. The original wheel and pad
+control runs matched their Phase 1 input, steering and CPU traces.
+These five strict runs used no game-instruction interpreter. The rig
+install passed file and system checks. The [first Motegi drive](wheel-support.md#first-motegi-drive)
+established a DD1 baseline with Precision and SEN 540°. The checks below
+remain open until all their steps have been verified.
+
+| ID | Scenario and expected result | Tested | Evidence or notes |
+| --- | --- | --- | --- |
+| WH01 | Bind the DD1, Porsche rim with Endurance Module and base-connected V3 pedals. Verify centre, both locks, pedal release and overlap. |  | [DD1 probe](wheel-support.md#dd1-input-test) · Porsche, SEN Auto. Pedals independent, overlap confirmed. Partial steering sweeps only. Verify both locks and compare with the Fanatec App in game. |
+| WH02 | Drive Motegi and Suzuka Short. Hold a line, unwind, correct a slide and trail brake. |  | Motegi felt responsive and light. [Suzuka Short](wheel-support.md#suzuka-short-drive) reached full right input. Verify specific manoeuvres and [compare modes](wheel-support.md#first-drive-on-the-dd1). |
+| WH03 | Select Intermediate paddle shift. Check up, down, a held paddle, rapid taps, pause and assists. |  | [DD1 probe](wheel-support.md#dd1-input-test) detected all three pulls. Motegi logged 15 presses and Suzuka Short 17. Check actual gears and limits against E28. |
+| WH04 | Save and cancel F10 edits, restart, change to Formula v2.5 and select its layout. |  | Verify shared pedal setup and separate buttons |
+| WH05 | Lose focus or disconnect with throttle held, then reconnect. No stuck controls or unsolicited takeover. |  | Include a connected XInput pad |
+| WH06 | Bind a second wheel family and independent USB pedals. Reorder devices and relaunch. |  | Include inverted axes |
+| WH07 | Save and load A1 and A2, resume a wheel quick slot and replay a wheel recording with no rig attached. |  | Check old pad recordings separately |
+| WH08 | Compare both rims' LEDs to the tachometer through shifts, pause and exit. |  | Check for competing LED writers |
+| WH09 | Check stop, timeout and re-arm behaviour at minimum force before driving. |  | Supervised only |
+| WH10 | Compare loaded corners, front grip loss and recovery with feedback on and off. |  | Check clipping, oscillation and unexpected forces |
 
 ### Quick saves and recordings
 

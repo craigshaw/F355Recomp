@@ -4,6 +4,7 @@
 #include "f355_types.h"
 #ifdef F355_MACHINE
 #include "../../machine/clock.h"
+#include "../../input/wheel_command.h"
 #include "../../machine/holly.h"
 #endif
 #include "f355_device.h"
@@ -52,12 +53,18 @@ int deliver(int, int, int, void*) {
         throw f355::Error(e.what());
     }
     SB_MDST = 0;
+#ifdef F355_MACHINE
+    f355::wheel::steering.complete(enabled);
+    if (enabled) f355menu::mapleDelivery(traffic.lists);
+#endif
     if (enabled) asic_RaiseInterrupt(holly_MAPLE_DMA);
     return 0;
 }
 
 u32 transfer(u32 slot, const u32* request, u32 bytes, u32* reply) {
 #ifdef F355_NATIVE_DEVICES
+    if (slot == 1 && bus::wheelProbe() == bus::PortA::padVib)
+        return bus::vibration(request, bytes, reply);
     return slot == bus::pad ? f355::accessories::controller(request, bytes, reply)
                             : f355::accessories::card(slot, request, bytes, reply);
 #else
@@ -80,7 +87,8 @@ void start() {
     f355menu::input(mapleInputState);
 #endif
     try {
-        const auto cycles = bus::submit(f355::device::ram(), SB_MDSTAR, mapleDmaOut, traffic, transfer);
+        const auto cycles = bus::submit(f355::device::ram(), SB_MDSTAR, mapleDmaOut, traffic,
+                                        transfer, bus::wheelProbe());
         sh4_sched_request(maple_schid, cycles);
     } catch (const std::exception& e) {
         throw f355::Error(std::string(e.what()) + " (Maple list " + std::to_string(SB_MDSTAR) + ")");
@@ -111,6 +119,9 @@ void maple_Init() {
 void maple_Reset(bool) {
     maple_ddt_pending_reset = SDCKBOccupied = false;
     mapleDmaOut.clear();
+#ifdef F355_MACHINE
+    f355::wheel::steering = {};
+#endif
     SB_MDTSEL = SB_MDEN = SB_MDST = SB_MSHTCL = 0;
     SB_MSYS = 0x3a980000;
     SB_MDAPRO = 0x7f00;
@@ -150,6 +161,8 @@ constexpr auto topology = [] {
     return bytes;
 }();
 void save(snapshot::Writer& out) {
+    if (maple::wheelProbe() != maple::PortA::standard)
+        throw f355::Error("Wheel checks cannot create pad snapshots");
     out << maple_ddt_pending_reset << false << u32(mapleDmaOut.size());
     for (auto& reply : mapleDmaOut) {
         out << reply.first << u32(reply.second.size());
@@ -158,6 +171,8 @@ void save(snapshot::Writer& out) {
     out << topology;
 }
 void load(snapshot::Reader& in) {
+    if (maple::wheelProbe() != maple::PortA::standard)
+        throw f355::Error("Wheel checks require a cold start");
     bool pending, occupied;
     u32 count;
     in >> pending >> occupied >> count;

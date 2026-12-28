@@ -31,6 +31,20 @@ class StandaloneTests(unittest.TestCase):
         self.assertEqual(code.count('if(b.fast())'), 1)
         self.assertIn('b.ctx.backend.fastEnabled()', code)
 
+    def test_wheel_steering_is_site_specific(self):
+        pc = 0x0c04088e
+        ops = {pc: 0x6203, pc+2: 0x6203}
+        body = '\n'.join(guarded.unit(0, list(ops), ops, {pc}, None))
+        result = guarded.wheel_transfer(body)
+        self.assertIn('takeCommand<op_6203,State,Memory>>(0x6203u)', result)
+        self.assertEqual(result.count('b.step<op_6203>'), 1)
+        with self.assertRaises(ValueError):
+            guarded.wheel_transfer(body.replace('0x6203u', '0x0009u', 1))
+        code = fast.emit([fast.region(ops, pc, 'run', 2)], ops, native=True)
+        # Both full and budget-limited execution use the same transfer.
+        self.assertEqual(code.count('takeCommand<op_6203>'), 2)
+        self.assertEqual(code.count('if(op_6203(s,memory,false)'), 2)
+
     def test_stale_alternative_has_own_guard(self):
         text = guarded.variants([(BASE, 9)])
         self.assertIn('if(opcode!=0x0009u) return false;', text)

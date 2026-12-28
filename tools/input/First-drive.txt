@@ -1,0 +1,35 @@
+F355   /   First drive on the DD1
+
+Before starting
+  Use the Porsche rim with Endurance module and the V3 pedals on the DD1.
+  Choose PC mode. In a separate Fanatec profile, set SEN to 540 degrees.
+  Leave calibration and brake pressure as you normally use them.
+  This test reads controls only. Game force feedback and LEDs are off.
+
+Start F355.exe on the rig PC. Choose Play in the launcher.
+  Centre the wheel and release pedals and paddles. Watch for "Wheel ready".
+  If waiting persists, move the rim gently, centre it and release both pedals.
+  Allow the automatic intro skip to finish. Keep a keyboard handy.
+
+  Enter            Start / pause
+  Arrow keys       Navigate (the wheel D-pad works in the game)
+  X / C            Confirm / back in the game
+  Right paddle     Shift up
+  Left paddle      Shift down
+  Esc              Close the game from play
+
+Try Championship at Motegi, Intermediate with paddle shift and wheel Type A.
+Turn off automatic braking for the brake test. Start with a gentle throttle
+application and check both pedals release. Try a small steering correction in
+each direction, a steady bend, a quick unwind and a pair of shifts.
+If the wheel loses focus, centre and release again after returning.
+
+For a comparison, exit and change Mode=Precision to Mode=Original in
+wheel.ini. Keep the same SEN and assists. Restart. Use Mode=Off for pad mode.
+The launcher Controls page edits the gamepad and keyboard. Wheel bindings
+come from wheel.ini for this trial. Driver saves work. F11/F12 quick slots
+and session recording are disabled in wheel mode.
+
+After the drive, close with Esc. Leave cache/last/wheel-input.txt in place
+and tell me how steering around centre, brake release and shifting felt.
+A new session replaces that diagnostic file.

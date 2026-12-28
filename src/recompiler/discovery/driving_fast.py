@@ -277,6 +277,8 @@ def region_source(region,ops,batch_counter=False,*,native=False):
     def call(p,slot=False,whole=False):
         args=f'(s,memory,{str(slot).lower()})'
         generic=f'op_{ops[p]:04x}'+args
+        if native and p==0x0c04088e and ops[p]==0x6203 and not slot:
+            return '::f355::wheel::takeCommand<op_6203>'+args
         if whole and specialise and decode(p,ops[p],host=True).kind.startswith('fmov_'):
             return f'(Single?op_{ops[p]:04x}_single{args}:{generic})'
         return generic
@@ -504,6 +506,8 @@ def poll_source(text):
 def driving_unit(group,ops,onchip,vram,poll,batched_counters,*,native=False):
     """Use the same lowering for retained files and regrouped host entries."""
     lines=unit_header(group,ops,native=native)
+    if native and any(0x0c04088e in r['linear'] for r in group):
+        lines.insert(0,'#include "../input/wheel_command.h"')
     onchip_ops={ops[p] for r in group if r['entry'] in onchip
         for p in r['linear']+([r['slot']] if r['slot'] else []) if decode(p,ops[p],host=True).kind not in BRANCHES}
     if onchip_ops:

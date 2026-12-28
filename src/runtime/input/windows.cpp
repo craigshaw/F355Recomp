@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "controller.h"
+#ifdef F355_MACHINE
+#include "wheel_windows.h"
+#endif
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -39,6 +42,15 @@ State readWindows() {
     GetWindowThreadProcessId(GetForegroundWindow(), &owner);
     if (owner != GetCurrentProcessId()) return {};
 
+#ifdef F355_MACHINE
+    if (wheel::live) {
+        // Keyboard navigation remains available. Do not combine a second
+        // controller's axes or the gamepad dead zone with wheel input.
+        auto state = wheel::read();
+        state.buttons |= resumed.sample(current,keyDown,{}).buttons;
+        return state;
+    }
+#endif
     pads.pollWindows(current.gamepad.slot,false);
     return resumed.sample(current,keyDown,pads.pad);
 }

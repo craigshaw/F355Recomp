@@ -3,6 +3,7 @@
 #include "f355_types.h"
 #ifdef F355_MACHINE
 #include "../../machine/clock.h"
+#include "../../input/wheel_command.h"
 #include "../../av/graphics.h"
 #endif
 #include "f355_device.h"
@@ -42,6 +43,41 @@ std::vector<Action> actions;
 std::string directory;
 FILE* out=nullptr;
 FILE* recordOut=nullptr;
+#ifdef F355_MACHINE
+// Optional USA steering experiment. Both callbacks run on the guest thread.
+// Sample once per scanout, with the last completed list, never on instruction
+// dispatch. The list number joins to P and C in input-events.csv.
+FILE* wheelOut=nullptr;
+u64 lastList=0, deliveredAt=0;
+void wheelFrame(u64 number) {
+    constexpr u32 port=0x2a9358, car=0x2a40e0;
+    const auto* ram=f355::device::ram();
+    auto word=[ram](u32 offset) {
+        u32 value;
+        std::memcpy(&value,ram+offset,sizeof(value));
+        return value;
+    };
+    auto half=[ram](u32 offset) {
+        std::int16_t value;
+        std::memcpy(&value,ram+offset,sizeof(value));
+        return int(value);
+    };
+    const auto device=word(0x1977a0);
+    const auto type=device>=0x0c000000 && device<=0x0cfffffc ? word(device-0x0c000000) : 0;
+    fprintf(wheelOut,"%llu,%llu,%llu,%llu,%u,%u,%u,%u,%d,%u,%u,%d,%d,%d,%u,%u,%u,%u,%u,%u,%u",
+        number,sh4_sched_now64(),lastList,deliveredAt,word(0x2a8a84),type,word(0x2a8c40),
+        unsigned(ram[port+0x28]),int(word(port+0x34)),word(port+0x3c),word(port+0x48),
+        half(car+0xea),half(car+0x620),half(car+0xe0),word(car+0x1d4),word(car+0x1d8),
+        word(car+0x1dc),word(car+0x1e4),word(0x1eac08),word(0x1eac0c),unsigned(ram[0x1bf0c1]));
+    fprintf(wheelOut,",%u,%u,%u",word(car+0x50),word(car+0x54),word(port+8));
+    // Keep candidate wheel fields as raw bits. The task may be inactive.
+    for (u32 i=0;i<4;++i) {
+        const u32 w=0x2bc46c+0x110+i*0xf8;
+        fprintf(wheelOut,",%u,%u,%u,%u",word(w+0x24),word(w+0x40),word(w+0x48),word(w+0xb4));
+    }
+    fputc('\n',wheelOut);
+}
+#endif
 std::unique_ptr<InputRecorder> recorder;
 u64 handoffFrame=0;
 std::mutex mutex;
@@ -70,6 +106,17 @@ void init() {
         const char* dest=nowide::getenv("F355_RUN_DIR");
         if (!dest || !*dest) throw f355::Error("Missing menu output directory");
         directory=dest;
+#ifdef F355_MACHINE
+        const char* audit=nowide::getenv("F355_INPUT_AUDIT");
+        if (audit && !strcmp(audit,"1") && !automaticSkip && nowide::getenv("F355_WHEEL_PROBE")) {
+            wheelOut=nowide::fopen((directory+"/wheel-events.csv").c_str(),"wbx");
+            if (!wheelOut) throw f355::Error("Cannot open wheel trace");
+            fprintf(wheelOut,"frame,cycles,list,delivery,tick,type,setting,axis,steer,gas,brake,car,prior,kph,"
+                             "gear1,gear2,rpm1,rpm2,vib_player,vib_id,cooldown,car_gas,car_brake,keys");
+            for (int i=0;i<4;++i) fprintf(wheelOut,",w%d,x%d,z%d,lateral%d",i,i,i,i);
+            fputc('\n',wheelOut);
+        }
+#endif
         if (!automaticSkip) {
             std::unique_ptr<FILE,int(*)(FILE*)> in(nowide::fopen(plan.c_str(),"rb"),fclose);
             try { auto parsed=readPlan(in.get()); version=parsed.version; actions=std::move(parsed.actions); }
@@ -134,6 +181,13 @@ void capture(u32 requested) {
 }
 }
 u64 frameNumber() { return currentFrame.load(); }
+#ifdef F355_MACHINE
+void mapleDelivery(u64 list) {
+    if (!wheelOut) return;
+    lastList=list;
+    deliveredAt=sh4_sched_now64();
+}
+#endif
 
 // Hold neutral input during replay bootstrap. Ordinary check plans use
 // process frame numbers, even when they schedule a quick load.
@@ -155,6 +209,10 @@ void frame(u64 number) {
     if (f355::input::liveReplay.verifying()) number = f355::input::liveReplay.actionFrame(number);
 #endif
     if (!enabled || closed) return;
+#ifdef F355_MACHINE
+    if (f355::wheel::mode == f355::wheel::Mode::precision) f355::wheel::steering.scanout();
+    if (wheelOut) wheelFrame(number);
+#endif
     if (next<actions.size() && actions[next].frame==number) {
         const Action a=actions[next++]; current=a;
         if (f355::input::liveReplay.verifying()) return; // No per-change logs or captures.
@@ -207,6 +265,14 @@ void input(f355::PadSample* states) {
 void finish() {
     std::lock_guard<std::mutex> lock(mutex);
     if (closed) return;
+#ifdef F355_MACHINE
+    if (wheelOut) {
+        const bool bad=ferror(wheelOut)!=0;
+        const int status=fclose(wheelOut);
+        wheelOut=nullptr;
+        if (bad || status) throw f355::Error("Incomplete wheel trace");
+    }
+#endif
 #ifdef F355_NATIVE_INPUT
     f355pad::finish();
 #endif

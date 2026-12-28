@@ -4,6 +4,7 @@
 #include "quick.h"
 #ifdef F355_MACHINE
 #include "settings.h"
+#include "../input/wheel_windows.h"
 #include "../av/display.h"
 #include "../av/graphics.h"
 #include "../av/sound.h"
@@ -86,6 +87,10 @@ extern "C" int SDLCALL f355Event(SDL_Event* e) {
     if (!e) return SDL_PollEvent(nullptr);
     f355::quick::pump();
     while (SDL_PollEvent(e)) {
+#ifdef F355_MACHINE
+        if (f355::wheel::live && e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+            f355::wheel::reset();
+#endif
         if (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) {
             if (!checking && e->type == SDL_KEYDOWN && !e->key.repeat && e->key.keysym.sym == SDLK_ESCAPE) {
                 e->type = SDL_QUIT;
@@ -97,6 +102,10 @@ extern "C" int SDLCALL f355Event(SDL_Event* e) {
 #ifdef F355_MACHINE
                 if (e->key.keysym.sym == SDLK_F9) screenshotRequested = true;
                 if (e->key.keysym.sym == SDLK_F10) settingsRequested = true;
+                if (f355::wheel::live && (e->key.keysym.sym == SDLK_F11 || e->key.keysym.sym == SDLK_F12)) {
+                    f355::graphics::notify("Quick slots unavailable during wheel tests", 3000);
+                    continue;
+                }
 #endif
                 if (e->key.keysym.sym == SDLK_F11) f355::quick::request(false);
                 if (e->key.keysym.sym == SDLK_F12) f355::quick::request(true);
@@ -186,6 +195,7 @@ static void pauseForSettings(Settings& preferences) {
         showCounter = live.showFPS;
     }
     input::resumeWindows(preferences.bindings);
+    if (wheel::live) wheel::reset();
     displayCounter(showCounter);
     session.start();
 }
@@ -205,10 +215,14 @@ void runDesktop(const Desktop& options, const SessionPaths& paths, const Setting
     try {
         display::begin();
         sound::configure(display::nativeWindow(), options.volume);
+        if (player && wheel::live) wheel::start(display::nativeWindow(), paths.run);
         session.loadGame(paths.index.u8string().c_str());
         session.start();
         std::future<void> screenshot;
         while (!f355trace::stopRequested() && display::pump()) {
+            if (player && wheel::live) {
+                if (auto message = wheel::notice()) graphics::notify(message, 4000);
+            }
             if (screenshotRequested || screenshot.valid()) pumpScreenshot(screenshot);
             if (settingsRequested && player) {
                 settingsRequested = false;
@@ -223,6 +237,7 @@ void runDesktop(const Desktop& options, const SessionPaths& paths, const Setting
     // Join the CPU before releasing the renderer. VRAM protection must
     // remain available until the PVR has been torn down.
     cleanup([] { session.stop(); });
+    if (wheel::live) cleanup(wheel::stop);
     cleanup(display::end);
     cleanup([] { session.term(); });
     cleanup(display::close);

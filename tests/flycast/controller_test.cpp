@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../../src/runtime/input/controller.h"
+#include "../../src/runtime/input/wheel.h"
 #include <algorithm>
 #include <stdexcept>
 
@@ -24,6 +25,94 @@ static void testWire() {
         catch (const std::runtime_error&) { rejected = true; }
         check(rejected);
     }
+}
+
+static void testRacingController() {
+    auto wheel = [](State sample, unsigned attached = 3) {
+        return condition(sample, 0x01002009, 0x01000000, attached, true);
+    };
+    check(wheel({}) == report({}));
+    check(wheel({}, 1)[0] == 0x03210008);
+    check(wheel({X | Y | A | B | Start | Up, 0, 0x1234, 0xabcd}) ==
+          Packet{0x03230008, 0x01000000, 0xab12ffe1, 0x80808080});
+    // Adjacent signed samples straddle 63/64 and 190/191 on the wire.
+    check(wheel({0,-16385}) == report({Left,-16385}));
+    check(wheel({0,-16384}) == report({0,-16384}));
+    check(wheel({0,16127}) == report({0,16127}));
+    check(wheel({0,16128}) == report({Right,16128}));
+    check(wheel({Right,-32768}) == report({0,-32768}));
+    check(wheel({Left,32767}) == report({0,32767}));
+    check(wheel({Up | Down | Left | Right,0}) == report({}));
+    for (int x = 0; x < 256; ++x) {
+        const unsigned buttons = x < 64 ? Left : x > 190 ? Right : 0u;
+        const int angle = x * 256 - 32768;
+        check(wheel({X | Y,angle}) == report({buttons,angle}));
+    }
+}
+
+static void testWheel() {
+    using namespace f355::wheel;
+    Mapping map;
+    check(map.profile.matches(0x0eb7, 6, 108) && !map.profile.matches(0x0eb7, 6, 63));
+    check(map.profile.button(6) == Down && map.profile.button(5) == Up);
+    check(!direction(0xffffffff) && direction(0) == Up && direction(18000) == Down);
+    check(direction(27000) == Left && direction(9000) == Right);
+    Axis axis{-2000, 2000};
+    check(axis.normalise(-2010, false) == 0 && axis.normalise(0, false) == 32768);
+    check(axis.normalise(-2000, true) == 65535 && axis.normalise(2300, true) == 0);
+
+    // Replay the DD1 report's startup, overlap and fine steering extrema.
+    Feed feed;
+    std::int32_t raw[8]{32767,32767,0,0,0,32767};
+    for (unsigned t=10;t<4000;t+=10) feed.update(map.sample(raw,0,65535), t);
+    check(!feed.ready && !feed.consume(3990).throttle);
+    raw[1] = raw[5] = 65535;
+    raw[0] = 32824;
+    for (unsigned t=4000;t<=4150;t+=10) feed.update(map.sample(raw,0,65535), t);
+    check(feed.ready && feed.consume(4150).steering == 56);
+    raw[1] = raw[5] = 0;
+    raw[0] = 32629;
+    feed.update(map.sample(raw,0,65535),4160);
+    auto state = feed.consume(4160);
+    check(state.throttle == 65535 && state.brake == 65535 && state.steering == -139);
+    raw[0] = 33023;
+    check(map.sample(raw,0,65535).steering == 255);
+    feed.press(Down);
+    feed.press(Up);
+    feed.press(Up);
+    for (unsigned value : {unsigned(Down),0u,unsigned(Up),0u,unsigned(Up),0u})
+        check(feed.consume(4170).buttons == value);
+    feed.press(Down);
+    check(feed.consume(4300).buttons == 0 && !feed.ready && !feed.consume(4300).throttle);
+    for (unsigned t=4300;t<4600;t+=10) feed.update(map.sample(raw,0,65535),t);
+    check(!feed.ready); // held pedal on reconnect
+
+    Steering steering;
+    steering.queue(61);
+    steering.complete(true);
+    steering.scanout();
+    steering.queue(-61);
+    steering.complete(true);
+    constexpr unsigned player = 0x0c2a40e0;
+    check(steering.refine(player,0) == 61); // next packet arrived mid-tick
+    steering.scanout();
+    check(steering.refine(player,-258) == -61);
+    check(steering.refine(player,1234) == 1234 && steering.refine(player+1,-258) == -258);
+    steering.queue(0);
+    steering.complete(false);
+    steering.scanout();
+    check(steering.refine(player,-258) == -61);
+    int last = -32766;
+    for (int v=-32768; v<=32767; ++v) {
+        steering.queue(v);
+        steering.complete(true);
+        steering.scanout();
+        int code = std::max(-127, ((v+32768)>>8)-128);
+        int result = steering.refine(player, code*258);
+        check(last <= result && result <= 32766 && std::abs(result-v) <= 2);
+        last = result;
+    }
+    check(last == 32766);
 }
 
 static void testBindings() {
@@ -168,6 +257,8 @@ static void testHandoff() {
 
 int main() {
     testWire();
+    testRacingController();
+    testWheel();
     testBindings();
     testGamepad();
     testDevices();

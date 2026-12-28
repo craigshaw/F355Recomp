@@ -69,6 +69,17 @@ def definitions(source, fp):
     return prefix + (code.replace(extra, "") if base_bios else code), body[len(expected):]
 
 
+def wheel_transfer(text):
+    """Specialise only the steering result move, keeping its fetch and timing guards."""
+    if 'Lc04088e:' not in text:
+        return text
+    pattern = r'(Lc04088e:[^:]*?b\.step<)op_6203(>\(0x6203u\))'
+    text, changes = re.subn(pattern, r'\1::f355::wheel::takeCommand<op_6203,State,Memory>\2', text)
+    if changes != 1:
+        raise ValueError('Unexpected USA steering transfer')
+    return '#include "../input/wheel_command.h"\n' + text
+
+
 def shard(body):
     # One CFG instead of four template instantiations. Both diagnostic
     # switches are immutable within a dispatch. Each operation is still a
@@ -166,7 +177,7 @@ def migrate(source, output, plan):
             body = variants(body)
         else:
             body = dispatch(body, name.startswith("expansion-"))
-        text = prefix + body
+        text = wheel_transfer(prefix + body)
         if re.search(r"Direct|Linked|Sh4Context|f355static|f355fast|dream::|SH4Thrown|f355fp", text):
             raise ValueError(f"Unconverted graph operation in {name}")
         publish(output / ("cpu-" + name), text)
