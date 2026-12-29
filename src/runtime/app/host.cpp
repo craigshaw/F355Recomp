@@ -240,6 +240,8 @@ void runDesktop(const Desktop& options, const SessionPaths& paths, const Setting
         if (player && wheel::live) wheel::start(display::nativeWindow(), paths.run);
         session.loadGame(paths.index.u8string().c_str());
         session.start();
+        if (player && player->wheelChoice.enabled && !wheel::live)
+            graphics::notify("Saved wheel unavailable - using gamepad and keyboard",5000);
         std::future<void> screenshot;
         while (!f355trace::stopRequested() && display::pump()) {
             if (player && wheel::live) {

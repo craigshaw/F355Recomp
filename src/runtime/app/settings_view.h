@@ -56,7 +56,8 @@ struct SettingsView {
     static constexpr int sections = int(Section::count);
     enum class Command { section, camera, window, resolution, limit, vsync, fps, bind, reset,
                          inputPage, open, choose, test, deadZone, sensitivity, throttleDead, brakeDead,
-                         wheelGain, road, kerb, impact, damping, wheelOverlay, resetWheel,
+                         wheelPage, browseWheel, useWheel, enableForce, wheelGain, road, kerb, impact,
+                         damping, wheelOverlay, resetWheel,
                          volume, mute, full, skip, record, cancel, save };
     static constexpr ARGB background = 0xff17191d, rail = 0xff0b0e10, chip = charcoal;
     static constexpr int left = 307, right = 1082, span = right-left;
@@ -150,6 +151,16 @@ struct SettingsView {
         for (int i=0; i<sections; ++i) {
             float y = 155.f+i*76;
             RectF r{0,y,267,69};
+            if (Section(i)==Section::wheel && !controls.wheelPanel.available()) {
+                constexpr ARGB muted = 0xff9299a4;
+                icon(i,46,y+34,muted);
+                c.label(names[i],{75,y+5,170,31},19,muted,true);
+                const auto& panel = controls.wheelPanel;
+                const auto detail = playing ? L"Inactive this session" : panel.devices.failed ? L"Detection failed" :
+                    !panel.scanned ? L"Searching..." : draft.wheelChoice.id.empty() ? L"Connect a wheel" : L"Disconnected";
+                c.label(detail,{75,y+34,181,24},15,muted);
+                continue;
+            }
             const bool active = Section(i) == section, hot = add(r,Command::section,i);
             auto color = active ? yellow : hot ? white : silver;
             if (hot || active) c.fill(r,hot ? chip : 0xff1c1e21);
@@ -450,15 +461,110 @@ struct SettingsView {
             if (map) mapping(); else tuning();
         }
     }
+    void wheelDevice(const wheel::Device& device, bool active, bool feedback) {
+        const auto& devices = controls.wheelPanel.devices.list;
+        const int count = int(devices.size());
+        const auto index = int(&device-devices.data());
+        c.label(L"Wheel base",{left-3,106,330,28},17,silver,true);
+        if (count>1) {
+            c.label(std::to_wstring(index+1)+L" of "+std::to_wstring(count),
+                    {806,106,276,28},16,silver,false,StringAlignmentFar);
+            for (int step : {-1,1}) {
+                const float x = step<0 ? left : right-54;
+                RectF r{x,141,54,54};
+                bool hot = add(r,Command::browseWheel,step);
+                c.fill(r,hot ? 0xff41454b : chip);
+                auto tint = hot ? white : yellow;
+                c.line(x+27-4*step,160,x+27+4*step,168,tint);
+                c.line(x+27+4*step,168,x+27-4*step,176,tint);
+            }
+        }
+        const float margin = count>1 ? 63.f : 0.f;
+        c.fill({left+margin,141,span-2*margin,54},chip);
+        c.circle(left+margin+23,168,5,device.usable ? 0xff64d9b2 : yellow);
+        const bool duplicate = std::count_if(devices.begin(),devices.end(),[&](const auto& other) {
+            return other.name==device.name;
+        })>1;
+        c.label(device.name,{left+margin+39,141,span-2*margin-(duplicate?162:52),54},21,white,true);
+        if (duplicate) c.label(device.id.substr(0,8),{right-margin-125,141,110,54},16,silver,true,StringAlignmentFar);
+        if (!device.usable) {
+            c.label(L"Check wheel and pedal connections",{left-3,225,span,40},22,white,true);
+            c.label(L"This profile requires three separate axes on the same device.",
+                    {left-3,269,span,30},17,silver);
+            return;
+        }
+        if (!playing) {
+            const auto help = active ? L"Switch off to drive with a gamepad or keyboard." :
+                L"Use this base and its pedals when the game starts.";
+            toggle({left,214,span,61},Command::useWheel,L"Use steering wheel",help,active);
+        } else {
+            c.label(L"Active wheel",{left-3,214,span,33},20,white,true);
+            c.label(L"Choose a different controller in the launcher before starting the game.",
+                    {left-3,246,span,26},16,silver);
+        }
+        c.line(left,290,right,290,divider,1);
+        const auto& p = device.mapping;
+        const wchar_t* axes[]{L"X",L"Y",L"Z",L"Rx",L"Ry",L"Rz",L"S0",L"S1"};
+        const Text layout = device.dd1() ? L"Fanatec DD1" : device.legacy ? L"Custom" : L"Standard";
+        c.label(layout+(device.mode==wheel::Mode::precision ? L"   /   Precision" : L"   /   Original"),
+                {left-3,302,span,34},20,white,true);
+        c.label(Text(L"Steering   ")+axes[p.steeringAxis]+L"          Throttle   "+axes[p.throttleAxis]+
+                L"          Brake   "+axes[p.brakeAxis]+(device.dd1() ? L"          Recommended rotation   240°" : L""),
+                {left-3,335,span,28},16,silver);
+        c.line(left,377,right,377,divider,1);
+        if (active && !playing && device.supportsFeedback()) {
+            toggle({left,393,span,61},Command::enableForce,L"Force feedback",
+                   L"Starts disarmed. Check gain before using Ctrl+F7 on the stationary grid.",feedback);
+        } else {
+            const auto help = !active ? L"Turn on this wheel to use its saved settings." :
+                feedback ? L"Check gain before arming at rest with Ctrl+F7." :
+                playing ? L"Feedback is off for this session." :
+                L"Input only. This setup has no supported force feedback profile.";
+            c.label(feedback ? L"Force feedback enabled" : L"Force feedback off",
+                    {left-3,393,span,31},20,silver,true);
+            c.label(help,{left-3,425,span,26},16,silver);
+        }
+        if (active)
+            toggle({left,472,span,60},Command::wheelOverlay,L"Wheel overlay",
+                   L"Show brake and throttle alongside feedback. Press F5 to toggle during play.",
+                   draft.steeringWheel.overlay);
+        c.line(left,546,right,546,divider,1);
+        const auto note = playing ? L"Save & resume applies your tune. Feedback stays disarmed." :
+            !active && !controls.wheelPanel.devices.selected(draft.wheelChoice) ?
+            L"Gamepad and keyboard will be used until a wheel is selected and connected." :
+            L"The game remembers each base separately. Keyboard menu controls stay available.";
+        c.label(note,{left-3,560,span,46},16,silver);
+    }
     void steeringWheel() {
+        const auto& panel = controls.wheelPanel;
+        const auto* device = panel.shown(draft.wheelChoice);
+        if (!device) {
+            c.label(L"Wheel disconnected",{left-3,54,span,45},26,white,true);
+            c.label(L"Reconnect the wheel to edit its settings. Your saved profile is still available.",
+                    {left-3,113,span,35},17,silver);
+            return;
+        }
+        const bool active = playing || panel.devices.selected(draft.wheelChoice)==device;
+        const bool canTune = active && device->supportsFeedback();
+        const bool feedback = playing ? panel.sessionFeedback : active && device->feedbackEnabled(draft.wheelChoice);
+        const bool tune = canTune && panel.tuning;
+        c.line(left,88,right,88,divider,1);
+        for (int i=0; i<2; ++i) {
+            RectF r{i ? 511.f : float(left),44,183,44};
+            const bool enabled = !i || canTune;
+            const bool hot = enabled && add(r,Command::wheelPage,i);
+            const bool selected = tune==(i==1);
+            if (selected) c.fill({r.X,85,r.Width,4},yellow);
+            c.center(i ? L"Force feedback" : L"Wheel & pedals",r,20,
+                     selected ? yellow : hot ? white : enabled ? silver : 0xff9299a4);
+        }
+        if (!tune) return wheelDevice(*device,active,feedback);
         const auto& wheel = draft.steeringWheel;
-        c.label(L"Force feedback",{left-4,32,525,50},26,white,true);
         const auto reset = add({902,44,180,40},Command::resetWheel,0) ? yellow : silver;
         c.label(L"Reset defaults",{922,39,160,45},17,reset,true,StringAlignmentFar);
         Pen pen(reset,2);
         c.g.DrawArc(&pen,929,54,15,15,-160,308);
         c.line(928,53,928,60,reset); c.line(928,60,935,60,reset);
-        c.line(left,88,right,88,divider,1);
         auto row = [&](float y, Command cmd, const wchar_t* name, const wchar_t* detail, int value) {
             c.label(name,{left-3,y,320,29},20,white,true);
             c.label(detail,{left-3,y+28,323,24},15.5f,silver);
@@ -477,7 +583,8 @@ struct SettingsView {
         c.label(L"Ctrl+F7   Arm at rest      F8   Stop feedback      F6   Select setting      [  ]   Adjust",
                 {left-3,557,span,30},17,white,true);
         c.label(playing ? L"Saving keeps the values shown here. Feedback stays disarmed when you resume."
-                        : L"Feedback starts disarmed and requires a Precision wheel profile with output enabled.",
+                        : feedback ? L"Feedback starts disarmed. Check gain before arming."
+                                   : L"Force feedback is off. Turn it on under Wheel & pedals.",
                 {left-3,588,span,26},16,silver);
     }
     void sound() {

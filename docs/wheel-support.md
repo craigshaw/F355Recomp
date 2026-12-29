@@ -1,6 +1,6 @@
 # Steering wheels, pedals and force feedback
 
-**Standalone USA game · 28 December 2026**
+**Standalone USA game · 29 December 2026**
 
 [First playable build](#first-playable-build) · [Phase 1 findings](#phase-1-findings) · [Windows probe](../tools/input/README.md) · [First drive](#first-drive-on-the-dd1) · [Force feedback](#force-feedback)
 
@@ -23,12 +23,46 @@ SDKs optional. The first input build can settle precision, pedal
 range and timing. Revisit the steering ratio under load before calling
 the feel finished.
 
+## Launcher device selection
+
+Phase 4A uses the ordinary `F355.exe`. Open **Settings → Steering wheel**
+and choose **Use steering wheel** on the desired base. **Save changes**
+sets the driving source for the next boot. The launcher scans when
+Settings opens and again after Windows reports a device change. It
+checks axis ranges and, where applicable, inspects force capabilities
+without acquiring the base or creating effects. F10 edits the active
+profile without opening a second connection.
+
+* The [device selection rules](../src/runtime/input/wheel_devices.h)
+  recognise DirectInput driving devices, the tested DD1 interface and
+  devices matching the existing `wheel.ini`. A gamepad alone leaves the
+  section disabled. The DD1 preset uses X, inverted Y and inverted Rz
+  plus buttons 6 and 5 for down and up. It needs no extra files.
+* Other driving devices can try an input-only layout with steering X,
+  inverted throttle Y and inverted brake Z. All three axes must be on the
+  same device. This layout assumes no paddle numbers or motor polarity.
+  Existing custom profiles can supply other mappings. Guided calibration,
+  separate USB pedals and per-rim button layouts belong to Phase 4B.
+* Each selection is bound to the DirectInput instance GUID, VID, PID and
+  button count. The launcher shows an ID suffix beside duplicate names.
+  A unique legacy match can supply the initial settings. An explicit save
+  pins that instance. Missing or ambiguous matches leave the pad and
+  keyboard active at boot. Reconnecting in a race cannot take over from
+  a different device. Release the controls and centre the same wheel to
+  resume input. Feedback stays disarmed.
+* **Force feedback** is a separate opt-in for a new base. The verified
+  DD1 preset uses reverse polarity, a 5% default gain, full command range
+  and the existing playback checks. An explicit manual profile retains
+  its direction and limit. Unsupported profiles remain input-only.
+  The [arming and stop controls](#in-game-driving-stage-3b) still apply.
+
 ## First playable build
 
-For the DD1 trial, place [wheel.ini](../tools/input/wheel.ini) beside
+For the original DD1 trial, place [wheel.ini](../tools/input/wheel.ini) beside
 `F355.exe` in an installed game folder. [First drive instructions](../tools/input/First-drive.txt)
 include the controls and comparison procedure. Restart after changing
-the file. With no file or `Mode=Off` the standard pad path stays active.
+the file. Without a saved launcher selection, no file or `Mode=Off`
+keeps the standard pad path active.
 
 * **Precision** uses the full signed steering sample. **Original** uses
   the unmodified 8-bit Racing Controller response for comparison. Both
@@ -460,7 +494,7 @@ resolution, compare its HID reports before adding another backend.
   `input::State`. Keep physical samples out of the gamepad dead zone and
   trigger conversion. No Flycast core includes or vendor runtime required.
 
-### Settings → Controls → Wheel
+### Planned calibration and binding
 
 1. Select a rig or choose **Bind by moving**. Turn left, return to centre
    and turn right. Capture the two spans separately. Reject noisy or
@@ -925,8 +959,10 @@ the edits in the dialog. **Save & resume** applies and stores the current
 values, even if nothing changed in the dialog. Check gain before arming
 again at rest. Exiting the game does not save live adjustments.
 
-The installation stores `WheelGain`, `WheelRoad`, `WheelKerb`, `WheelImpact`,
-`WheelDamping` and `ShowWheelOverlay` under `[F355]` in `settings.ini`.
+The installation stores `WheelDevice` and `UseWheel` under `[F355]` in
+`settings.ini`. Each `[Wheel.<id>]` section holds `ForceFeedback`,
+`WheelGain`, `WheelRoad`, `WheelKerb`, `WheelImpact`, `WheelDamping` and
+`ShowWheelOverlay`. Older installations can still read the global tune.
 An existing manual Precision DirectInput profile supplies the initial gain
 until a launcher value is saved. The hardware profile still determines
 output permission, polarity and limit. Saving a tune cannot enable feedback

@@ -41,6 +41,9 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     draft.fullscreen = draft.fitSuperwide = true;
     const Settings saved = draft;
     Controls panel;
+    auto& wheels = panel.wheelPanel;
+    wheels.scanned = true;
+    std::vector<Command> wheelButtons;
     auto render = [&](Section page, const wchar_t* name, bool playing = false) {
         Bitmap image(width,height,PixelFormat32bppPARGB);
         std::vector<Command> commands;
@@ -63,7 +66,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
             },playing};
             view.draw(artwork);
         }
-        std::vector<Command> expected(SettingsView::sections,Command::section);
+        std::vector<Command> expected(wheels.available() ? 5 : 4,Command::section);
         if (page == Section::display) {
             expected.insert(expected.end(),3,Command::camera);
             expected.insert(expected.end(),2,Command::window);
@@ -84,8 +87,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
                     expected.insert(expected.end(),{Command::deadZone,Command::inputPage,Command::inputPage});
             }
         } else if (page == Section::wheel)
-            expected.insert(expected.end(),{Command::resetWheel,Command::wheelGain,Command::road,
-                Command::kerb,Command::impact,Command::damping,Command::wheelOverlay});
+            expected.insert(expected.end(),wheelButtons.begin(),wheelButtons.end());
         else if (page == Section::audio)
             expected.insert(expected.end(),{Command::mute,Command::volume,Command::full});
         else expected.insert(expected.end(),{Command::skip,Command::record});
@@ -101,9 +103,39 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     require(screen.drivingHeight(draft) == 540 && draft.renderSize(540) == L"1920 × 540", "Visible height");
     require(screen.explanation(draft).find(L"1920 × 540") != Text::npos, "Visible game area");
     render(Section::display,L"display.png");
+    f355::wheel::Device base;
+    base.name = L"Fanatec Podium Wheel Base DD1";
+    base.id = std::wstring(44,L'a');
+    base.usable = base.force = true;
+    wheels.devices.list = {base};
+    wheelButtons = {Command::wheelPage,Command::useWheel};
+    render(Section::wheel,L"wheel-found.png");
+    draft.wheelChoice = {base.id,true,true};
+    wheelButtons = {Command::wheelPage,Command::wheelPage,Command::useWheel,Command::enableForce,Command::wheelOverlay};
     render(Section::wheel,L"wheel.png");
+    wheels.tuning = wheels.sessionFeedback = true;
+    wheelButtons = {Command::wheelPage,Command::wheelPage,Command::resetWheel,Command::wheelGain,
+        Command::road,Command::kerb,Command::impact,Command::damping,Command::wheelOverlay};
     draft.steeringWheel = {85,{60,85,50,40},false};
     render(Section::wheel,L"wheel-paused.png",true);
+    wheels.tuning = false;
+    auto other = base;
+    other.name = L"USB racing wheel";
+    other.id = std::wstring(44,L'b');
+    other.mapping.vendor = 42;
+    other.mapping.brakeAxis = 2;
+    other.force = false;
+    wheels.devices.list.push_back(other);
+    wheels.browse(draft.wheelChoice,-1);
+    require(wheels.preview==other.id && draft.wheelChoice.id==base.id,"Browsing changed the active wheel");
+    wheelButtons = {Command::wheelPage,Command::browseWheel,Command::browseWheel,Command::useWheel};
+    render(Section::wheel,L"wheel-switch.png");
+    draft.wheelChoice = {other.id,true,false};
+    wheelButtons.push_back(Command::wheelOverlay);
+    render(Section::wheel,L"wheel-input.png");
+    wheels.devices.list.clear();
+    wheelButtons.clear();
+    render(Section::wheel,L"wheel-disconnected.png");
     draft = saved;
     draft.fitSuperwide = false;
     require(!draft.samePreferences(saved) && screen.drivingHeight(draft) == 960, "Manual resolution");

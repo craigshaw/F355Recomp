@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <fstream>
 #include <mutex>
+#include <sstream>
 #include <thread>
 #include <stdexcept>
 
@@ -24,6 +25,7 @@ namespace f355::wheel {
 namespace {
 using Microsoft::WRL::ComPtr;
 Profile config;
+Device currentDevice;
 HWND window;
 std::thread worker;
 std::mutex lock;
@@ -186,6 +188,18 @@ struct Motor {
     }
 };
 
+std::wstring deviceId(const GUID& guid, DWORD product, DWORD buttons) {
+    wchar_t key[45]{};
+    const auto* bytes = reinterpret_cast<const unsigned char*>(&guid);
+    constexpr wchar_t digits[] = L"0123456789abcdef";
+    for (unsigned i=0;i<sizeof(guid);++i) {
+        key[2*i] = digits[bytes[i]>>4];
+        key[2*i+1] = digits[bytes[i]&15];
+    }
+    std::swprintf(key+32,13,L"%08lx%04lx",product,buttons);
+    return key;
+}
+
 struct Candidate {
     IDirectInput8W* input;
     ComPtr<IDirectInputDevice8W> device;
@@ -200,7 +214,8 @@ BOOL CALLBACK findDevice(const DIDEVICEINSTANCEW* info, void* context) {
     DIDEVCAPS caps{sizeof(caps)};
     if (FAILED(device->GetProperty(DIPROP_VIDPID,&product.diph)) ||
         FAILED(device->GetCapabilities(&caps)) ||
-        !config.matches(LOWORD(product.dwData), HIWORD(product.dwData), caps.dwButtons))
+        !config.matches(LOWORD(product.dwData), HIWORD(product.dwData), caps.dwButtons) ||
+        (!currentDevice.id.empty() && currentDevice.id!=deviceId(info->guidInstance,product.dwData,caps.dwButtons)))
         return DIENUM_CONTINUE;
     choice.device = device;
     choice.id = info->guidInstance;
@@ -356,17 +371,24 @@ void capture() {
     }
     if (timer) CloseHandle(timer);
 }
-} // namespace
+struct Hardware {
+    Mode mode = Mode::off;
+    Profile mapping;
+    std::wstring backend, gain, direction, limit;
+};
 
-void configure(const std::filesystem::path& ini, const Preferences& preferences) {
-    if (!std::filesystem::exists(ini)) return;
+Hardware readHardware(const std::filesystem::path& ini) {
+    Hardware result;
+    if (!std::filesystem::exists(ini)) return result;
+    auto& config = result.mapping;
+    auto& mode = result.mode;
     auto option = [&](const wchar_t* key, const wchar_t* fallback) {
         wchar_t value[64]{};
         GetPrivateProfileStringW(L"Wheel",key,fallback,value,64,ini.c_str());
         return std::wstring(value);
     };
     const auto value = option(L"Mode",L"Off");
-    if (!_wcsicmp(value.c_str(),L"Off")) return;
+    if (!_wcsicmp(value.c_str(),L"Off")) return result;
     if (!_wcsicmp(value.c_str(),L"Precision")) mode = Mode::precision;
     else if (!_wcsicmp(value.c_str(),L"Original")) mode = Mode::original;
     else throw std::runtime_error("wheel.ini: choose Precision, Original or Off");
@@ -405,24 +427,123 @@ void configure(const std::filesystem::path& ini, const Preferences& preferences)
             throw std::runtime_error("wheel.ini: invalid or duplicate button");
         used[button] = true;
     }
+    result.backend = option(L"ForceFeedback",L"");
+    result.gain = option(L"ForceGain",L"0");
+    result.direction = option(L"ForceDirection",L"");
+    result.limit = option(L"ForceLimit",L"2");
+    return result;
+}
+
+struct Scan {
+    IDirectInput8W* input;
+    const Hardware& hardware;
+    Devices devices;
+};
+
+BOOL CALLBACK scanDevice(const DIDEVICEINSTANCEW* info, void* context) {
+    auto& scan = *static_cast<Scan*>(context);
+    const auto& hw = scan.hardware;
+    ComPtr<IDirectInputDevice8W> input;
+    DIPROPDWORD product{{sizeof(product),sizeof(DIPROPHEADER),0,DIPH_DEVICE},0};
+    DIDEVCAPS caps{sizeof(caps)};
+    if (FAILED(scan.input->CreateDevice(info->guidInstance,&input,nullptr)) ||
+        FAILED(input->GetProperty(DIPROP_VIDPID,&product.diph)) ||
+        FAILED(input->GetCapabilities(&caps))) return DIENUM_CONTINUE;
+    const auto vid = LOWORD(product.dwData), pid = HIWORD(product.dwData);
+    Device d;
+    if (!d.identify(vid,pid,caps.dwButtons,GET_DIDEVICE_TYPE(info->dwDevType)==DI8DEVTYPE_DRIVING,
+                    hw.mode,hw.mapping)) return DIENUM_CONTINUE;
+    d.id = deviceId(info->guidInstance,product.dwData,caps.dwButtons);
+    d.name = info->tszProductName;
+    if (d.name.empty()) d.name = L"DirectInput wheel";
+    const auto& p = d.mapping;
+    d.manualForce = d.legacy && hw.backend==L"DirectInput" && hw.gain!=L"0";
+    if (SUCCEEDED(input->SetDataFormat(&c_dfDIJoystick2))) {
+        d.usable = true;
+        for (auto axis : {p.steeringAxis,p.throttleAxis,p.brakeAxis}) {
+            DIPROPRANGE range{{sizeof(range),sizeof(DIPROPHEADER),DWORD(axis*sizeof(LONG)),DIPH_BYOFFSET},0,0};
+            if (FAILED(input->GetProperty(DIPROP_RANGE,&range.diph)) || range.lMax<=range.lMin)
+                d.usable = false;
+        }
+        if (d.usable && (d.manualForce || (d.dd1() && (!d.legacy || hw.backend.empty())))) {
+            // Inspect only. No acquisition, exclusive mode or test effect.
+            std::ostringstream details;
+            force::DirectForce<> driver(input.Get(),nullptr,p.steeringAxis,details);
+            d.force = driver.inspect();
+        }
+    }
+    scan.devices.list.push_back(std::move(d));
+    return DIENUM_CONTINUE;
+}
+
+Devices scanHardware(const Hardware& hw) {
+    ComPtr<IDirectInput8W> input;
+    if (FAILED(DirectInput8Create(GetModuleHandleW(nullptr),DIRECTINPUT_VERSION,IID_IDirectInput8W,
+            reinterpret_cast<void**>(input.GetAddressOf()),nullptr))) return {{},true};
+    Scan scan{input.Get(),hw};
+    if (FAILED(input->EnumDevices(DI8DEVCLASS_GAMECTRL,scanDevice,&scan,DIEDFL_ATTACHEDONLY)))
+        return {{},true};
+    auto& list = scan.devices.list;
+    std::sort(list.begin(),list.end(),[](const Device& a,const Device& b){return a.id<b.id;});
+    return std::move(scan.devices);
+}
+} // namespace
+
+Devices discover(const std::filesystem::path& ini) {
+    return scanHardware(readHardware(ini));
+}
+
+const Device& activeDevice() { return currentDevice; }
+
+void configure(const std::filesystem::path& ini, const Preferences& preferences, const Selection& selection) {
     // The recording launcher always wins, even on a configured rig.
-    const char* trace = nowide::getenv("F355_VIRTUAL_FORCE");
-    const bool recording = trace && std::string(trace) == "1";
-    const char* test = nowide::getenv("F355_DD1_MINIMUM");
-    pulseLevel = force::pulseLevel(test ? test : "",recording,mode == Mode::precision);
-    const auto backend = option(L"ForceFeedback",L"Off");
+    // nowide reuses its environment buffer. Own each option before the
+    // next lookup so a driving request can never be read as a pulse.
+    auto option = [](const char* name) {
+        const char* value = nowide::getenv(name);
+        return std::string(value ? value : "");
+    };
+    const bool recording = option("F355_VIRTUAL_FORCE")=="1";
+    const auto test = option("F355_DD1_MINIMUM");
+    const auto trial = option("F355_DD1_DRIVE");
+    const bool diagnostic = recording || (!test.empty() && test!="0") || (!trial.empty() && trial!="0");
+    if (!diagnostic && !selection.id.empty() && !selection.enabled) return;
+    const auto hw = readHardware(ini);
+    bool useDD1 = false, useManual = false;
+    if (diagnostic) {
+        if (hw.mode==Mode::off) return;
+        mode = hw.mode;
+        config = hw.mapping;
+        currentDevice.name = L"Wheel test profile";
+        currentDevice.mapping = config;
+        currentDevice.mode = mode;
+        currentDevice.usable = currentDevice.legacy = true;
+        useManual = true;
+    } else {
+        if (selection.id.empty() && hw.mode==Mode::off) return;
+        // Resolve again at boot, including --play and Skip Launcher. The
+        // input worker must keep this exact instance across reconnects.
+        const auto devices = scanHardware(hw);
+        const auto* device = devices.selected(selection);
+        if (!device) return;
+        mode = device->mode;
+        config = device->mapping;
+        currentDevice = *device;
+        if (device->feedbackEnabled(selection)) {
+            useManual = device->manualForce;
+            useDD1 = !useManual && device->dd1();
+        }
+    }
+    pulseLevel = force::pulseLevel(test,recording,mode == Mode::precision);
+    const auto backend = useManual ? hw.backend : L"Off";
     if (pulseOnly() && (config.vendor != 0x0eb7 || config.product != 6 || config.buttons != 108
         || config.steeringAxis != 0 || config.invertSteering))
         throw std::runtime_error("Minimum test requires the verified DD1 X-axis profile");
-    const bool dd1Profile = config.vendor==0x0eb7 && config.product==6 && config.buttons==108
-        && config.steeringAxis==0 && !config.invertSteering && config.throttleAxis==1
-        && config.brakeAxis==5 && config.invertThrottle && config.invertBrake;
-    const char* trial = nowide::getenv("F355_DD1_DRIVE");
-    tuning = force::drivingSettings(mode==Mode::precision,recording,pulseOnly(),dd1Profile,
-        trial ? trial : "",backend,option(L"ForceGain",L"0"),option(L"ForceDirection",L""),
-        option(L"ForceLimit",L"2"));
+    tuning = force::drivingSettings(mode==Mode::precision,recording,pulseOnly(),dd1Mapping(config),
+        useDD1 ? "1" : trial,backend,hw.gain,hw.direction,hw.limit);
     driving = tuning.gain!=0;
-    dd1Trial = driving && trial && std::string(trial)=="1";
+    if (diagnostic) currentDevice.force = currentDevice.manualForce = driving;
+    dd1Trial = driving && (useDD1 || trial=="1");
     inspectForce = driving || backend == L"DirectInput" || recording || pulseOnly();
     applyPreferences(preferences);
     live = true;

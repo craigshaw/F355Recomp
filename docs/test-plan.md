@@ -755,6 +755,23 @@ while armed. On the rig check both bars with the assists off, cancel a
 change, then save at the finish and confirm the next start is disarmed
 with the saved values.
 
+**Phase 4A device selection (`ee08c5eb`).** All 34 native tests and the
+machine, graphics and sound checks passed. In a disposable installation,
+the normal launcher with a missing saved device used pad and keyboard.
+Cancelling and saving through F10 retained the absent device's profile.
+There was no wheel session or force command log. A separate console probe
+substituted a synthetic inventory for Windows enumeration. It covered
+first use, input only, DD1 opt-in, an absent selected base, unsupported
+feedback, the legacy input profile and a manual 2% limit. All seven
+started disarmed. No physical driving test was performed.
+
+On the DD1, use the normal launcher and check the disconnected state,
+power on the base, and verify X, Y and Rz. Save with feedback off and
+check that the choice survives a restart. Switch to gamepad, restart
+and switch back. Confirm saved gain and overlay settings before testing
+feedback on a stationary grid. Test hotplug in the launcher with the
+game closed. Leave the stationary hardware tests separate.
+
 | ID | Scenario and expected result | Tested | Evidence or notes |
 | --- | --- | --- | --- |
 | WH01 | Bind the DD1, Porsche rim with Endurance Module and base-connected V3 pedals. Verify centre, both locks, pedal release and overlap. |  | [DD1 probe](wheel-support.md#dd1-input-test) · Porsche, SEN Auto. Pedals independent, overlap confirmed. Partial steering sweeps only. Verify both locks and compare with the Fanatec App in game. |

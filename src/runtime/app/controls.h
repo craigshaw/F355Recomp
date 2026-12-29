@@ -1,10 +1,34 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "../input/controller.h"
+#include "../input/wheel_devices.h"
 #include <vector>
 
 namespace f355::app::ui {
+struct WheelPanel {
+    wheel::Devices devices;
+    std::wstring preview;
+    bool scanned = false, tuning = false, sessionFeedback = false;
+
+    bool available() const { return !devices.failed && !devices.list.empty(); }
+    const wheel::Device* shown(const wheel::Selection& choice) const {
+        if (!available()) return nullptr;
+        if (const auto* d = devices.find(preview)) return d;
+        if (const auto* d = devices.find(choice.id)) return d;
+        if (const auto* d = devices.selected(choice)) return d;
+        return &devices.list.front();
+    }
+    void browse(const wheel::Selection& choice, int step) {
+        const auto* d = shown(choice);
+        if (!d) return;
+        const int count = int(devices.list.size()), i = int(d-devices.list.data());
+        preview = devices.list[(i+count+step)%count].id;
+        tuning = false;
+    }
+};
+
 struct Controls {
+    WheelPanel wheelPanel;
     enum Page { gamepad, keyboard, mapping, advanced };
     enum Field { steering, throttle, brake, confirm, cancel, x, y, start, device };
     Page page = gamepad;

@@ -9,6 +9,9 @@
 #include "driver_profile.h"
 #include "home.h"
 #include "settings_view.h"
+#ifdef F355_MACHINE
+#include "../input/wheel_windows.h"
+#endif
 #include "../media/import.h"
 #include "../media/image.h"
 #include <commdlg.h>
@@ -54,6 +57,8 @@ struct Launcher {
     using Setting = SettingsView::Command;
     Section section = Section::display;
     Controls panel;
+    std::future<wheel::Devices> wheelScan;
+    ULONGLONG scanAfter = 0;
     DisplayArea screen{};
     std::unique_ptr<Bitmap> settingsArt;
     using Panel = HomeMenu::Panel;
@@ -79,11 +84,48 @@ struct Launcher {
             page = preferences;
             previousPad = 0xffff;
             keyboard = true;
+#ifdef F355_MACHINE
+            // F10 edits the active tune only. Do not open another DirectInput
+            // connection while the game's reader owns the wheel.
+            auto& view = panel.wheelPanel;
+            view.scanned = true;
+            if (wheel::live) {
+                view.devices.list.push_back(wheel::activeDevice());
+                view.sessionFeedback = wheel::forceEnabled();
+                view.tuning = view.sessionFeedback;
+            }
+#endif
         } else if (needsImport(home)) page = firstRun;
         else profile = readDriver(home,draft.profile);
     }
 
     void refresh() { InvalidateRect(window, nullptr, FALSE); }
+    int sections() const {
+        return SettingsView::sections - (panel.wheelPanel.available() ? 0 : 1);
+    }
+    void pollWheels() {
+#ifdef F355_MACHINE
+        if (playing) return;
+        if (wheelScan.valid()) {
+            if (wheelScan.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
+            auto& wheels = panel.wheelPanel;
+            try { wheels.devices = wheelScan.get(); }
+            catch (const std::exception&) { wheels.devices = {{},true}; }
+            wheels.scanned = true;
+            if (!wheels.devices.find(wheels.preview)) wheels.preview.clear();
+            if (page==preferences && panel.dropdown<0) {
+                // A hotplug can change the number of buttons before the
+                // current page. Never deliver a pending click to a new row.
+                int index = int(section);
+                if (!wheels.available() && index>=int(Section::wheel)) --index;
+                resetFocus(index);
+            }
+        }
+        if (page!=preferences || GetTickCount64()<scanAfter || panel.dropdown>=0) return;
+        scanAfter = ~ULONGLONG(0);
+        wheelScan = std::async(std::launch::async,wheel::discover,home/"wheel.ini");
+#endif
+    }
     void resetFocus(int index = 0) {
         capture = hovered = pressed = -1;
         focus = index;
@@ -120,6 +162,7 @@ struct Launcher {
 
     void save() {
         draft.save(home / "settings.ini");
+        draft.pendingWheels.clear();
         saved = draft;
     }
     void close() {
@@ -129,7 +172,16 @@ struct Launcher {
     }
     void leaveSettings(bool apply) {
         if (apply) {
-            try { save(); }
+            try {
+                // Pin a unique legacy profile only on an explicit save.
+                // Preserve edits already made in this dialog, including F10.
+                if (draft.wheelChoice.id.empty()) {
+                    const auto* d = panel.wheelPanel.devices.selected(draft.wheelChoice);
+                    if (d && wheel::validDeviceId(d->id))
+                        draft.wheelChoice = {d->id,true,d->manualForce};
+                }
+                save();
+            }
             catch (const std::exception& e) {
                 MessageBoxA(window,e.what(),"Could not save settings",MB_ICONERROR | MB_OK);
                 return;
@@ -251,6 +303,9 @@ struct Launcher {
             break;
         case HomeCommand::settings:
             draft = saved;
+            panel.wheelPanel.preview.clear();
+            panel.wheelPanel.tuning = false;
+            scanAfter = 0;
             section = Section::display;
             panel.page = Controls::gamepad;
             screen = DisplayArea::measure();
@@ -273,7 +328,7 @@ struct Launcher {
         auto& pad = draft.bindings.gamepad;
         if (command != Setting::test) panel.testing = false;
         switch (command) {
-        case Setting::section: section = Section(value); resetFocus(value); break;
+        case Setting::section: section = Section(value); resetFocus(focus); break;
         case Setting::camera: draft.view = presentation::View(value); break;
         case Setting::window: draft.fullscreen = value != 0; break;
         case Setting::resolution: draft.scale = value; break;
@@ -288,9 +343,9 @@ struct Launcher {
             if (child) panel.parentFocus = focus;
             panel.page = next;
             // The sidebar, two tabs and Reset precede the optional slot picker.
-            if (child) resetFocus(SettingsView::sections + (panel.devices.active || pad.slot ? 4 : 3));
+            if (child) resetFocus(sections() + (panel.devices.active || pad.slot ? 4 : 3));
             else if (returning && next == Controls::gamepad) resetFocus(panel.parentFocus);
-            else resetFocus(SettingsView::sections+value);
+            else resetFocus(sections()+value);
             break;
         }
         case Setting::open: resetFocus(panel.open(pad,value,focus)); break;
@@ -309,6 +364,31 @@ struct Launcher {
                 pad.slot = slot;
             }
             break;
+        case Setting::wheelPage:
+            panel.wheelPanel.tuning = value!=0;
+            resetFocus(focus);
+            break;
+        case Setting::browseWheel: {
+            auto& wheels = panel.wheelPanel;
+            wheels.browse(draft.wheelChoice,value);
+            const auto* d = wheels.shown(draft.wheelChoice);
+            const bool tab = d && d==wheels.devices.selected(draft.wheelChoice) && d->supportsFeedback();
+            resetFocus(sections()+1+int(tab)+int(value>0));
+            break;
+        }
+        case Setting::useWheel:
+        case Setting::enableForce: {
+            const auto& wheels = panel.wheelPanel;
+            const auto* d = wheels.shown(draft.wheelChoice);
+            if (playing || !d || !d->usable) break;
+            const bool active = wheels.devices.selected(draft.wheelChoice)==d;
+            draft.selectWheel(home/"settings.ini",*d);
+            if (command==Setting::useWheel) draft.wheelChoice.enabled = !active;
+            else if (active && d->supportsFeedback()) draft.wheelChoice.feedback = !draft.wheelChoice.feedback;
+            const int tabs = draft.wheelChoice.enabled && d->supportsFeedback() ? 2 : 1;
+            resetFocus(sections()+tabs+(wheels.devices.list.size()>1 ? 2 : 0)+int(command==Setting::enableForce));
+            break;
+        }
         case Setting::wheelOverlay: draft.steeringWheel.overlay = !draft.steeringWheel.overlay; break;
         case Setting::resetWheel: draft.steeringWheel = {}; break;
         case Setting::mute: draft.volume = 0; break;
@@ -690,6 +770,7 @@ struct Launcher {
     }
 
     void tick() {
+        pollWheels();
         if (checkingImage && (progress.percent != displayed || progress.copied != copied)) {
             displayed = progress.percent;
             copied = progress.copied;
@@ -729,8 +810,8 @@ struct Launcher {
             if (changed || before.connected != devices.connected) {
                 if (changed) panel.testing = false;
                 panel.dropdown = -1;
-                panel.parentFocus = SettingsView::sections;
-                resetFocus(SettingsView::sections);
+                panel.parentFocus = sections();
+                resetFocus(sections());
             } else if (before.pad.buttons != pad.buttons || before.pad.lx != pad.lx || before.pad.rx != pad.rx ||
                        before.pad.rt != pad.rt || before.pad.lt != pad.lt) refresh();
             if (panel.testing) {
@@ -753,6 +834,9 @@ struct Launcher {
 
     LRESULT event(UINT msg, WPARAM wp, LPARAM lp) {
         switch (msg) {
+        case WM_DEVICECHANGE:
+            scanAfter = GetTickCount64()+350;
+            break;
         case WM_KILLFOCUS:
             dismissKey = 0;
             panel.testing = false;

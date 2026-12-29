@@ -1,5 +1,8 @@
 # Windows wheel input probe
 
+For normal play use [the built-in wheel selector](../../docs/wheel-support.md#launcher-device-selection)
+in `F355.exe`. The scripts below are for hardware trials and diagnostics.
+
 ## First playable DD1 profile
 
 The [trial profile](wheel.ini) and [first drive instructions](First-drive.txt)

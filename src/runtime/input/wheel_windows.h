@@ -4,11 +4,14 @@
 #include "wheel_command.h"
 #include "force_output.h"
 #include "wheel_preferences.h"
+#include "wheel_devices.h"
 #include <filesystem>
 #include <optional>
 
 namespace f355::wheel {
-void configure(const std::filesystem::path& ini, const Preferences& preferences);
+Devices discover(const std::filesystem::path& ini);
+const Device& activeDevice();
+void configure(const std::filesystem::path& ini, const Preferences& preferences, const Selection& selection);
 void readPreferences(Preferences& preferences);
 void applyPreferences(const Preferences& preferences);
 void toggleOverlay();

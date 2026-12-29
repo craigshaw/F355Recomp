@@ -42,9 +42,27 @@ screen limit, fullscreen, VSync, frame counter, volume and controls immediately.
 **Skip launcher** and **Record sessions for diagnostics** take effect on the
 next launch. Press **F10** again or choose **Cancel** to discard changes.
 
-With a [wheel profile](wheel-support.md#in-game-driving-stage-3b), use
-**Settings → Steering wheel** to set gain, road, kerb, impact, damping
-and overlay visibility. **F5** toggles the overlay. Red **BRK** and green
+### Steering wheel
+
+Connect the wheel and open **Settings → Steering wheel** in the normal
+`F355.exe` launcher. If you skip the launcher, hold **Shift** while
+starting the game. The section lights up when a wheel is detected.
+Use the arrows to browse connected bases. Turn on **Use steering wheel**
+for the one you want, then **Save changes**. Switch it off to use your
+gamepad or keyboard. If the saved wheel is missing at startup, the game
+uses those controls for that session and remembers your choice.
+
+The [DD1 setup](wheel-support.md#launcher-device-selection) supports the
+tested Porsche rim and V3 pedals connected to the base. Use PC mode
+and set SEN to 240° for the cockpit animation. Check that the displayed
+axes match your pedals. Separate USB pedals still need binding support.
+
+On supported setups, turn on **Force feedback** in **Wheel & pedals**.
+Check gain in the **Force feedback** tab before arming. Set road, kerb,
+impact and damping there too. Each base has its own saved values.
+**F10** lets you edit the active tune. Change devices in the launcher.
+
+**F5** toggles the overlay. Red **BRK** and green
 **THR** show independent pedal inputs, including overlap, even with
 feedback off. With driving feedback enabled, **F6** selects a setting
 and **[** or **]** adjusts it. Hold **Ctrl** for one-point steps.
