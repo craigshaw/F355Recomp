@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "wheel_windows.h"
-#include "wheel.h"
+#include "wheel_session.h"
 #define WIN32_LEAN_AND_MEAN
 #define DIRECTINPUT_VERSION 0x0800
 #include <windows.h>
@@ -31,13 +31,15 @@ SourcePlan plan;
 HWND window;
 std::thread worker;
 std::mutex lock;
-Feed feed;
+WheelSession session;
+Feed& feed=session.feed;
+force::Link& link=session.link;
 Calibration calibration;
 RimButtons buttonsForRim;
 std::wstring rimName;
 bool hardwareReverse = false;
 std::atomic<bool> running{false};
-std::atomic<unsigned> epoch{0};
+auto& epoch=session.epoch;
 enum class Status { none, searching, unavailable, ambiguous, waiting, ready, failed };
 std::atomic<Status> status{Status::none};
 Status shown = Status::none;
@@ -55,12 +57,10 @@ std::ofstream commandFile;
 std::thread recorder;
 std::atomic<bool> recordingDone{false}, commandLogOk{false};
 bool showMeter = true, feedbackOn = false;
-std::atomic<bool> suspended{false}, resumePending{false};
-std::atomic<std::uint64_t> lastDrivingFrame{0};
+std::atomic<bool> suspended{false};
 std::atomic<int> meterCommand{-10001}; // outside the DirectInput range while inactive
 std::atomic<std::uint64_t> clipUntil{0}, kerbUntil{0};
 bool inspectForce = false;
-force::Link link;
 force::Mix sampledMix;
 std::atomic<const char*> forceNotice{nullptr};
 
@@ -72,9 +72,23 @@ std::uint64_t age[Feed::staleMs+1]{};
 
 void invalidate(Status next) {
     std::lock_guard<std::mutex> guard(lock);
-    feed.clear();
-    link.cancel();
+    session.interrupt();
     status = next;
+}
+
+// A delayed result from a retiring reader must not cancel an F10
+// return or lock out the replacement reader. Check ownership and
+// invalidate the input and force request in one critical section.
+bool readerFailed(unsigned generation,Status next,bool duringPlay=false) {
+    std::lock_guard<std::mutex> guard(lock);
+    if (!running || suspended) return false;
+    if (duringPlay && GetForegroundWindow()!=window) return false;
+    const bool fault=duringPlay && hasForceBackend();
+    const bool notify=fault && !link.locked;
+    if (!session.interruptReader(generation,fault)) return false;
+    if (notify) forceNotice="Force feedback unavailable - restart required";
+    status=next;
+    return true;
 }
 
 bool neutral() {
@@ -114,7 +128,7 @@ struct Motor {
             std::lock_guard<std::mutex> guard(lock);
             if (std::abs(value)>settings.ceiling || !commandLogOk) return false;
             if (!running || generation != epoch || GetForegroundWindow() != window
-                || suspended || !feedbackOn || !feed.ready || milliseconds()-feed.time>Feed::staleMs
+                || suspended || !feedbackOn || !session.fresh(milliseconds())
                 || !link.requested || link.generation != snapshot.generation
                 || !snapshot.latest.fresh(milliseconds())) {
                 cancelled = true;
@@ -154,7 +168,7 @@ struct Motor {
         int x;
         {
             std::lock_guard<std::mutex> guard(lock);
-            if (leaving || suspended || !feedbackOn || !feed.ready || !running || milliseconds()-feed.time>Feed::staleMs
+            if (leaving || suspended || !feedbackOn || !running || !session.fresh(milliseconds())
                 || generation != epoch || GetForegroundWindow() != window)
                 link.cancel();
             snapshot = link;
@@ -373,7 +387,7 @@ public:
 };
 
 struct Reader : WheelSource {
-    RimInput rim;
+    RimInput& rim=session.rim;
     std::array<std::unique_ptr<LiveMonitor>,4> aux;
     std::array<AxisFrame,4> frames{};
     unsigned samples[4]{},maxAge[4]{};
@@ -442,7 +456,6 @@ struct Reader : WheelSource {
         std::lock_guard<std::mutex> guard(lock);
         if (suspended || generation != epoch || GetForegroundWindow() != window) return false;
         ++reads;
-        rim.context(lastDrivingFrame.load()!=0,feed);
         sync |= !feed.ready;
         if (!sync) {
             for (DWORD i=0; i<count; ++i) {
@@ -462,16 +475,11 @@ struct Reader : WheelSource {
                 for (unsigned i=0;i<128;++i) button(i,(raw.rgbButtons[i]&0x80)!=0);
             for (unsigned i=0;i<currentDevice.hats;++i) hat(i,raw.rgdwPOV[i]);
         }
-        auto axes=merged.state;
-        axes.buttons=rim.buttons(buttonsForRim,feed.ready);
-        if (resumePending) {
-            rim.blocked=rim.held;
-            if (!feed.resume(axes,merged.oldest,calibration)) return true;
-            resumePending = false;
+        if (session.submit(merged.state,merged.oldest,milliseconds(),buttonsForRim,calibration)) {
             logFile << "Settings resumed throttle " << feed.last.throttle << " brake " << feed.last.brake
                     << " feedback " << feedbackOn << " gain " << tuning.gain
                     << " locked " << link.locked << std::endl;
-        } else feed.update(axes,merged.oldest,calibration);
+        }
         status = feed.ready ? Status::ready : Status::waiting;
         return true;
     }
@@ -496,8 +504,7 @@ void capture() {
         const auto result = input->EnumDevices(DI8DEVCLASS_GAMECTRL,findDevice,&choice,DIEDFL_ATTACHEDONLY);
         if (suspended || epoch!=generation) continue;
         if (FAILED(result) || choice.matches != 1 || (selectedOnce && !IsEqualGUID(selected,choice.id))) {
-            resumePending = false;
-            invalidate(choice.matches > 1 ? Status::ambiguous : Status::unavailable);
+            readerFailed(generation,choice.matches > 1 ? Status::ambiguous : Status::unavailable);
         } else {
             Reader reader;
             reader.device = choice.device;
@@ -517,8 +524,8 @@ void capture() {
                 stopFeedback(true);
                 forceNotice = "Force feedback unavailable - check wheel-input.txt";
             }
-            if (!setup) { resumePending = false; invalidate(Status::failed); }
-            else if (FAILED(reader.device->Acquire())) invalidate(Status::unavailable);
+            if (!setup) readerFailed(generation,Status::failed);
+            else if (FAILED(reader.device->Acquire())) readerFailed(generation,Status::unavailable);
             else {
                 ++acquisitions;
                 // One snapshot per acquisition, including a return from F10.
@@ -548,17 +555,17 @@ void capture() {
                 }
                 selected = choice.id;
                 selectedOnce = true;
-                invalidate(Status::waiting);
+                {
+                    std::lock_guard<std::mutex> guard(lock);
+                    if (generation==epoch && !suspended) {
+                        session.acquired();
+                        status=Status::waiting;
+                    }
+                }
                 while (running && !suspended && epoch == generation && GetForegroundWindow() == window) {
                     if (!reader.sample(generation)) {
-                        // A foreground transfer is expected for Settings.
-                        // Latch genuine in-play loss only on the same reader.
-                        if (running && !suspended && epoch==generation && GetForegroundWindow()==window) {
-                            resumePending = false;
-                            invalidate(Status::unavailable);
-                            stopFeedback(true);
+                        if (readerFailed(generation,Status::unavailable,true))
                             logFile << "Wheel read failed in foreground" << std::endl;
-                        }
                         break;
                     }
                     if (hasForceBackend()) motor.poll();
@@ -582,9 +589,10 @@ void capture() {
                     logFile << ' ' << RimButtons::labels[i] << '=' << reader.rim.presses[2*i]
                             << '/' << reader.rim.presses[2*i+1];
                 logFile << std::endl;
-                // Releasing the device for F10 or a focus change is normal.
-                // Discovery reports an actual missing device separately.
-                invalidate(Status::waiting);
+                // Focus loss can end the loop without a failed read.
+                std::lock_guard<std::mutex> guard(lock);
+                if (!suspended && status!=Status::unavailable && session.interruptReader(generation))
+                    status=Status::waiting;
             }
         }
         for (int i=0; i<20 && running && !suspended && generation==epoch; ++i) Sleep(25);
@@ -824,15 +832,15 @@ void applyPreferences(const Preferences& preferences, bool enable) {
 }
 
 void setDriving(bool player) {
-    lastDrivingFrame = player && !suspended ? milliseconds() : 0;
+    std::lock_guard<std::mutex> guard(lock);
+    session.scene(player && !suspended,milliseconds());
 }
 
 // Same gate for F5 and rendering. A menu keypress cannot change a
 // hidden preference, including during a stalled transition.
 bool overlayAvailable(std::uint64_t now) {
-    const auto frame = lastDrivingFrame.load();
-    return frame && now>=frame && now-frame<=Feed::staleMs && !suspended && running &&
-           firstLive && feed.ready && now-feed.time<=Feed::staleMs && GetForegroundWindow()==window;
+    return session.inRace(now) && session.fresh(now) && !suspended && running &&
+           firstLive && GetForegroundWindow()==window;
 }
 
 void toggleOverlay() {
@@ -906,9 +914,8 @@ void publishForce(force::Signal signal, const std::optional<force::Mix>& mix) {
     std::lock_guard<std::mutex> guard(lock);
     if (mix) sampledMix = *mix;
     const auto now = milliseconds();
-    link.drive(signal,now,running && driving && feedbackOn && tuning.valid() && tuning.gain>0 &&
-               !suspended && firstLive && feed.ready && now-feed.time<=Feed::staleMs &&
-               GetForegroundWindow()==window);
+    session.publish(signal,now,running && driving && feedbackOn && tuning.valid() && tuning.gain>0 &&
+                    !suspended && firstLive && GetForegroundWindow()==window);
 }
 
 void stopFeedback(bool fault) {
@@ -922,25 +929,29 @@ void suspendFeedback(bool settings) {
     if (!live) return;
     std::lock_guard<std::mutex> guard(lock);
     if (suspended && settings) return;
-    resumePending = settings && running && firstLive && feed.ready &&
-                    milliseconds()-feed.time<=Feed::staleMs && GetForegroundWindow()==window;
+    session.suspend(settings && running && firstLive && GetForegroundWindow()==window,milliseconds());
     suspended = true;
-    ++epoch; // Retire the old reader before the dialog takes foreground ownership.
-    lastDrivingFrame = 0;
-    feed.clear();
-    link.cancel();
+}
+
+void interruptSettings() {
+    std::lock_guard<std::mutex> guard(lock);
+    if (suspended) session.cancelReturn();
 }
 
 void resumeFeedback() {
     {
         std::lock_guard<std::mutex> guard(lock);
         status = Status::waiting;
+        session.resume(milliseconds());
         suspended = false;
     }
-    // Give the same device a chance to supply a fresh sample before
-    // restarting the car. DirectInput may send messages to the owner.
-    const auto start = milliseconds();
-    while (resumePending && running && milliseconds()-start<250 && GetForegroundWindow()==window) {
+    // A reader can require a synchronous message from the window owner.
+    // Never hold the input lock while servicing the Windows message queue.
+    while (running && GetForegroundWindow()==window) {
+        {
+            std::lock_guard<std::mutex> guard(lock);
+            if (!session.pending(milliseconds())) break;
+        }
         MSG msg;
         PeekMessageW(&msg,nullptr,0,0,PM_NOREMOVE | PM_QS_SENDMESSAGE);
         Sleep(1);
@@ -950,11 +961,10 @@ void resumeFeedback() {
 void reset() {
     // SDL can deliver the dialog's old focus-loss event after the game
     // is already foreground again. Do not invalidate the new reader.
+    std::lock_guard<std::mutex> guard(lock);
     if (suspended || GetForegroundWindow()==window) return;
-    resumePending = false;
-    lastDrivingFrame = 0;
-    ++epoch;
-    invalidate(Status::waiting);
+    session.suspend(false,milliseconds());
+    status=Status::waiting;
 }
 
 // Read-only availability check for the optional force trace. Do not consume
@@ -963,8 +973,7 @@ bool inputReady(std::optional<force::Mix>& mix) {
     std::lock_guard<std::mutex> guard(lock);
     if (driving && (!feedbackOn || suspended || link.locked || !tuning.gain)) return false;
     if (driving) mix = tuning.mix;
-    return running && firstLive && feed.ready && GetForegroundWindow() == window
-        && milliseconds() - feed.time <= Feed::staleMs;
+    return running && firstLive && session.fresh(milliseconds()) && GetForegroundWindow()==window;
 }
 
 const char* notice(int& durationMs) {
@@ -1000,7 +1009,8 @@ const char* notice(int& durationMs) {
 input::State read() {
     std::lock_guard<std::mutex> guard(lock);
     const auto now = milliseconds();
-    if (GetForegroundWindow() != window) { feed.clear(); return {}; }
+    if (suspended) return {};
+    if (GetForegroundWindow() != window) { session.interrupt(); return {}; }
     // Discard taps collected during the scripted intro or a stalled game.
     static std::uint64_t previous = 0;
     if (!previous || now - previous > 250) {

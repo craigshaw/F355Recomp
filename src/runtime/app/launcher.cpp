@@ -1023,7 +1023,15 @@ struct Launcher {
 
     LRESULT event(UINT msg, WPARAM wp, LPARAM lp) {
         switch (msg) {
+#ifdef F355_MACHINE
+        case WM_ACTIVATEAPP:
+            if (playing && !wp) wheel::interruptSettings();
+            break;
+#endif
         case WM_DEVICECHANGE:
+#ifdef F355_MACHINE
+            if (playing) wheel::interruptSettings();
+#endif
             scanAfter = GetTickCount64()+350;
             break;
         case WM_KILLFOCUS:

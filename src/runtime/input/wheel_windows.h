@@ -33,6 +33,7 @@ bool hasForceBackend();
 void publishForce(force::Signal signal, const std::optional<force::Mix>& mix);
 void stopFeedback(bool fault = false);
 void suspendFeedback(bool settings = false);
+void interruptSettings();
 void resumeFeedback();
 const char* notice(int& durationMs);
 input::State read();

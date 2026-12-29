@@ -256,7 +256,7 @@ struct RimInput {
         unsigned bits=0;
         for (int i=0;i<RimButtons::slots;++i) {
             const auto code=layout.codes[i];
-            if (!code || !held[code] || blocked[code]) continue;
+            if (!code || !held[code] || (ready && blocked[code])) continue;
             const auto action=RimButtons::action(i);
             // Wait for neutral on acquisition. Once ready, only the edge
             // queue delivers shifts, even if a paddle stays held.

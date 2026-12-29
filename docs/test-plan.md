@@ -883,10 +883,35 @@ intuitive and reported that the car still felt good to drive. Input
 timing was not measured in this check. WH06 still needs a physical
 rig with independent USB pedals and a second wheel family.
 
-Check F10 cancel, switching feedback off and on, and the overlay in
-menus on the rig. Test launcher hotplug with the game closed,
-then restart with the wheel absent and check gamepad fallback. Keep
-stationary hardware tests separate.
+**Phase 4D resilience.** The [wheel resilience test](../tests/flycast/wheel_resilience_test.cpp)
+uses a simulated clock and motor. It runs 100 menu and driving transitions
+and 20 race cycles through the input and output code. It checks held
+buttons, queued shifts, F10 save and cancel, changing layout, focus loss,
+reader replacement, feedback toggles and fault lockout. It also stalls
+each of four independent input sources in turn. No DirectInput devices
+are opened. These checks do not exercise Windows event delivery, driver
+timing or physical force output.
+
+**Phase 4D on the DD1 (`a97dde24`).** The driver reported a clean run
+with the Porsche Endurance rim and base-connected V3s. All four F10
+returns sampled full throttle, zero brake and no feedback lockout.
+Feedback went off and back on at 80% gain. Road stayed at 55%.
+Both model timeouts coincided with F10 returns. Nonzero commands
+resumed after 14 and 13 game frames, excluding time in Settings.
+The trace recorded 25,477 driving rows, a peak of 7,927 out of 10,000
+and no clipping, playback faults or dropped rows.
+
+The input log recorded 54 upshifts and 48 downshifts at the paddles,
+no stale reads and no buffer overflows. Across 36,582 game polls the
+99th percentile sample age was 3 ms. The two longest uninterrupted
+driving sections averaged 59.95 and 59.94 game frames/s at 5120 × 1440.
+All seven acquisitions released cleanly. The window closed 357 ms
+after the stop request.
+
+**Next hardware pass.** Verify the Formula profile, F10 cancel and
+save, and both layouts after restart. Separately, while stationary
+with feedback disabled, check reconnect, launcher hotplug and startup
+with the wheel absent. Verify gamepad fallback.
 
 | ID | Scenario and expected result | Tested | Evidence or notes |
 | --- | --- | --- | --- |

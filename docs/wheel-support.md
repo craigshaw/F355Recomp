@@ -1080,11 +1080,20 @@ a disabled hardware profile, recording session or driver fault.
 
 The live player task gates both the overlay and **F5**. Precision steering
 also requires a newly consumed player command. Loading screens, menus,
-pause and replay cannot toggle the overlay. F10 retires the active reader
-before the dialog takes focus. On return the same validated wheel can
-resume from a fresh steering and pedal sample without passing through
-neutral. Startup and reconnects still require neutral. No queued paddle
-presses or previous force values are restored.
+pause and replay cannot toggle the overlay. The [wheel session](../src/runtime/input/wheel_session.h)
+discards pending button presses when the game changes context, before
+another USB poll is required. A button held across the boundary must be
+released before it can trigger the new action.
+
+F10 retires the active reader before the dialog takes focus. The reader
+generation is checked under the input lock so a delayed read failure
+cannot lock out a replacement reader. On return, a previously ready
+setup can continue from one fresh sample taken in the first 250 ms
+after closing Settings. Time spent editing does not count. Loss of
+application focus or a device change in Settings, failed acquisition
+or timeout cancels that exception. Startup and reconnects still require
+neutral, including the release of held buttons. A genuine in-play
+driver fault keeps feedback locked off until restart.
 
 **F5** toggles the overlay without changing output. The separate red
 **BRK** and green **THR** bars read the latest mapped pedal axes before

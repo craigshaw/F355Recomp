@@ -148,7 +148,9 @@ Press **F10** to pause and change feedback for the current wheel.
 **Save & resume** applies your changes and keeps them for next time.
 **Cancel** keeps your previous settings. Returning from F10 uses the
 current steering and pedal positions on the same connected wheel.
-Change devices in the launcher.
+If the connection changes, focus moves to another app or the wheel
+takes too long to respond, centre the wheel and briefly release the
+pedals and buttons to resume. Change devices in the launcher.
 
 Press **F5** while driving to toggle the overlay. The amber pointer
 shows steering input as a percentage of travel from centre to full lock.
