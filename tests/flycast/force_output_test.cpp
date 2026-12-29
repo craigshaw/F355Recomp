@@ -511,10 +511,11 @@ static void driving() {
     check(config.signedGain()==-100 && !config.adjust(false,2));
     auto mix = config;
     mix.cycle(); mix.adjust(false,1);
+    mix.cycle(); mix.adjust(false,-1);
     mix.cycle(); mix.adjust(true,-1);
     mix.cycle(); mix.adjust(false,-1);
     mix.cycle();
-    check(mix.selected==Tuning::Gain && mix.mix.road==55 && mix.mix.impact==49
+    check(mix.selected==Tuning::Gain && mix.mix.road==55 && mix.mix.kerb==45 && mix.mix.impact==49
         && mix.mix.damping==15 && mix.signedGain()==-100);
     for (int sign : {-1,1}) {
         Signal s{10,10,.30f*sign,true,false,10};
@@ -524,16 +525,38 @@ static void driving() {
         check(Demand::map(s,config).target==-sign*5000);
         auto quiet=setup("");
         check(Demand::map(s,quiet).target==sign*200 && Demand::map(s,quiet).clipped);
-        s.roadDip=60;
+        s.road=float(sign);
+        s.kerb=-float(sign);
+        d=Demand::map(s,config);
+        check(d.road==-sign*500 && d.kerb==sign*1000 && d.target==-sign*4500);
+        auto normal=config;
+        normal.reverse=false;
+        check(Demand::map(s,normal).target==sign*4500);
         auto off = config;
-        off.mix={0,0,0};
+        off.mix={0,0,0,0};
         check(Demand::map(s,off).target==-sign*5000);
+        off.mix.kerb=100;
+        check(Demand::map(s,off).target==-sign*3000);
+        off.mix.kerb=0;
+        off.mix.road=100;
+        check(Demand::map(s,off).target==-sign*6000);
+        s.value=sign*.30f;
+        check(Demand::map(s,config).target==-sign*10000);
+        s.value=0;
+        check(Demand::map(s,quiet).target==-sign*10);
+        s.value=sign*.15f;
         s.impactDip=100;
         check(!Demand::map(s,config).target); // malformed simultaneous cues
-        s.roadDip=0;
+        s.road=s.kerb=0;
         check(Demand::map(s,off).target==-sign*5000);
         s.value=0;
         check(!Demand::map(s,config).target);
+        s.impactDip=0;
+        s.kerb=sign*1.01f;
+        check(!s.fresh(10));
+        s.kerb=0;
+        s.road=std::numeric_limits<float>::quiet_NaN();
+        check(!s.fresh(10));
     }
     struct Device : Fake {
         bool send(int value) {
@@ -587,11 +610,12 @@ static void driving() {
         const auto prefix=csv.str();
         trace.flush(csv);
         check(csv.str()==prefix && trace.saved==54);
-        s.roadDip=60;
-        check(publish(-.30f)==Event::none && device.commands.back()==peak*85/100);
-        s.roadDip=0;
+        s.road=s.kerb=1;
+        check(publish(-.21f)==Event::none && device.commands.back()==peak*55/100);
+        check(drive.kerbUntil>s.time && trace.rows[54].demand.kerb==-peak/10);
+        s.road=s.kerb=0;
         s.impactDip=100;
-        check(publish(-.30f)==Event::none && device.commands.back()==peak*75/100);
+        check(publish(-.24f)==Event::none && device.commands.back()==peak*60/100);
         s.impactDip=0;
         check(publish(.75f)==Event::none && device.commands.back()==0);
         check((drive.clipUntil>s.time)==(i==0) && trace.rows[56].demand.clipped==(i==0));
@@ -616,7 +640,7 @@ static void driving() {
         }
         const bool fault = i>=4 && i<=10;
         check(result==(fault?Event::fault:Event::stopped));
-        check(!output.armed() && device.closes==1 && device.status==0);
+        check(!output.armed() && device.closes==1 && device.status==0 && !drive.kerbUntil);
         const auto& last=trace.rows[trace.count-1];
         check(last.command==0 && !last.written && !trace.dropped);
         trace.flush(csv);

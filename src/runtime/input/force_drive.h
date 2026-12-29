@@ -12,7 +12,7 @@ struct Tuning {
     bool reverse = false;
     int ceiling = Output::maxPeak;
     Mix mix;
-    enum Control { Gain, Road, Impact, Damping, Count };
+    enum Control { Gain, Road, Kerb, Impact, Damping, Count };
     Control selected = Gain;
 
     int signedGain() const { return reverse ? -gain : gain; }
@@ -23,7 +23,7 @@ struct Tuning {
     void cycle() { selected = Control((selected+1)%Count); }
     bool adjust(bool fine, int delta) {
         if (delta != -1 && delta != 1) return false;
-        int* values[] = {&gain,&mix.road,&mix.impact,&mix.damping};
+        int* values[] = {&gain,&mix.road,&mix.kerb,&mix.impact,&mix.damping};
         auto& value = *values[selected];
         value = std::clamp(value + (fine ? 1 : 5)*delta,0,100);
         return true;
@@ -35,6 +35,7 @@ struct Tuning {
 struct Demand {
     static constexpr float reference = .30f;
     int requested = 0, target = 0, rise = 0;
+    int road = 0, kerb = 0;
     bool clipped = false;
 
     static Demand map(const Signal& s, const Tuning& t) {
@@ -43,10 +44,17 @@ struct Demand {
         d.requested = int(std::lround(s.value / reference * (100 * t.signedGain())));
         d.target = std::clamp(d.requested,-t.ceiling,t.ceiling);
         d.clipped = d.target != d.requested;
-        // The two cues are mutually exclusive. Unload by up to 30% for
-        // rough surfaces or 50% for a speed loss. Never invent a direction.
-        const int amount = s.roadDip*t.mix.road + s.impactDip*t.mix.impact;
-        d.target -= d.target * amount / 20000;
+        // Preserve the tyre signal and the existing speed-loss response.
+        // Reserve symmetric room for a kerb first, then surface texture.
+        // Both pass through the same polarity, reversal and rise checks.
+        d.target -= d.target * s.impactDip * t.mix.impact / 20000;
+        // Fade near saturation so detail alone never drives a wheel to its limit.
+        const int space = (t.ceiling - std::abs(d.target))/2;
+        const int scale = std::min(t.gain,t.ceiling/100) * (t.reverse ? -1 : 1);
+        d.kerb = std::clamp(int(std::lround(s.kerb * scale * t.mix.kerb * .20f)), -space, space);
+        const int room = space - std::abs(d.kerb);
+        d.road = std::clamp(int(std::lround(s.road * scale * t.mix.road * .10f)), -room, room);
+        d.target += d.kerb + d.road;
         // Ten fresh ticks from zero to the gain-scaled reference level.
         d.rise = 10 * t.gain;
         return d;
@@ -80,7 +88,7 @@ struct DriveTrace {
         int command, playing;
         const char* event;
         bool written;
-        int roadDip, impactDip;
+        int impactDip;
         Demand demand;
         bool limited;
     };
@@ -97,8 +105,8 @@ struct DriveTrace {
         count.store(i+1,std::memory_order_release);
     }
     static void header(std::ostream& out) {
-        out << "frame,tick,ms,x,model,signed_gain,limit,di_command,written,playing_before,road_dip,impact_dip,"
-               "road_pct,impact_pct,damping_pct,requested,target,clipped,rate_limited,event" << std::endl;
+        out << "frame,tick,ms,x,model,signed_gain,limit,di_command,written,playing_before,road_di,kerb_di,impact_dip,"
+               "road_pct,kerb_pct,impact_pct,damping_pct,requested,target,clipped,rate_limited,event" << std::endl;
     }
     void flush(std::ostream& out) {
         const unsigned end = count.load(std::memory_order_acquire);
@@ -107,8 +115,8 @@ struct DriveTrace {
             const auto& r = rows[saved];
             out << r.frame << ',' << r.tick << ',' << r.ms << ',' << r.x << ',' << r.model << ','
                 << r.tuning.signedGain() << ',' << r.tuning.ceiling << ',' << r.command << ',' << r.written
-                << ',' << r.playing << ',' << r.roadDip << ',' << r.impactDip << ','
-                << r.tuning.mix.road << ',' << r.tuning.mix.impact << ',' << r.tuning.mix.damping << ','
+                << ',' << r.playing << ',' << r.demand.road << ',' << r.demand.kerb << ',' << r.impactDip << ','
+                << r.tuning.mix.road << ',' << r.tuning.mix.kerb << ',' << r.tuning.mix.impact << ',' << r.tuning.mix.damping << ','
                 << r.demand.requested << ',' << r.demand.target << ',' << r.demand.clipped << ','
                 << r.limited << ',' << r.event << '\n';
         }
@@ -122,7 +130,7 @@ struct Drive {
     std::uint64_t frame = 0;
     std::uint32_t tick = 0;
     bool active = false;
-    std::uint64_t clipUntil = 0;
+    std::uint64_t clipUntil = 0, kerbUntil = 0;
     template<class Device>
     Event service(Output& output, Device& device, const Link& link, std::uint64_t now,
                   bool neutral, int x, Tuning tuning, bool verifyPlayback, DriveTrace& trace) {
@@ -149,13 +157,14 @@ struct Drive {
         if (!next && event==Event::none) return event;
         const bool stopped = event==Event::stopped || event==Event::fault;
         const bool driving = output.armed() && event!=Event::armed;
-        if (stopped) { active = false; clipUntil = 0; }
+        if (stopped) { active = false; clipUntil = kerbUntil = 0; }
         if (driving && demand.clipped) clipUntil = now+450;
+        if (driving && demand.kerb) kerbUntil = now+300;
         const int command = output.command();
         const char* label = event==Event::fault ? "fault" : stopped ? "stop" :
             event==Event::armed ? "armed" : output.armed() ? "drive" : "setup";
         trace.append({frame,now,tick,x,s.value,tuning,command,playing,label,
-                      !stopped && (prior!=0 || command!=0),s.roadDip,s.impactDip,
+                      !stopped && (prior!=0 || command!=0),s.impactDip,
                       driving ? demand : Demand{},driving && command!=demand.target});
         return event;
     }

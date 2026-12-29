@@ -188,8 +188,8 @@ void gui_updateStyle() {
 static void drawForceMeter(const f355::presentation::ForceMeter& m, const ImVec2& display) {
     if (!m.visible) return;
     const auto draw = ImGui::GetForegroundDrawList();
-    const float h = std::min(display.x/34.f, std::clamp(display.y/72.f,14.f,24.f));
-    const float centre = display.x*.5f, half = 15.f*h, y = h*.8f;
+    const float h = std::min(display.x/40.f, std::clamp(display.y/72.f,14.f,24.f));
+    const float centre = display.x*.5f, half = 18.5f*h, y = h*.8f;
     const auto teal = IM_COL32(78,227,190,255), red = IM_COL32(255,93,88,255);
     const auto gold = IM_COL32(255,201,86,255);
     const auto colour = m.clipped ? red : m.armed ? teal : gold;
@@ -204,10 +204,15 @@ static void drawForceMeter(const f355::presentation::ForceMeter& m, const ImVec2
         draw->AddText(ImGui::GetFont(),h,{centre-half+offset*h,y},tint,text);
     };
     label(0,colour);
-    constexpr const char* names[] = {"GAIN","ROAD","IMPACT","DAMP"};
-    for (int i=0;i<4;++i) {
+    constexpr const char* names[] = {"GAIN","ROAD","KERB","IMPACT","DAMP"};
+    for (int i=0;i<5;++i) {
         std::snprintf(text,sizeof(text),"%s %d%%",names[i],m.percent[i]);
-        label(5.4f+6.3f*i,i==m.selected ? gold : IM_COL32_WHITE);
+        const float offset = 5.4f+6.3f*i;
+        label(offset,i==m.selected ? gold : IM_COL32_WHITE);
+        if (i==2 && m.kerb) {
+            const float x = centre-half+offset*h;
+            draw->AddLine({x,y+1.03f*h},{x+4.6f*h,y+1.03f*h},teal,2.f);
+        }
     }
     const float bar = y+1.25f*h, end = centre + half*m.command/10000.f;
     draw->AddRectFilled({centre-half,bar},{centre+half,bar+h*.2f},IM_COL32(86,95,109,255));

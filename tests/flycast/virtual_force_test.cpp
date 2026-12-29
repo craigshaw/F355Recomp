@@ -80,7 +80,7 @@ static void dynamics(int sign) {
 static void drivingMix(int sign) {
     for (int level : {0,50,100}) {
         Model model;
-        Mix mix{0,level,level};
+        Mix mix{0,0,level,level};
         Sample s;
         auto step = [&] { ++s.tick; return model.update(s, s.tick * 17, &mix); };
         s.kph = 90;
@@ -190,22 +190,66 @@ static void roadFeel() {
         road.apply(signal,s,r);
         return signal;
     };
-    check(!tick(90,400,400).roadDip);
-    check(!tick(90,600,600).roadDip);
-    check(tick(90,600,200).roadDip==60);
-    check(!tick(90,200,600).roadDip);
-    check(!tick(90,400,400,false).roadDip);
+    auto silent=[](Signal signal) { return !signal.road && !signal.kerb; };
+    check(silent(tick(0,400,400)));
+    check(silent(tick(20,400,400)));
+    check(tick(90,400,400).road!=0);
+    check(!tick(90,600,600).kerb); // common bump
+    check(!tick(90,600,600).kerb);
+    check(!tick(90,650,550).kerb); // smooth weight transfer
+    check(!tick(90,700,500).kerb);
+    check(!tick(90,700,500).kerb);
+    r.output=.1f;
+    auto strike=tick(90,700,100);
+    check(strike.kerb==-1.f);
+    float sum=strike.kerb;
+    for (int i=1;i<RoadFeel::length;++i) {
+        auto next=tick(90,700,500);
+        check(next.kerb==RoadFeel::pulse[i]);
+        sum+=next.kerb;
+    }
+    check(std::abs(sum)<1e-5f && !tick(90,700,500).kerb);
+    r.output=-.1f;
+    check(tick(90,200,500).kerb==1.f);
+    check(silent(tick(90,400,400,false)));
+    check(silent(tick(90,800,0)));
+    check(!tick(90,800,0).kerb);
+    check(silent(tick(90,0,0)));
+    check(!tick(90,400,400).kerb);
+    tick(0,0,0,false);
     check(!tick(29,454,206).impactDip);
     r.collision=true;
     auto impact=tick(9,489,175);
-    check(impact.impactDip==100 && !impact.roadDip);
+    check(impact.impactDip==100 && silent(impact));
     for (int i=0;i<19;++i) check(!tick(12,323,228).impactDip);
     check(tick(2,326,241).impactDip==50);
     tick(0,0,0,false);
+    r.collision=false;
     tick(95,550,400);
     r.hit=true;
     check(!tick(60,900,0).impactDip);
-    check(!tick(60,0,900).roadDip);
+    check(silent(tick(60,0,900)));
+    r.hit=false;
+    tick(0,0,0,false);
+    tick(122,500,120);
+    tick(122,500,120);
+    // A nine km/h loss with tyre reversal on the DD1 fell just below
+    // the impact threshold. Give the existing tyre response priority.
+    r.tyre=.51f;
+    check(silent(tick(113,500,120)));
+    for (int i=1;i<Model::impactTicks;++i) check(silent(tick(113,800,0)));
+    check(!tick(113,800,0).kerb);
+    // One complete 120 m repeat of the spatial texture at 108 km/h.
+    tick(0,0,0,false);
+    tick(108,300,300);
+    float mean=0,peak=0;
+    for (int i=0;i<240;++i) {
+        auto next=tick(108,300,300);
+        check(!next.kerb && next.fresh(0));
+        mean+=next.road;
+        peak=std::max(peak,std::abs(next.road));
+    }
+    check(std::abs(mean)<.001f && peak>.5f);
 }
 
 static void sampling() {

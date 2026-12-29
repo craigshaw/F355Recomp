@@ -17,12 +17,15 @@ struct Signal {
     float value = 0;
     bool controlled = false, atRest = false;
     std::uint64_t frame = 0;
-    int roadDip = 0, impactDip = 0;
+    int impactDip = 0;
+    float road = 0, kerb = 0; // Signed detail, mixed before the final device ramp.
 
     bool fresh(std::uint64_t now) const {
         return controlled && std::isfinite(value) && std::abs(value) <= 1.f
-            && roadDip>=0 && roadDip<=60 && impactDip>=0 && impactDip<=100
-            && !(roadDip && impactDip)
+            && impactDip>=0 && impactDip<=100
+            && std::isfinite(road) && std::abs(road)<=1.f
+            && std::isfinite(kerb) && std::abs(kerb)<=1.f
+            && !(impactDip && (road || kerb))
             && now >= time && now - time < 50;
     }
 };

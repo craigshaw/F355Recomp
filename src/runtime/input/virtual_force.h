@@ -8,9 +8,10 @@
 namespace f355::wheel::force {
 
 struct Mix {
-    int road = 50, impact = 50, damping = 20;
+    int road = 50, kerb = 50, impact = 50, damping = 20;
     bool valid() const {
-        return road>=0 && road<=100 && impact>=0 && impact<=100 && damping>=0 && damping<=100;
+        return road>=0 && road<=100 && kerb>=0 && kerb<=100
+            && impact>=0 && impact<=100 && damping>=0 && damping<=100;
     }
 };
 

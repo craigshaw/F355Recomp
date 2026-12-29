@@ -45,31 +45,76 @@ inline const char* sample(const std::uint8_t* ram, std::size_t size, Sample& s) 
     return s.valid() ? nullptr : "invalid";
 }
 
-// The DD1 lap has no wall-counter edge at two sudden 20 and 10 km/h
-// losses. Use speed loss for a brief load change, not object identity.
-// Abrupt unequal front loads are a proxy for kerbs and rough surfaces.
+// The front suspension reports normal loads, not surface IDs. Separate
+// vertical movement from left/right weight transfer during a smooth turn.
 struct RoadFeel {
-    bool primed = false;
-    float balance = 0;
-    int speed = 0, cooldown = 0, impactCooldown = 0;
+    bool primed = false, haveDelta = false;
+    float balance = 0, total = 0, roll = 0, heave = 0, tyre = 0;
+    float distance = 0, roughness = 0, strike = 0;
+    int speed = 0, quiet = 0, impactCooldown = 0, remaining = 0;
+
+    // Two fading, balanced cycles at 60 Hz. Start by easing a loaded
+    // steering wheel. The sign remains fixed for the entire strike.
+    static constexpr float pulse[]{-1.f,-.5f,.6f,.9f,0.f,-.65f,-.25f,.4f,.5f,0.f};
+    static constexpr int length = int(sizeof(pulse)/sizeof(pulse[0]));
 
     void apply(Signal& signal, const Sample& s, const Result& r) {
+        signal.road = signal.kerb = 0;
+        signal.impactDip = 0;
         if (!signal.controlled) { *this = {}; return; }
-        const float next = s.front[0].load - s.front[1].load;
-        const float change = std::abs(next-balance);
+        const float difference = s.front[0].load - s.front[1].load;
+        const float sum = s.front[0].load + s.front[1].load;
+        const float dx = difference-balance, dy = sum-total;
+        const float vertical = haveDelta ? std::abs(dy-heave) : 0.f;
+        const float edge = haveDelta ? std::min(vertical,std::abs(dx-roll)) : 0.f;
         const int loss = speed-s.kph;
-        if (cooldown) --cooldown;
+        const bool shock = primed && (loss>=6 || std::abs(r.tyre-tyre)>.20f);
         if (impactCooldown) --impactCooldown;
         if (primed && !impactCooldown && loss>=10 && !r.hit && !s.counter) {
             signal.impactDip = std::min(100,loss*5);
-            cooldown = impactCooldown = Model::impactTicks;
-        } else if (primed && !cooldown && !r.collision && s.kph>=30 && change>120) {
-            signal.roadDip = std::min(60,int((change-120)*.25f));
-            if (signal.roadDip) cooldown = 5;
+            impactCooldown = Model::impactTicks;
         }
+        if (shock || r.hit) quiet = Model::impactTicks;
+        const bool mute = !primed || s.kph<=20 || sum<80 || quiet || s.counter || r.collision;
+        if (quiet) --quiet;
+        balance = difference;
+        total = sum;
+        roll = dx;
+        heave = dy;
+        tyre = r.tyre;
         speed = s.kph;
-        balance = next;
+        haveDelta = primed && !mute;
         primed = true;
+        if (mute) {
+            remaining = 0;
+            roughness = distance = 0;
+            return;
+        }
+
+        // Small synthetic texture sampled by distance travelled. Modulate
+        // it with measured vertical motion, independent of steering angle.
+        // Cap the shortest wavelength at 20 Hz on a 60 Hz physics clock.
+        distance += std::min(s.kph,270) / 216.f;
+        if (distance>=120.f) distance -= 120.f;
+        constexpr float tau = 6.2831853f;
+        const float texture = .5f*std::sin(distance*(tau/5.f))
+                            + .3f*std::sin(distance*(tau/3.75f))
+                            + .2f*std::sin(distance*(tau/8.f));
+        roughness = std::max(.8f*roughness,std::min(1.f,vertical/16.f));
+        const float moving = std::min(1.f,(s.kph-20)/80.f);
+        signal.road = moving * (.72f+.28f*roughness) * texture;
+
+        // A one-wheel step changes both total load and balance abruptly.
+        // A pure roll or an equal bump on both fronts does not trigger it.
+        if (!remaining && edge>30.f) {
+            const float size = std::min(1.f,.3f+(edge-30.f)/160.f);
+            strike = std::copysign(size,std::abs(r.output)>.02f ? r.output : dx);
+            remaining = length;
+        }
+        if (remaining) {
+            signal.kerb = strike * pulse[length-remaining] * std::min(1.f,2.f*moving);
+            --remaining;
+        }
     }
 };
 

@@ -709,6 +709,25 @@ scale. The driver liked the weight but reported weak kerb and straight
 detail. Of 4,108 fast straight samples only four triggered the road cue.
 See private `wheel-rig/dd1-drive-20261229-124609/`.
 
+**Surface detail trial `dcb522d8`.** Replayed that run at 60 Hz with
+its recorded gain changes and Road and Kerb at 50. During the 95% gain
+section the median absolute change between consecutive commands at
+≥60 km/h and below 1,500 steering counts rose from 23 to 105 units.
+Median absolute cornering command (≥50 km/h, ≥6,500 counts) stayed
+within one unit of 4,809. The kerb detector started 33 bursts. The
+same 16 requests clipped and seven commands reached full range, up
+from six. All commands in the wall guard matched. An independent replay
+of the 10:29:36 run preserved the contact reversal on frames 15602–15613.
+Both replays ended at zero on a simulated wheel.
+
+All 34 native checks passed. The strict 4,650-frame Motegi pause run
+matched the retained input, wheel and virtual force traces byte for byte
+with zero declined or stale dispatches. The launcher probe checked five
+controls and the kerb indicator. Local Esc with an unmatched device took
+234 ms. On the rig compare the same line with Road or Kerb set to zero.
+Check whether bursts align with visible kerbs, whether the straight
+texture masks steering cues and whether the wheel oscillates near centre.
+
 | ID | Scenario and expected result | Tested | Evidence or notes |
 | --- | --- | --- | --- |
 | WH01 | Bind the DD1, Porsche rim with Endurance Module and base-connected V3 pedals. Verify centre, both locks, pedal release and overlap. |  | [DD1 probe](wheel-support.md#dd1-input-test) · Porsche, SEN Auto. Pedals independent, overlap confirmed. Partial steering sweeps only. Verify both locks and compare with the Fanatec App in game. |

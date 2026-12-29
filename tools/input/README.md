@@ -45,11 +45,16 @@ keeps output disabled.
    also disarm. Return to a stationary grid before arming again.
 4. Increase gain gradually on a straight. **[** and **]** adjust the
    highlighted value by five percentage points. Hold **Ctrl** for one.
-   **F6** cycles through gain, road, impact and damping. All four run
+   **F6** cycles through gain, road, kerb, impact and damping. All five run
    from 0 to 100. Zero gain disarms and requires another stationary
    arm after raising gain. Changes last for this session. The bar shows
    signed output. Red **CLIP** marks a request above the command range.
-5. Exit normally and collect `cache/last/virtual-force.csv`,
+5. Road and Kerb both start at 50%. A teal underline under **KERB**
+   marks a burst in the mix. Compare a clean section and the same
+   corner with one control at zero, keeping gain and base strength fixed.
+   The game infers bumps from front loads, so some kerbs may go unmarked
+   and other bumps may register too.
+6. Exit normally and collect `cache/last/virtual-force.csv`,
    `cache/last/force-commands.csv`, `cache/last/wheel-input.txt` and
    `cache/last/wheel-exit.txt` before launching again. A separate writer
    flushes command rows every 250 ms and once more on exit.

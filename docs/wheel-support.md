@@ -908,7 +908,7 @@ driving frame. A mismatch locks output off. With other profiles, choose
 gain, direction and limit explicitly in `wheel.ini` after verifying the
 device. The model and rate limits are shared.
 
-**F6** cycles through gain, road (50%), impact (50%) and damping (20%).
+**F6** cycles through gain, road (50%), kerb (50%), impact (50%) and damping (20%).
 The highlighted value changes by five percentage points with `[` or `]`
 and by one with Ctrl held. All range from 0 to 100%. Zero gain disarms.
 Adjustments retain polarity and never re-arm the motor. They expire on
@@ -932,24 +932,37 @@ to `virtual-force.csv` by `frame`. `ms` is the worker's steady-clock
 sample time, `x` is signed wheel input and `model` is the normalised
 right-positive signal. `signed_gain` includes device polarity. `limit`
 and `di_command` use DirectInput units. Compare `requested` before
-saturation with `target` after saturation and unloading, and `di_command`
+saturation with `target` after saturation, unloading and surface detail, and `di_command`
 after rate limiting. `clipped` and `rate_limited` track these separately.
-The three `_pct` columns record the effect settings. `written=1` marks a successful
+The four `_pct` columns record the effect settings. `written=1` marks a successful
 command including a transition to zero. `playing_before=-1` means the
 status was unavailable or unchecked. A stop or fault marks the end of
 a stream and can share its final frame number. Check `wheel-input.txt`
 for the reason, any release failure and the count of dropped rows.
 
-The experimental [road cues](../src/runtime/input/force_trace.h) use
-changes in the difference between front tyre loads. Above 120 load units
-per tick at 30 km/h or more, request a short reduction of up to 30%
-with a five-tick cooldown. A loss of at least 10 km/h in
-one tick with no wall counter requests up to 50% unloading,
-with a twelve-tick cooldown. These are proxies for rough surfaces and
-impacts. The trace cannot identify a particular kerb or another car.
-`road_dip` (0–60) and `impact_dip` (0–100) are detector levels. The
-percentages above apply with their respective controls at 100%. Neither
-cue adds a steering direction or creates a force from zero.
+The [surface cues](../src/runtime/input/force_trace.h) replace the
+single-tick `road_dip` in older captures. The new `road_di` and `kerb_di`
+columns give signed contributions in DirectInput units before the final
+rise and reversal checks. Both fade near command saturation and stop at
+20 km/h or below, on loss of front support or control, and during impacts.
+The mixer gives kerbs first use of the remaining range. Set both controls
+to zero to isolate the underlying tyre, damping and impact forces.
+
+* **Road** mixes three synthetic wavelengths sampled by distance travelled.
+  Acceleration of the combined front load increases the amplitude. The
+  texture builds with speed to 100 km/h. At gain 95 and road 50 the
+  maximum contribution is 475 units, even with little steering load.
+* **Kerb** looks for abrupt changes in both combined load and left/right
+  balance. A change of more than 30 units in both per-tick deltas starts
+  two fading cycles over ten ticks. The first pulse eases a loaded wheel.
+  At gain 95 and kerb 50 the maximum contribution is 950 units. A teal
+  underline appears for 300 ms after a kerb contribution. This identifies
+  a suspension event. The game supplies no confirmed kerb ID here.
+* **Impact** retains the wall response. A speed loss of at least 10 km/h
+  in one tick without a wall counter requests up to 50% unloading at
+  maximum impact strength. `impact_dip` records the 0–100 detector level.
+  A smaller sudden loss (6 km/h) or a sharp tyre force change can mute
+  surface cues for twelve ticks without triggering extra impact force.
 
 ### DD1 stationary pulse
 

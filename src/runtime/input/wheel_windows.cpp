@@ -48,7 +48,7 @@ std::atomic<bool> recordingDone{false}, commandLogOk{false};
 constexpr char drivingPrompt[] = "FFB armed";
 std::uint64_t showMeterUntil = 0;
 std::atomic<int> meterCommand{-10001}; // outside the DirectInput range while disarmed
-std::atomic<std::uint64_t> clipUntil{0};
+std::atomic<std::uint64_t> clipUntil{0}, kerbUntil{0};
 bool inspectForce = false;
 force::PulseLevel pulseLevel = force::PulseLevel::off;
 bool pulseOnly() { return pulseLevel != force::PulseLevel::off; }
@@ -178,6 +178,7 @@ struct Motor {
         else {
             const auto event = drive.service(output,*this,snapshot,milliseconds(),centred,x,settings,dd1Trial,driveTrace);
             clipUntil = drive.clipUntil;
+            kerbUntil = drive.kerbUntil;
             meterCommand = output.armed() ? output.command() : -10001;
             report(event);
         }
@@ -568,8 +569,8 @@ const char* notice(int& durationMs) {
         const int command = meterCommand;
         const bool armed = link.requested && command>=-force::Output::maxPeak;
         presentation::forceMeter = {!link.locked && (armed || now<showMeterUntil),
-            armed,armed && now<clipUntil,armed ? command : 0,tuning.ceiling/100,tuning.selected,
-            {tuning.gain,tuning.mix.road,tuning.mix.impact,tuning.mix.damping}};
+            armed,armed && now<clipUntil,armed && now<kerbUntil,armed ? command : 0,tuning.ceiling/100,tuning.selected,
+            {tuning.gain,tuning.mix.road,tuning.mix.kerb,tuning.mix.impact,tuning.mix.damping}};
     }
     if (auto message = forceNotice.exchange(nullptr)) {
         if (message==drivingPrompt) {
