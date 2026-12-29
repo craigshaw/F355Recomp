@@ -25,7 +25,7 @@ the feel finished.
 
 ## Launcher device selection
 
-Phase 4A uses the ordinary `F355.exe`. Open **Settings → Steering wheel**
+Use the ordinary `F355.exe`. Open **Settings → Steering wheel**
 and choose **Use steering wheel** on the desired base. **Save changes**
 sets the driving source for the next boot. The launcher scans when
 Settings opens and again after Windows reports a device change. It
@@ -44,17 +44,21 @@ profile without opening a second connection.
   Existing custom profiles can supply other mappings. Guided calibration,
   separate USB pedals and per-rim button layouts belong to Phase 4B.
 * Each selection is bound to the DirectInput instance GUID, VID, PID and
-  button count. The launcher shows an ID suffix beside duplicate names.
+  button count. When the usable 108-button DD1 is present, the launcher
+  hides its unusable 63-button companion unless explicitly mapped.
+  Other duplicate names show an ID prefix for identification.
   A unique legacy match can supply the initial settings. An explicit save
   pins that instance. Missing or ambiguous matches leave the pad and
   keyboard active at boot. Reconnecting in a race cannot take over from
   a different device. Release the controls and centre the same wheel to
-  resume input. Feedback stays disarmed.
+  resume input. A driver fault or in-play read failure disables feedback
+  until the game restarts.
 * **Force feedback** is a separate opt-in for a new base. The verified
   DD1 preset uses reverse polarity, a 5% default gain, full command range
   and the existing playback checks. An explicit manual profile retains
   its direction and limit. Unsupported profiles remain input-only.
-  The [arming and stop controls](#in-game-driving-stage-3b) still apply.
+  The [feedback switch](#in-game-driving-stage-3b) applies automatically
+  while driving. F10 pauses output for editing.
 
 ## First playable build
 
@@ -75,7 +79,7 @@ keeps the standard pad path active.
   a single combined device by decimal VID, PID and button count. By
   default it uses shared foreground access and sends no effects. The
   [experimental force backend](#directinput-force-feedback) requires
-  separate opt-in and manual arming. The probe's D1
+  separate opt-in through Settings. The probe's D1
   number is deliberately absent from the profile. Release controls and
   centre the wheel after focus returns. A fresh neutral interval guards
   against the DD1's initial midpoint readings. Buffered button edges keep
@@ -463,7 +467,7 @@ Start with **DirectInput 8** for the Windows wheel backend. It can
 and lets us own [foreground acquisition](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee416848%28v%3Dvs.85%29)
 and later [force effects](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee416813%28v%3Dvs.85%29).
 Use nonexclusive foreground access for input alone. DirectInput requires
-exclusive access for forces. When armed, use one foreground session for
+exclusive access for forces. Use one foreground session for
 both input and effects on that base. If acquisition fails, fall back to
 input alone and explain why. Check coexistence with the Fanatec App.
 Leave XInput and keyboard defaults intact. If a device loses axes or
@@ -865,8 +869,8 @@ ForceLimit=2
   separately. Gain is an integer from 0 to 100. Zero in the profile disables
   output. Manual profiles keep `ForceLimit` (1–100%, default 2% for
   compatibility). Set it to 100 to use the full range. The DD1 driving
-  launcher starts disarmed, defaults to gain 5 and uses the full ±10,000
-  range. Check the saved gain before arming.
+  launcher defaults to gain 5 and uses the full ±10,000 range.
+  Check the saved gain before driving.
   The game never adjusts base strength.
 * The [driving controller](../src/runtime/input/force_drive.h) requests
   `round(model / 0.30 × signed_gain × 100)` before saturation, road
@@ -877,26 +881,29 @@ ForceLimit=2
   by at most `10 × gain` units. At gain 100 a full-scale step takes ten
   updates (about 167 ms). Reductions and stops take effect immediately.
   Command percentages describe software output. Torque is unmeasured.
-* **Ctrl+F7** requests arming at rest on the grid with centred wheel,
-  pedals released and a fresh player command. Press it again to disarm.
-  **F8** locks force off until restart. Keep the hardware stop accessible.
-  Arm starts at zero. The first device command needs another simulation
-  tick. Sign changes pass through zero.
+* Enable **Force feedback** in **Wheel & pedals**. Keep the hardware stop
+  accessible. The reader needs 150 ms of neutral input on acquisition.
+  After eight consecutive fresh player-controlled frames and physics
+  ticks, the worker can create a zero effect. It waits for another fresh
+  tick after setup. A held pedal at the lights does not block feedback.
+  Commands stay at zero at 0 km/h. The target fades in over the first
+  30 moving updates. Sign changes pass through zero.
 * Only the input worker opens the actuator. It switches to exclusive
   foreground access, saves and disables auto-centre if necessary, and
   checks the reported [effect duration](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee416616%28v%3Dvs.85%29).
   Each new sample can [restart](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee417952%28v%3Dvs.85%29)
   a single 40 ms constant force. Polling never extends an old sample.
-  At 50 ms without a fresh update the worker disarms independently of
-  game progress. Disarming stops, unloads and releases the effect. After
-  the first arm the reader keeps exclusive foreground input across menus
-  and race finishes. Arming again creates a fresh zero effect. The reader
+  At 50 ms without a fresh update the worker stops independently of
+  game progress. It unloads and releases the effect and keeps exclusive
+  foreground input across menus and race finishes. The next controlled
+  sequence creates a fresh zero effect. The reader
   unacquires the wheel and restores the original auto-centre setting when
   it exits, including on focus loss or game exit. Driver faults lock
   output off and retire the reader.
 * A missing player or fresh command, pause, loss of focus or input,
-  skipped tick, F10, strict stop or exit cancels output. Reconnection
-  and resume require deliberate re-arming. Checks and recording playback
+  skipped tick, F10, strict stop or exit cancels output. Ordinary pauses
+  require a fresh handover and fade on resume. Driver failures lock out
+  further output for the session. Checks and recording playback
   bypass wheel configuration. Wheel quick slots remain disabled.
 
 All five scripted Motegi runs matched the earlier wheel and input CSVs
@@ -943,21 +950,19 @@ driving frame. A mismatch locks output off. With other profiles, choose
 gain, direction and limit explicitly in `wheel.ini` after verifying the
 device. The model and rate limits are shared.
 
-**F6** cycles through gain, road (50%), kerb (50%), impact (50%) and damping (20%).
-The highlighted value changes by five percentage points with `[` or `]`
-and by one with Ctrl held. All range from 0 to 100%. Zero gain disarms.
-Adjustments retain polarity and never re-arm the motor.
+The Force feedback tab adjusts gain, road (50%), kerb (50%), impact (50%)
+and damping (20%). All range from 0 to 100%. Zero gain stops output.
 Live damping opposes steering motion at all speeds, reaching at
 most 0.08 model units at 100%. Impact scales the directional wall cue
 and speed-loss unloading. Collision protection stays active at zero.
 Scripted and recording-only runs retain the original low-speed damping.
 
 **Settings → Steering wheel** in the launcher and **F10** share the
-five adjustments and the overlay switch. F10 disarms feedback and loads
-the live values into the editor. **Cancel** or a second F10 drops only
-the edits in the dialog. **Save & resume** applies and stores the current
-values, even if nothing changed in the dialog. Check gain before arming
-again at rest. Exiting the game does not save live adjustments.
+five adjustments, the feedback switch and the overlay switch. F10 pauses
+feedback and loads the live values into the editor. **Cancel** or a second
+F10 drops only the edits in the dialog. **Save & resume** applies and
+stores the current values, even if nothing changed in the dialog. Exiting
+the game does not persist the F5 shortcut.
 
 The installation stores `WheelDevice` and `UseWheel` under `[F355]` in
 `settings.ini`. Each `[Wheel.<id>]` section holds `ForceFeedback`,
@@ -965,12 +970,20 @@ The installation stores `WheelDevice` and `UseWheel` under `[F355]` in
 `ShowWheelOverlay`. Older installations can still read the global tune.
 An existing manual Precision DirectInput profile supplies the initial gain
 until a launcher value is saved. The hardware profile still determines
-output permission, polarity and limit. Saving a tune cannot enable feedback
-or override a disabled profile, recording session, pulse test or F8 lock.
+output capability, polarity and limit. The feedback switch cannot override
+a disabled hardware profile, recording session or driver fault.
+
+The live player task gates both the overlay and **F5**. Precision steering
+also requires a newly consumed player command. Loading screens, menus,
+pause and replay cannot toggle the overlay. F10 retires the active reader
+before the dialog takes focus. On return the same validated wheel can
+resume from a fresh steering and pedal sample without passing through
+neutral. Startup and reconnects still require neutral. No queued paddle
+presses or previous force values are restored.
 
 **F5** toggles the overlay without changing output. The separate red
 **BRK** and green **THR** bars read the latest mapped pedal axes before
-assists. They show overlap even with feedback disarmed. Input-only
+assists. They show overlap even with feedback off. Input-only
 profiles show just the pedals. Stale or disconnected inputs hide the
 overlay. The horizontal bar shows the last signed device command.
 **CLIP** stays red for
@@ -1022,52 +1035,21 @@ to zero to isolate the underlying tyre, damping and impact forces.
 
 ### DD1 stationary pulse
 
-The [test launcher](../tools/input/README.md#dd1-stationary-pulse) sets
-`F355_DD1_MINIMUM=1` for one launch. It suppresses driving forces and
-requires the measured DD1 Precision profile with steering on X.
-`F355_VIRTUAL_FORCE=1` still takes precedence and prevents motor output.
+The [original in-game checks](test-plan.md#wheel-and-pedals) used a
+single 40 ms pulse of −20 or −200 DirectInput units. Those experimental
+launchers are retired. The current game rejects `F355_DD1_MINIMUM`
+requests. Recording mode always takes precedence and suppresses output.
+Use the [standalone tester](../tools/input/README.md#standalone-dd1-test)
+for stationary tests. The [DD1 guide](https://assets.fanatec.com/fanatec-pwa/image/upload/downloads-prod/pdfs/P-WB-DD1-QG-EN_Print_02.pdf)
+covers the Torque Key and start-up calibration.
 
-1. Power down before removing the Torque Key. Keep clear during start-up
-   calibration. Confirm reduced torque, low base FF strength and a physical
-   stop within reach. See the [DD1 guide](https://assets.fanatec.com/fanatec-pwa/image/upload/downloads-prod/pdfs/P-WB-DD1-QG-EN_Print_02.pdf).
-2. Start Championship at Motegi. Stay at 0 km/h on the live grid. Centre
-   steering and release pedals, paddles and buttons. Press **Ctrl+F7**
-   once and release both keys. Arming at zero may change auto-centre.
-   Look for the prompt at the bottom centre of the display.
-   **F8** locks output off. Use the physical stop for unexpected motion.
-3. Only after seeing **DD1 armed at zero** press **F6** once within
-   15 seconds. The next fresh stationary tick permits one 40 ms request
-   at −20/10,000 DirectInput units. No further pulse is allowed after
-   the attempt. Exit with **Esc** even if nothing was perceptible.
-
-The worker checks effect status without renewing the pulse. It stops
-and releases on observed expiry, a fault, loss of eligibility or a
-60 ms observation limit. Check the log for writes, peak, playback and
-observed end. These are driver reports. Record the direction and any
-residual pull separately. Hardware torque and expiry remain unverified.
-
-Creating the zero effect can occupy the input worker for several game
-ticks. The [first attempt](test-plan.md#wheel-and-pedals) disarmed after
-three. During setup the game still checks every published tick. The
-worker must return within 100 ms of the initial sample, read the
-controls again and observe the next consecutive stationary tick before
-announcing readiness. The 50 ms signal freshness check still applies.
-F6 pressed before the foreground loop takes the prompt is discarded.
-The log includes setup duration, stop reason and key counts on exit.
-
-The [second launcher](../tools/input/F355-DD1-2pct.cmd) selects the
-fixed `F355_DD1_MINIMUM=2pct` step (−200/10,000 for 40 ms). The same
-stationary checks, explicit F6, timeout and lockout apply. The worker
-reads device gain and [actuator state](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee417664%28v%3Dvs.85%29)
-at setup and again before writing. Failed queries, disabled or invalid
-readings block the pulse. The DD1 also reports STOPPED alone at idle.
-[DirectInput](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee417902%28v%3Dvs.85%29)
-permits both actuator flags to be absent. The adapter accepts this
-specific idle response. It never enables actuators or changes device gain.
-The worker buffers raw X samples from 100 ms before to 250 ms after
-the write attempt. The log records milliseconds relative to the call
-and raw X counts on release. Driver calls can leave sampling gaps.
-This captures movement without measuring torque.
+Creating a zero effect occupied the reader for three game ticks in
+the first DD1 trial. The worker allows 100 ms for setup while enforcing
+50 ms signal freshness and consecutive publications. It reads the
+controls again and waits for the next fresh tick before driving.
+The DD1 can report STOPPED alone at idle. The adapter checks device
+gain and [actuator state](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee417664%28v%3Dvs.85%29)
+and accepts that idle result. It never changes the device gain.
 
 ### Before enabling motors
 
@@ -1085,7 +1067,7 @@ This captures movement without measuring torque.
   deliberately survives pause. Detect pause independently. Stop and
   release on menus, F10, loss of focus, stale data, disconnect, replay,
   restore, strict stop or exit. Never restore motor commands from a save.
-  Require deliberate re-arming after a fault or reconnect.
+  Require a restart after a driver fault or mid-drive input failure.
 * For the first supervised test follow the [DD1 manual](https://assets.fanatec.com/fanatec-pwa/image/upload/downloads-prod/pdfs/P-WB-DD1-Manual-EN_web.pdf).
   Use reduced torque mode, a low base-side limit, an accessible hardware
   stop and software gain starting at zero. Check stop behaviour and

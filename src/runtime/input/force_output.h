@@ -20,6 +20,7 @@ struct Signal {
     std::uint64_t frame = 0;
     int impactDip = 0;
     float road = 0, kerb = 0; // Signed detail, mixed before the final device ramp.
+    bool stationary = false;
 
     bool fresh(std::uint64_t now) const {
         return controlled && std::isfinite(value) && std::abs(value) <= 1.f
@@ -37,12 +38,15 @@ struct Link {
     Signal latest;
     unsigned generation = 0;
     bool requested = false, locked = false;
+    unsigned drivingTicks = 0;
+    static constexpr unsigned settleTicks = 8;
     bool testReady = false, pulse = false;
     std::uint32_t triggerTick = 0;
 
     void cancel(bool emergency = false) {
         ++generation;
         requested = testReady = pulse = false;
+        drivingTicks = 0;
         locked |= emergency;
         latest = {};
     }
@@ -50,6 +54,17 @@ struct Link {
         if (!s.fresh(s.time)) { cancel(); return; }
         if (requested && (!latest.fresh(s.time) || s.tick != latest.tick + 1u)) cancel();
         latest = s;
+    }
+    // Driving only. The input reader has already verified a neutral
+    // acquisition. A pause or missed publication starts a fresh sequence.
+    // A held pedal at the lights must not lose feedback for the whole race.
+    void drive(Signal s, std::uint64_t now, bool enabled) {
+        if (!enabled || locked || !s.fresh(now)) { cancel(); return; }
+        if (drivingTicks && (!latest.fresh(s.time) || s.tick!=latest.tick+1u ||
+                             s.frame!=latest.frame+1u)) cancel();
+        latest = s;
+        if (drivingTicks<settleTicks) ++drivingTicks;
+        requested = drivingTicks==settleTicks;
     }
     bool arm(std::uint64_t now, bool neutral) {
         if (locked || requested || !neutral || !latest.atRest || !latest.fresh(now)) return false;
@@ -113,7 +128,10 @@ public:
         if (!s.fresh(now)) return stop(device,false,"stale signal");
         if (target < -maxPeak || target > maxPeak || rise < 1 || rise > maxPeak/10)
             return stop(device,true,"invalid output request");
-        if (!armed() && (!neutral || !s.atRest)) return stop(device,false,"not at rest");
+        // Stationary tests retain their strict rest gate. Normal driving
+        // creates a zero effect only after a continuous live handover.
+        if (!armed() && link.drivingTicks!=Link::settleTicks && (!neutral || !s.atRest))
+            return stop(device,false,"not at rest");
         if (phase == Phase::idle) {
             reason = "";
             generation = link.generation;

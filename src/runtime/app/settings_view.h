@@ -465,9 +465,9 @@ struct SettingsView {
         const auto& devices = controls.wheelPanel.devices.list;
         const int count = int(devices.size());
         const auto index = int(&device-devices.data());
-        c.label(L"Wheel base",{left-3,106,330,28},17,silver,true);
+        c.label(count>1 ? L"Choose a wheel base" : L"Connected wheel base",{left-3,106,330,28},17,silver,true);
         if (count>1) {
-            c.label(std::to_wstring(index+1)+L" of "+std::to_wstring(count),
+            c.label(L"Device "+std::to_wstring(index+1)+L" of "+std::to_wstring(count),
                     {806,106,276,28},16,silver,false,StringAlignmentFar);
             for (int step : {-1,1}) {
                 const float x = step<0 ? left : right-54;
@@ -488,8 +488,9 @@ struct SettingsView {
         c.label(device.name,{left+margin+39,141,span-2*margin-(duplicate?162:52),54},21,white,true);
         if (duplicate) c.label(device.id.substr(0,8),{right-margin-125,141,110,54},16,silver,true,StringAlignmentFar);
         if (!device.usable) {
-            c.label(L"Check wheel and pedal connections",{left-3,225,span,40},22,white,true);
-            c.label(L"This profile requires three separate axes on the same device.",
+            c.label(L"This device has no matching wheel profile",{left-3,225,span,40},22,white,true);
+            c.label(count>1 ? L"Choose another device above for steering, throttle and brake."
+                            : L"The game needs separate steering, throttle and brake inputs on one device.",
                     {left-3,269,span,30},17,silver);
             return;
         }
@@ -505,20 +506,26 @@ struct SettingsView {
         c.line(left,290,right,290,divider,1);
         const auto& p = device.mapping;
         const wchar_t* axes[]{L"X",L"Y",L"Z",L"Rx",L"Ry",L"Rz",L"S0",L"S1"};
-        const Text layout = device.dd1() ? L"Fanatec DD1" : device.legacy ? L"Custom" : L"Standard";
-        c.label(layout+(device.mode==wheel::Mode::precision ? L"   /   Precision" : L"   /   Original"),
-                {left-3,302,span,34},20,white,true);
-        c.label(Text(L"Steering   ")+axes[p.steeringAxis]+L"          Throttle   "+axes[p.throttleAxis]+
-                L"          Brake   "+axes[p.brakeAxis]+(device.dd1() ? L"          Recommended rotation   240°" : L""),
-                {left-3,335,span,28},16,silver);
+        if (device.dd1() && !device.legacy) {
+            c.label(L"Precision steering, pedals and paddle shifts",{left-3,302,span,34},20,white,true);
+            c.label(L"Set SEN to 240° in the Fanatec app to match the cockpit wheel.",
+                    {left-3,335,span,28},16,silver);
+        } else {
+            const Text layout = device.legacy ? L"Custom" : L"Standard";
+            c.label(layout+(device.mode==wheel::Mode::precision ? L"   /   Precision" : L"   /   Original"),
+                    {left-3,302,span,34},20,white,true);
+            c.label(Text(L"Steering   ")+axes[p.steeringAxis]+L"          Throttle   "+axes[p.throttleAxis]+
+                    L"          Brake   "+axes[p.brakeAxis],{left-3,335,span,28},16,silver);
+        }
         c.line(left,377,right,377,divider,1);
-        if (active && !playing && device.supportsFeedback()) {
-            toggle({left,393,span,61},Command::enableForce,L"Force feedback",
-                   L"Starts disarmed. Check gain before using Ctrl+F7 on the stationary grid.",feedback);
+        if (active && device.supportsFeedback()) {
+            const int gain = draft.steeringWheel.gain;
+            const Text help = !feedback ? L"Turn on to feel steering forces while driving." :
+                !gain ? L"Gain is zero. Increase it in the Force feedback tab." :
+                L"Starts automatically at " + std::to_wstring(gain) + L"% gain when you drive. Pauses in menus and settings.";
+            toggle({left,393,span,61},Command::enableForce,L"Force feedback",help,feedback);
         } else {
             const auto help = !active ? L"Turn on this wheel to use its saved settings." :
-                feedback ? L"Check gain before arming at rest with Ctrl+F7." :
-                playing ? L"Feedback is off for this session." :
                 L"Input only. This setup has no supported force feedback profile.";
             c.label(feedback ? L"Force feedback enabled" : L"Force feedback off",
                     {left-3,393,span,31},20,silver,true);
@@ -529,7 +536,7 @@ struct SettingsView {
                    L"Show brake and throttle alongside feedback. Press F5 to toggle during play.",
                    draft.steeringWheel.overlay);
         c.line(left,546,right,546,divider,1);
-        const auto note = playing ? L"Save & resume applies your tune. Feedback stays disarmed." :
+        const auto note = playing ? L"Save & resume applies these settings. Cancel keeps your previous settings." :
             !active && !controls.wheelPanel.devices.selected(draft.wheelChoice) ?
             L"Gamepad and keyboard will be used until a wheel is selected and connected." :
             L"The game remembers each base separately. Keyboard menu controls stay available.";
@@ -546,7 +553,7 @@ struct SettingsView {
         }
         const bool active = playing || panel.devices.selected(draft.wheelChoice)==device;
         const bool canTune = active && device->supportsFeedback();
-        const bool feedback = playing ? panel.sessionFeedback : active && device->feedbackEnabled(draft.wheelChoice);
+        const bool feedback = playing ? draft.wheelChoice.feedback : active && device->feedbackEnabled(draft.wheelChoice);
         const bool tune = canTune && panel.tuning;
         c.line(left,88,right,88,divider,1);
         for (int i=0; i<2; ++i) {
@@ -580,11 +587,12 @@ struct SettingsView {
         toggle({left,472,span,60},Command::wheelOverlay,L"Wheel overlay",
                L"Show force feedback, brake and throttle. Press F5 to toggle while driving.",wheel.overlay);
         c.line(left,546,right,546,divider,1);
-        c.label(L"Ctrl+F7   Arm at rest      F8   Stop feedback      F6   Select setting      [  ]   Adjust",
+        c.label(!feedback ? L"Force feedback is off. Turn it on under Wheel & pedals." :
+                !wheel.gain ? L"Gain is zero. Increase it to feel force feedback." :
+                L"Force feedback starts automatically when you drive.",
                 {left-3,557,span,30},17,white,true);
-        c.label(playing ? L"Saving keeps the values shown here. Feedback stays disarmed when you resume."
-                        : feedback ? L"Feedback starts disarmed. Check gain before arming."
-                                   : L"Force feedback is off. Turn it on under Wheel & pedals.",
+        c.label(playing ? L"Save & resume applies these settings. Cancel keeps your previous settings."
+                        : L"Press F10 while driving to pause and adjust these settings.",
                 {left-3,588,span,26},16,silver);
     }
     void sound() {

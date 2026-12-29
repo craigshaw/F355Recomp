@@ -41,28 +41,23 @@ int minimum = 32767, maximum = -32768;
 unsigned maxGas, maxBrake, overlaps;
 bool readyNotice = false;
 std::atomic<bool> firstLive{false};
+// The backend is fixed at boot. The player can toggle feedback in
+// Settings without changing device, polarity or the hardware limit.
 bool driving = false, dd1Trial = false;
 force::Tuning tuning;
 force::DriveTrace driveTrace;
 std::ofstream commandFile;
 std::thread recorder;
 std::atomic<bool> recordingDone{false}, commandLogOk{false};
-constexpr char drivingPrompt[] = "FFB armed";
-bool showMeter = true;
-constexpr char adjustmentPrompt[] = "Wheel adjustment";
-std::atomic<int> meterCommand{-10001}; // outside the DirectInput range while disarmed
+bool showMeter = true, feedbackOn = false;
+std::atomic<bool> suspended{false}, resumePending{false};
+std::atomic<std::uint64_t> lastDrivingFrame{0};
+std::atomic<int> meterCommand{-10001}; // outside the DirectInput range while inactive
 std::atomic<std::uint64_t> clipUntil{0}, kerbUntil{0};
 bool inspectForce = false;
-force::PulseLevel pulseLevel = force::PulseLevel::off;
-bool pulseOnly() { return pulseLevel != force::PulseLevel::off; }
-bool twoPercent() { return pulseLevel == force::PulseLevel::twoPercent; }
 force::Link link;
 force::Mix sampledMix;
 std::atomic<const char*> forceNotice{nullptr};
-constexpr char minimumPrompt[] = "DD1 armed at zero - F6 one pulse / F8 stop";
-constexpr char stepPrompt[] = "DD1 armed at zero - F6 one 2% pulse / F8 stop";
-unsigned promptGeneration, armKeys, pulseKeys, acceptedPulses;
-std::uint64_t promptUntil;
 
 std::uint64_t milliseconds() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -83,8 +78,7 @@ bool neutral() {
 }
 
 // Copy under the input lock, then release it before entering a driver.
-// A missed scanout, loss of neutral on arming, or a driver fault cannot
-// silently restart the effect on the next input packet.
+// A pause cancels the current handover. Driver faults stay latched.
 struct Motor {
     force::DirectForce<> driver;
     force::Output output;
@@ -92,38 +86,35 @@ struct Motor {
     force::Drive drive;
     force::Tuning settings;
     force::Link snapshot;
-    force::MinimumTest test{pulseLevel};
-    force::PulseTrace trace;
     unsigned writes = 0, peak = 0;
-    bool retire = false;
+    bool retire = false, cancelled = false;
 
     bool open() {
         const auto start = milliseconds();
         const bool ok = driver.open();
         logFile << "FFB setup tick " << snapshot.latest.tick << " open_ms " << milliseconds() - start
                 << " success " << ok << '\n';
-        return ok && (!(twoPercent() || dd1Trial) || (driver.pulseReady() && driver.playing()==0));
+        return ok && (!dd1Trial || (driver.pulseReady() && driver.playing()==0));
     }
     bool close() {
         // A DD1 hang was captured in Acquire() while switching straight
         // back to shared input at the finish line. End the effect only.
         // The reader owns the foreground acquisition until it exits.
-        return driver.stopEffect();
+        if (driver.stopEffect()) return true;
+        cancelled = false;
+        return false;
     }
     bool send(int value) {
         if (value) {
-            if (twoPercent() && !driver.pulseReady()) return false;
             std::lock_guard<std::mutex> guard(lock);
-            if (driving && (std::abs(value)>settings.ceiling || !commandLogOk)) return false;
-            if (pulseOnly() && (value != test.magnitude() || writes || !link.pulse
-                || !link.testReady || !neutral() || !link.latest.atRest
-                || link.latest.tick != snapshot.latest.tick || !logFile || milliseconds() >= promptUntil)) return false;
+            if (std::abs(value)>settings.ceiling || !commandLogOk) return false;
             if (!running || generation != epoch || GetForegroundWindow() != window
-                || !link.requested || link.generation != snapshot.generation
-                || !snapshot.latest.fresh(milliseconds()) || (GetAsyncKeyState(VK_F8) & 0x8000))
+                || suspended || !feedbackOn || !link.requested || link.generation != snapshot.generation
+                || !snapshot.latest.fresh(milliseconds())) {
+                cancelled = true;
                 return false;
+            }
         }
-        if (twoPercent() && value) trace.mark(milliseconds());
         if (!driver.send(value)) return false;
         ++writes;
         peak = std::max(peak,unsigned(std::abs(value)));
@@ -132,43 +123,33 @@ struct Motor {
     int playing() { return driver.playing(); }
     void report(force::Event event) {
         if (event == force::Event::none) return;
-        const char* message = "Force feedback disarmed";
-        if (event == force::Event::armed) {
-            message = drivingPrompt;
-            if (pulseOnly()) {
-                std::lock_guard<std::mutex> guard(lock);
-                if (!link.requested || link.generation != snapshot.generation) return;
-                promptGeneration = link.generation;
-                promptUntil = test.armedAt + force::MinimumTest::windowMs;
-                message = twoPercent() ? stepPrompt : minimumPrompt;
-            }
-        } else {
-            retire = event == force::Event::fault || pulseOnly();
+        const char* message = "Feedback ready";
+        if (event != force::Event::armed) {
+            // A pause may race a queued write. A genuine driver error
+            // (including a failed close) always requires a restart.
+            retire = event == force::Event::fault && !cancelled;
             std::lock_guard<std::mutex> guard(lock);
-            link.cancel(event == force::Event::fault || test.sent);
-            if (link.locked) message = "Force feedback locked off - restart required";
-            if (test.sent && test.expired && event == force::Event::stopped)
-                message = "DD1 driver reports pulse ended - force locked off";
+            link.cancel(retire);
+            message = "Feedback stopped";
+            if (link.locked) {
+                message = "Force feedback unavailable - restart required";
+                forceNotice = message;
+            }
         }
-        if (test.sent) {
-            logFile << "DD1 single pulse request " << test.magnitude()
-                    << " duration_us " << force::Output::durationUs << " playing " << test.seenPlaying
-                    << " observed_end " << test.expired << " elapsed_ms " << test.elapsed << '\n';
-        }
-        forceNotice = message;
         logFile << message << " tick " << snapshot.latest.tick << " writes " << writes
                 << " peak " << peak;
-        if (driving) logFile << " signed gain " << settings.signedGain() << " limit " << settings.ceiling;
+        logFile << " signed gain " << settings.signedGain() << " limit " << settings.ceiling;
         if (*output.reason) logFile << " reason " << output.reason;
         logFile << std::endl;
     }
     void poll(bool leaving = false) {
-        if (GetAsyncKeyState(VK_F8) & 0x8000) disarm(true);
+        cancelled = false;
         bool centred;
         int x;
         {
             std::lock_guard<std::mutex> guard(lock);
-            if (leaving || !feed.ready || !running || generation != epoch || GetForegroundWindow() != window)
+            if (leaving || suspended || !feedbackOn || !feed.ready || !running
+                || generation != epoch || GetForegroundWindow() != window)
                 link.cancel();
             snapshot = link;
             settings = tuning;
@@ -177,14 +158,11 @@ struct Motor {
             centred = neutral();
             x = feed.last.steering;
         }
-        if (pulseOnly()) report(test.service(output,*this,snapshot,milliseconds(),centred));
-        else {
-            const auto event = drive.service(output,*this,snapshot,milliseconds(),centred,x,settings,dd1Trial,driveTrace);
-            clipUntil = drive.clipUntil;
-            kerbUntil = drive.kerbUntil;
-            meterCommand = output.armed() ? output.command() : -10001;
-            report(event);
-        }
+        const auto event = drive.service(output,*this,snapshot,milliseconds(),centred,x,settings,dd1Trial,driveTrace);
+        clipUntil = drive.clipUntil;
+        kerbUntil = drive.kerbUntil;
+        meterCommand = output.armed() ? output.command() : -10001;
+        report(event);
     }
 };
 
@@ -226,8 +204,6 @@ BOOL CALLBACK findDevice(const DIDEVICEINSTANCEW* info, void* context) {
 struct Reader {
     ComPtr<IDirectInputDevice8W> device;
     Mapping mapping;
-    LONG rawX = 0;
-    std::uint64_t sampledAt = 0;
     bool held[128]{};
     bool buffered = false;
     bool setup() {
@@ -274,9 +250,7 @@ struct Reader {
                                     raw.rglSlider[0],raw.rglSlider[1]};
         const auto now = milliseconds();
         std::lock_guard<std::mutex> guard(lock);
-        if (generation != epoch || GetForegroundWindow() != window) return false;
-        rawX = raw.lX;
-        sampledAt = now;
+        if (suspended || generation != epoch || GetForegroundWindow() != window) return false;
         ++reads;
         sync |= !feed.ready;
         if (!sync) {
@@ -294,7 +268,14 @@ struct Reader {
         // Shifts are queued edges. A held paddle cannot repeat, but must
         // be physically released to re-arm after loss of input.
         if (feed.ready) buttons &= ~(input::Up | input::Down);
-        feed.update(mapping.sample(values, buttons, raw.rgdwPOV[0]), now);
+        const auto axes = mapping.sample(values, buttons, raw.rgdwPOV[0]);
+        if (resumePending) {
+            if (!feed.resume(axes,now)) return true;
+            resumePending = false;
+            logFile << "Settings resumed throttle " << axes.throttle << " brake " << axes.brake
+                    << " feedback " << feedbackOn << " gain " << tuning.gain
+                    << " locked " << link.locked << std::endl;
+        } else feed.update(axes,now);
         status = feed.ready ? Status::ready : Status::waiting;
         return true;
     }
@@ -313,41 +294,51 @@ void capture() {
     // Use a local waitable timer to avoid changing system timer resolution.
     HANDLE timer = CreateWaitableTimerExW(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,TIMER_ALL_ACCESS);
     while (running) {
-        if (GetForegroundWindow() != window) { Sleep(30); continue; }
+        if (suspended || GetForegroundWindow() != window) { Sleep(10); continue; }
+        const auto generation = epoch.load();
         Candidate choice{input.Get()};
         const auto result = input->EnumDevices(DI8DEVCLASS_GAMECTRL,findDevice,&choice,DIEDFL_ATTACHEDONLY);
+        if (suspended || epoch!=generation) continue;
         if (FAILED(result) || choice.matches != 1 || (selectedOnce && !IsEqualGUID(selected,choice.id))) {
+            resumePending = false;
             invalidate(choice.matches > 1 ? Status::ambiguous : Status::unavailable);
         } else {
             Reader reader;
             reader.device = choice.device;
-            const auto generation = epoch.load();
             Motor motor{{reader.device.Get(),window,config.steeringAxis,logFile},{},generation};
             const bool setup = reader.setup();
             if (setup && dd1Trial) {
                 for (auto i : {config.steeringAxis,config.throttleAxis,config.brakeAxis}) {
                     const auto& range = reader.mapping.axes[i];
                     if (range.low!=0 || range.high!=65535) {
-                        disarm(true);
-                        forceNotice = "Force locked off - unexpected DD1 axis range";
+                        stopFeedback(true);
+                        forceNotice = "Feedback unavailable - unexpected DD1 axis range";
                     }
                 }
             }
-            if (setup && inspectForce && !motor.driver.inspect() && forceEnabled()) {
-                disarm(true);
+            if (setup && inspectForce && !motor.driver.inspect() && hasForceBackend()) {
+                stopFeedback(true);
                 forceNotice = "Force feedback unavailable - check wheel-input.txt";
             }
-            if (!setup) invalidate(Status::failed);
+            if (!setup) { resumePending = false; invalidate(Status::failed); }
             else if (FAILED(reader.device->Acquire())) invalidate(Status::unavailable);
             else {
                 ++acquisitions;
                 selected = choice.id;
                 selectedOnce = true;
                 invalidate(Status::waiting);
-                while (running && epoch == generation && GetForegroundWindow() == window &&
-                       reader.sample(generation)) {
-                    if (twoPercent()) motor.trace.capture(reader.sampledAt,reader.rawX);
-                    if (forceEnabled()) motor.poll();
+                while (running && !suspended && epoch == generation && GetForegroundWindow() == window) {
+                    if (!reader.sample(generation)) {
+                        // A foreground transfer is expected for Settings.
+                        // Latch genuine in-play loss only on the same reader.
+                        if (running && !suspended && epoch==generation && GetForegroundWindow()==window) {
+                            logFile << "Wheel read failed in foreground" << std::endl;
+                            resumePending = false;
+                            stopFeedback(true);
+                        }
+                        break;
+                    }
+                    if (hasForceBackend()) motor.poll();
                     if (motor.retire) break;
                     LARGE_INTEGER due{};
                     due.QuadPart = -20000;
@@ -356,18 +347,16 @@ void capture() {
                     else Sleep(2);
                 }
                 if (driving) motor.poll(true);
-                else motor.report(motor.output.stop(motor));
-                motor.trace.write(logFile);
-                if (forceEnabled()) logFile << "Releasing wheel input" << std::endl;
+                if (hasForceBackend()) logFile << "Releasing wheel input" << std::endl;
                 const bool released = motor.driver.releaseReader();
-                if (forceEnabled()) {
+                if (hasForceBackend()) {
                     logFile << "Wheel input released " << released << std::endl;
-                    if (!released) disarm(true);
+                    if (!released) stopFeedback(true);
                 }
                 invalidate(Status::unavailable);
             }
         }
-        for (int i=0; i<20 && running; ++i) Sleep(25);
+        for (int i=0; i<20 && running && !suspended && generation==epoch; ++i) Sleep(25);
     }
     if (timer) CloseHandle(timer);
 }
@@ -483,6 +472,7 @@ Devices scanHardware(const Hardware& hw) {
     Scan scan{input.Get(),hw};
     if (FAILED(input->EnumDevices(DI8DEVCLASS_GAMECTRL,scanDevice,&scan,DIEDFL_ATTACHEDONLY)))
         return {{},true};
+    scan.devices.filterCompanions();
     auto& list = scan.devices.list;
     std::sort(list.begin(),list.end(),[](const Device& a,const Device& b){return a.id<b.id;});
     return std::move(scan.devices);
@@ -505,8 +495,12 @@ void configure(const std::filesystem::path& ini, const Preferences& preferences,
     };
     const bool recording = option("F355_VIRTUAL_FORCE")=="1";
     const auto test = option("F355_DD1_MINIMUM");
-    const auto trial = option("F355_DD1_DRIVE");
-    const bool diagnostic = recording || (!test.empty() && test!="0") || (!trial.empty() && trial!="0");
+    // Keep a saved device and its feedback switch authoritative even
+    // when launched through a legacy DD1 driving shortcut.
+    const auto trial = selection.id.empty() ? option("F355_DD1_DRIVE") : std::string{};
+    if (!recording && !test.empty() && test!="0")
+        throw std::runtime_error("Use the standalone wheel tester for stationary pulses");
+    const bool diagnostic = recording || (!trial.empty() && trial!="0");
     if (!diagnostic && !selection.id.empty() && !selection.enabled) return;
     const auto hw = readHardware(ini);
     bool useDD1 = false, useManual = false;
@@ -529,47 +523,59 @@ void configure(const std::filesystem::path& ini, const Preferences& preferences,
         mode = device->mode;
         config = device->mapping;
         currentDevice = *device;
-        if (device->feedbackEnabled(selection)) {
+        if (device->supportsFeedback()) {
             useManual = device->manualForce;
             useDD1 = !useManual && device->dd1();
         }
     }
-    pulseLevel = force::pulseLevel(test,recording,mode == Mode::precision);
     const auto backend = useManual ? hw.backend : L"Off";
-    if (pulseOnly() && (config.vendor != 0x0eb7 || config.product != 6 || config.buttons != 108
-        || config.steeringAxis != 0 || config.invertSteering))
-        throw std::runtime_error("Minimum test requires the verified DD1 X-axis profile");
-    tuning = force::drivingSettings(mode==Mode::precision,recording,pulseOnly(),dd1Mapping(config),
+    tuning = force::drivingSettings(mode==Mode::precision,recording,false,dd1Mapping(config),
         useDD1 ? "1" : trial,backend,hw.gain,hw.direction,hw.limit);
     driving = tuning.gain!=0;
     if (diagnostic) currentDevice.force = currentDevice.manualForce = driving;
     dd1Trial = driving && (useDD1 || trial=="1");
-    inspectForce = driving || backend == L"DirectInput" || recording || pulseOnly();
-    applyPreferences(preferences);
+    inspectForce = driving || backend == L"DirectInput" || recording;
+    applyPreferences(preferences,diagnostic || currentDevice.feedbackEnabled(selection));
     live = true;
 }
 
-void readPreferences(Preferences& preferences) {
+void readPreferences(Preferences& preferences, Selection& selection) {
     std::lock_guard<std::mutex> guard(lock);
     preferences.overlay = showMeter;
     if (driving) {
+        if (selection.id.empty() && validDeviceId(currentDevice.id))
+            selection = {currentDevice.id,true,feedbackOn};
+        selection.feedback = feedbackOn;
         preferences.gain = tuning.gain;
         preferences.mix = tuning.mix;
     }
 }
 
-void applyPreferences(const Preferences& preferences) {
+void applyPreferences(const Preferences& preferences, bool enable) {
     std::lock_guard<std::mutex> guard(lock);
     showMeter = preferences.overlay;
     if (!driving) return;
     tuning.gain = preferences.gain;
     tuning.mix = preferences.mix;
-    if (!tuning.gain && link.requested) link.cancel();
+    feedbackOn = enable;
+    if (!enable || !tuning.gain) link.cancel();
+}
+
+void setDriving(bool player) {
+    lastDrivingFrame = player && !suspended ? milliseconds() : 0;
+}
+
+// Same gate for F5 and rendering. A menu keypress cannot change a
+// hidden preference, including during a stalled transition.
+bool overlayAvailable(std::uint64_t now) {
+    const auto frame = lastDrivingFrame.load();
+    return frame && now>=frame && now-frame<=Feed::staleMs && !suspended && running &&
+           firstLive && feed.ready && now-feed.time<=Feed::staleMs && GetForegroundWindow()==window;
 }
 
 void toggleOverlay() {
     std::lock_guard<std::mutex> guard(lock);
-    if (!pulseOnly()) showMeter = !showMeter;
+    if (overlayAvailable(milliseconds())) showMeter = !showMeter;
 }
 
 void start(void* hwnd, const std::filesystem::path& run) {
@@ -579,7 +585,8 @@ void start(void* hwnd, const std::filesystem::path& run) {
     logFile << "Wheel " << (mode == Mode::precision ? "precision" : "original")
             << " VID/PID " << config.vendor << "/" << config.product
             << " buttons " << config.buttons << std::endl;
-    if (inspectForce) logFile << "FFB signed gain " << tuning.signedGain() << " percent, initially disarmed\n";
+    if (inspectForce) logFile << "FFB " << (feedbackOn ? "automatic" : "off")
+                              << " signed gain " << tuning.signedGain() << " percent\n";
     if (driving) {
         driveTrace.prepare();
         commandFile.open(run / "force-commands.csv");
@@ -592,7 +599,7 @@ void start(void* hwnd, const std::filesystem::path& run) {
                 driveTrace.flush(commandFile);
                 if (!commandFile) {
                     commandLogOk = false;
-                    disarm(true);
+                    stopFeedback(true);
                     forceNotice = "Force log failed - output locked off";
                     return;
                 }
@@ -601,8 +608,6 @@ void start(void* hwnd, const std::filesystem::path& run) {
         });
         logFile << "Driving limit " << tuning.ceiling << " DD1 playback check " << dd1Trial << '\n';
     }
-    if (pulseOnly()) logFile << "DD1 one pulse mode, no driving forces, Ctrl+F7 then F6, F8 stop, "
-                             << (twoPercent() ? "2%" : "0.2%") << '\n';
     running = true;
     status = Status::searching;
     worker = std::thread([] { try { capture(); } catch (...) { invalidate(Status::failed); } });
@@ -610,7 +615,7 @@ void start(void* hwnd, const std::filesystem::path& run) {
 
 void beginShutdown() {
     running = false;
-    disarm();
+    stopFeedback();
 }
 
 void stop() {
@@ -620,12 +625,10 @@ void stop() {
         recordingDone = true;
         if (recorder.joinable()) recorder.join();
         commandFile.close();
-        logFile << "Driving Ctrl+F7 " << armKeys << " rows " << driveTrace.count.load()
+        logFile << "Driving rows " << driveTrace.count.load()
                 << " dropped " << driveTrace.dropped << " saved " << bool(commandFile)
                 << " final gain " << tuning.signedGain() << " limit " << tuning.ceiling << '\n';
     }
-    if (pulseOnly()) logFile << "DD1 Ctrl+F7 " << armKeys << " F6 " << pulseKeys
-                             << " accepted " << acceptedPulses << '\n';
     logFile << "acquisitions " << acquisitions << " steering " << minimum << ".." << maximum
             << " max gas " << maxGas << " max brake " << maxBrake << " overlap polls " << overlaps << "\n";
     logFile << "reads " << reads << " pulls " << pulls << " overflows " << overflows
@@ -635,65 +638,59 @@ void stop() {
     logFile.close();
 }
 
-bool forceEnabled() { return live && (driving || pulseOnly()); }
+bool hasForceBackend() { return live && driving; }
 
 void publishForce(force::Signal signal, const std::optional<force::Mix>& mix) {
     std::lock_guard<std::mutex> guard(lock);
     if (mix) sampledMix = *mix;
-    if (running && feed.ready && (!pulseOnly() || signal.atRest)) link.publish(signal);
-    else link.cancel();
-}
-
-void disarm(bool emergency) {
-    if (!forceEnabled()) return;
-    std::lock_guard<std::mutex> guard(lock);
-    if (emergency && !link.locked) forceNotice = "Force feedback locked off - restart required";
-    link.cancel(emergency);
-}
-
-void toggleForce() {
-    std::lock_guard<std::mutex> guard(lock);
-    ++armKeys;
-    if (!forceEnabled() || link.locked) {
-        forceNotice = "Force feedback unavailable for this session";
-    } else if (link.requested) {
-        link.cancel();
-    } else if (driving && !tuning.gain) {
-        forceNotice = "FFB gain is zero - increase gain before arming";
-    } else if (GetForegroundWindow() != window || !link.arm(milliseconds(),neutral())) {
-        forceNotice = "Arm on the grid - centre wheel and release pedals";
-    }
-}
-
-void adjustForce(bool fine, int delta) {
-    if (!driving || GetForegroundWindow()!=window) return;
-    std::lock_guard<std::mutex> guard(lock);
-    if (link.locked || !tuning.adjust(fine,delta)) return;
-    if (!showMeter) forceNotice = adjustmentPrompt;
-    if (!tuning.gain && link.requested) {
-        link.cancel();
-        forceNotice = "FFB disarmed - zero gain";
-    }
-}
-
-void forceFunctionKey() {
-    if (!forceEnabled() || GetForegroundWindow() != window) return;
-    std::lock_guard<std::mutex> guard(lock);
-    if (driving) {
-        if (!link.locked) {
-            tuning.cycle();
-            if (!showMeter) forceNotice = adjustmentPrompt;
-        }
-        return;
-    }
-    ++pulseKeys;
     const auto now = milliseconds();
-    if (now < promptUntil && link.trigger(now,neutral())) ++acceptedPulses;
-    else if (!link.pulse && !link.requested)
-        forceNotice = link.locked ? "DD1 test locked off" : "Arm at rest with Ctrl+F7 first";
+    link.drive(signal,now,running && driving && feedbackOn && tuning.valid() && tuning.gain>0 &&
+               !suspended && firstLive && feed.ready && now-feed.time<=Feed::staleMs &&
+               GetForegroundWindow()==window);
+}
+
+void stopFeedback(bool fault) {
+    if (!hasForceBackend()) return;
+    std::lock_guard<std::mutex> guard(lock);
+    if (fault && !link.locked) forceNotice = "Force feedback unavailable - restart required";
+    link.cancel(fault);
+}
+
+void suspendFeedback(bool settings) {
+    if (!live) return;
+    std::lock_guard<std::mutex> guard(lock);
+    if (suspended && settings) return;
+    resumePending = settings && running && firstLive && feed.ready &&
+                    milliseconds()-feed.time<=Feed::staleMs && GetForegroundWindow()==window;
+    suspended = true;
+    ++epoch; // Retire the old reader before the dialog takes foreground ownership.
+    lastDrivingFrame = 0;
+    feed.clear();
+    link.cancel();
+}
+
+void resumeFeedback() {
+    {
+        std::lock_guard<std::mutex> guard(lock);
+        status = Status::waiting;
+        suspended = false;
+    }
+    // Give the same device a chance to supply a fresh sample before
+    // restarting the car. DirectInput may send messages to the owner.
+    const auto start = milliseconds();
+    while (resumePending && running && milliseconds()-start<250 && GetForegroundWindow()==window) {
+        MSG msg;
+        PeekMessageW(&msg,nullptr,0,0,PM_NOREMOVE | PM_QS_SENDMESSAGE);
+        Sleep(1);
+    }
 }
 
 void reset() {
+    // SDL can deliver the dialog's old focus-loss event after the game
+    // is already foreground again. Do not invalidate the new reader.
+    if (suspended || GetForegroundWindow()==window) return;
+    resumePending = false;
+    lastDrivingFrame = 0;
     ++epoch;
     invalidate(Status::waiting);
 }
@@ -702,6 +699,7 @@ void reset() {
 // a second sample or advance the paddle queue.
 bool inputReady(std::optional<force::Mix>& mix) {
     std::lock_guard<std::mutex> guard(lock);
+    if (driving && (!feedbackOn || suspended || link.locked || !tuning.gain)) return false;
     if (driving) mix = tuning.mix;
     return running && firstLive && feed.ready && GetForegroundWindow() == window
         && milliseconds() - feed.time <= Feed::staleMs;
@@ -713,42 +711,15 @@ const char* notice(int& durationMs) {
         std::lock_guard<std::mutex> guard(lock);
         const auto now = milliseconds();
         const int command = meterCommand;
-        const bool ready = running && firstLive && feed.ready && now-feed.time<=Feed::staleMs
-            && GetForegroundWindow()==window;
-        const bool armed = driving && link.requested && command>=-force::Output::maxPeak;
-        presentation::forceMeter = {showMeter && ready && !pulseOnly(),
-            armed,armed && now<clipUntil,armed && now<kerbUntil,armed ? command : 0,tuning.ceiling/100,tuning.selected,
+        const bool ready = overlayAvailable(now);
+        const bool enabled = driving && feedbackOn && !link.locked && tuning.gain>0;
+        const bool active = enabled && link.requested && command>=-force::Output::maxPeak;
+        presentation::forceMeter = {showMeter && ready,
+            active,active && now<clipUntil,active && now<kerbUntil,active ? command : 0,tuning.ceiling/100,
             {tuning.gain,tuning.mix.road,tuning.mix.kerb,tuning.mix.impact,tuning.mix.damping},
-            driving && !link.locked,ready ? feed.last.brake : 0u,ready ? feed.last.throttle : 0u};
+            enabled,ready ? feed.last.brake : 0u,ready ? feed.last.throttle : 0u};
     }
-    if (auto message = forceNotice.exchange(nullptr)) {
-        if (message==adjustmentPrompt) {
-            static char text[64];
-            constexpr const char* names[]{"Gain","Road","Kerb","Impact","Damping"};
-            const auto& meter = presentation::forceMeter;
-            if (!meter.feedback) return nullptr;
-            std::snprintf(text,sizeof(text),"%s %d%%   F5 for wheel overlay",
-                          names[meter.selected],meter.percent[meter.selected]);
-            durationMs = 1400;
-            return text;
-        }
-        if (message==drivingPrompt) {
-            std::lock_guard<std::mutex> guard(lock);
-            if (link.locked || !link.requested) return nullptr;
-            return "FFB armed   F6 select   [ ] adjust   F8 stop";
-        }
-        if (message == minimumPrompt || message == stepPrompt) {
-            // Never queue an early F6 while the driver is opening. Enable
-            // it only as the foreground loop takes the current prompt.
-            std::lock_guard<std::mutex> guard(lock);
-            const auto now = milliseconds();
-            if (!link.requested || link.generation != promptGeneration || now >= promptUntil)
-                return nullptr;
-            durationMs = int(promptUntil - now);
-            link.testReady = true;
-        }
-        return message;
-    }
+    if (auto message = forceNotice.exchange(nullptr)) return message;
     const auto current = status.load();
     // Repeat the connection notice when the boot sequence hands over to
     // the player. It may have expired before the first rendered frame.
@@ -757,12 +728,11 @@ const char* notice(int& durationMs) {
     if (!handoff && current == shown) return nullptr;
     shown = current;
     switch (current) {
-    case Status::waiting: return "Centre wheel and release pedals and paddles";
+    case Status::waiting: return resumePending ? nullptr : "Centre wheel and release pedals and paddles";
     case Status::unavailable: return "Wheel unavailable - check connection and PC mode";
     case Status::ambiguous: return "Multiple matching wheels - check wheel.ini";
     case Status::failed: return "Check wheel axes and DirectInput driver";
     case Status::ready:
-        if (driving) return "Wheel ready - Ctrl+F7 on grid for force feedback";
         return mode == Mode::precision ? "Wheel ready - precision" : "Wheel ready - original";
     default: return nullptr;
     }

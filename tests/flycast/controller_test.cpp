@@ -87,6 +87,17 @@ static void testWheel() {
     for (unsigned t=4300;t<4600;t+=10) feed.update(map.sample(raw,0,65535),t);
     check(!feed.ready); // held pedal on reconnect
 
+    // An F10 return is a continuation of the same verified device.
+    // Reject initial driver midpoints. Take live axes without replaying shifts.
+    check(!feed.resume({0,0,32768,32767},4700) && !feed.ready);
+    check(feed.resume({Up,12000,65535,4200},4702));
+    const auto restored = feed.consume(4703);
+    check(restored.steering==12000 && restored.throttle==65535 &&
+          restored.brake==4200 && !restored.buttons);
+    check(!feed.consume(4900).throttle && !feed.ready);
+    feed.update({0,12000,65535,4200},4901);
+    check(!feed.ready); // Subsequent reconnects still require neutral.
+
     Steering steering;
     steering.queue(61);
     steering.complete(true);

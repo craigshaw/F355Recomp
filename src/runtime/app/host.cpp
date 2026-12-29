@@ -91,23 +91,13 @@ extern "C" int SDLCALL f355Event(SDL_Event* e) {
 #ifdef F355_MACHINE
         if (f355::wheel::live && e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_FOCUS_LOST)
             f355::wheel::reset();
-        if (f355::wheel::forceEnabled() && e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_F8)
-            f355::wheel::disarm(true);
-        if (!checking && f355::wheel::forceEnabled() && e->type == SDL_KEYDOWN && !e->key.repeat
-            && e->key.keysym.sym == SDLK_F7 && (e->key.keysym.mod & KMOD_CTRL)) {
-            f355::wheel::toggleForce();
-            continue;
-        }
-        if (!checking && f355::wheel::forceEnabled() && e->type == SDL_KEYDOWN && !e->key.repeat
-            && !(e->key.keysym.mod & (KMOD_ALT | KMOD_SHIFT | KMOD_GUI))
-            && (e->key.keysym.sym==SDLK_LEFTBRACKET || e->key.keysym.sym==SDLK_RIGHTBRACKET)) {
-            f355::wheel::adjustForce((e->key.keysym.mod & KMOD_CTRL)!=0,
-                                     e->key.keysym.sym==SDLK_RIGHTBRACKET ? 1 : -1);
-            continue;
-        }
+        if (e->type == SDL_QUIT) f355::wheel::suspendFeedback();
 #endif
         if (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) {
             if (!checking && e->type == SDL_KEYDOWN && !e->key.repeat && e->key.keysym.sym == SDLK_ESCAPE) {
+#ifdef F355_MACHINE
+                f355::wheel::suspendFeedback();
+#endif
                 e->type = SDL_QUIT;
                 return 1;
             }
@@ -116,14 +106,13 @@ extern "C" int SDLCALL f355Event(SDL_Event* e) {
                 if (e->key.keysym.sym == SDLK_f) displayCounter(!showCounter);
 #ifdef F355_MACHINE
                 if (e->key.keysym.sym == SDLK_F5 && f355::wheel::live) f355::wheel::toggleOverlay();
-                if (e->key.keysym.sym == SDLK_F6) f355::wheel::forceFunctionKey();
                 if (e->key.keysym.sym == SDLK_F9) screenshotRequested = true;
                 if (e->key.keysym.sym == SDLK_F10) {
-                    f355::wheel::disarm();
+                    f355::wheel::suspendFeedback(true);
                     settingsRequested = true;
                 }
                 if (f355::wheel::live && (e->key.keysym.sym == SDLK_F11 || e->key.keysym.sym == SDLK_F12)) {
-                    f355::graphics::notify("Quick slots unavailable during wheel tests", 3000);
+                    f355::graphics::notify("Quick slots unavailable with a steering wheel", 3000);
                     continue;
                 }
 #endif
@@ -193,7 +182,7 @@ static void pauseForSettings(Settings& preferences) {
     // Save & resume persists these values or applies any further edits.
     preferences.showFPS = showCounter;
     preferences.fullscreen = display::fullscreen();
-    if (wheel::live) wheel::readPreferences(preferences.steeringWheel);
+    if (wheel::live) wheel::readPreferences(preferences.steeringWheel,preferences.wheelChoice);
     const int cursor = SDL_ShowCursor(SDL_ENABLE);
     bool changed = false;
     try {
@@ -206,7 +195,7 @@ static void pauseForSettings(Settings& preferences) {
     SDL_ResetKeyboard();
     SDL_ShowCursor(cursor);
     if (changed) {
-        if (wheel::live) wheel::applyPreferences(preferences.steeringWheel);
+        if (wheel::live) wheel::applyPreferences(preferences.steeringWheel,preferences.wheelChoice.feedback);
         if (presentation::requestedView != preferences.view) {
             presentation::requestedView = preferences.view;
             quick::waitForScanout();
@@ -217,7 +206,7 @@ static void pauseForSettings(Settings& preferences) {
         showCounter = live.showFPS;
     }
     input::resumeWindows(preferences.bindings);
-    if (wheel::live) wheel::reset();
+    if (wheel::live) wheel::resumeFeedback();
     displayCounter(showCounter);
     session.start();
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "wheel.h"
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -63,6 +64,18 @@ struct Device {
 struct Devices {
     std::vector<Device> list;
     bool failed = false;
+
+    // The DD1 exposes a second, 63-button DirectInput interface with the
+    // same name. It has no Z axis and cannot use the generic XYZ layout.
+    // Keep separate usable bases and any explicit custom mapping.
+    void filterCompanions() {
+        const bool found = std::any_of(list.begin(),list.end(),[](const Device& d) {
+            return d.usable && d.mapping.vendor==0x0eb7 && d.mapping.product==6 && d.mapping.buttons==108;
+        });
+        if (found) list.erase(std::remove_if(list.begin(),list.end(),[](const Device& d) {
+            return !d.usable && !d.legacy && d.mapping.vendor==0x0eb7 && d.mapping.product==6 && d.mapping.buttons==63;
+        }),list.end());
+    }
 
     // An unconfigured installation must not take over from the gamepad.
     // Only a unique legacy match may stand in for an explicit selection.

@@ -54,24 +54,26 @@ uses those controls for that session and remembers your choice.
 
 The [DD1 setup](wheel-support.md#launcher-device-selection) supports the
 tested Porsche rim and V3 pedals connected to the base. Use PC mode
-and set SEN to 240° for the cockpit animation. Check that the displayed
-axes match your pedals. Separate USB pedals still need binding support.
+and set SEN to 240° for the cockpit animation. The launcher shows one
+entry for the base and its pedals. Separate USB pedals still need binding
+support.
 
 On supported setups, turn on **Force feedback** in **Wheel & pedals**.
-Check gain in the **Force feedback** tab before arming. Set road, kerb,
-impact and damping there too. Each base has its own saved values.
-**F10** lets you edit the active tune. Change devices in the launcher.
+Check the gain shown there before driving. Use the **Force feedback**
+tab for gain, road, kerb, impact and damping. Start low. Each wheel has
+its own saved settings. At startup, centre the wheel and release the
+pedals and paddles until the wheel is ready. Feedback starts automatically
+as you drive. It stops in menus and while paused.
 
-**F5** toggles the overlay. Red **BRK** and green
-**THR** show independent pedal inputs, including overlap, even with
-feedback off. With driving feedback enabled, **F6** selects a setting
-and **[** or **]** adjusts it. Hold **Ctrl** for one-point steps.
+Press **F10** to pause and change feedback for the current wheel.
+**Save & resume** applies your changes and keeps them for next time.
+**Cancel** keeps your previous settings. Returning from F10 uses the
+current steering and pedal positions on the same connected wheel.
+Change devices in the launcher.
 
-Live changes last until exit. To keep them, press **F10** and choose
-**Save & resume**. Cancelling keeps the live values you had when you
-opened Settings. Opening Settings disarms feedback. Check your gain and
-use **Ctrl+F7** to arm again on a stationary grid with the wheel centred
-and pedals released. **F8** locks feedback off until restart.
+The overlay and **F5** toggle are available only while driving. Red **BRK** and green **THR** show independent
+pedal inputs, including overlap, even with feedback off. To keep your
+overlay choice, use **Save & resume** in **F10**.
 
 Use **Settings → Controls** to remap inputs. **Gamepad** shows live readings
 and lets you adjust steering sensitivity and dead zones. **Alt+Enter** toggles

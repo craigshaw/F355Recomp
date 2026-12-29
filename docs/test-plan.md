@@ -751,9 +751,8 @@ with an unmatched device verified F5, F10 prefill, saving all five sliders,
 cancelling a reset, zero output commands and clean exit. Restarting
 restored gain 85 and the hidden overlay with feedback disarmed. A simulated
 input check covered overlap, stale readings, feedback lockout and toggling
-while armed. On the rig check both bars with the assists off, cancel a
-change, then save at the finish and confirm the next start is disarmed
-with the saved values.
+while armed. On the rig check both bars with assists off and verify
+that the saved tune survives a restart.
 
 **Phase 4A device selection (`ee08c5eb`).** All 34 native tests and the
 machine, graphics and sound checks passed. In a disposable installation,
@@ -765,19 +764,58 @@ first use, input only, DD1 opt-in, an absent selected base, unsupported
 feedback, the legacy input profile and a manual 2% limit. All seven
 started disarmed. No physical driving test was performed.
 
-On the DD1, use the normal launcher and check the disconnected state,
-power on the base, and verify X, Y and Rz. Save with feedback off and
-check that the choice survives a restart. Switch to gamepad, restart
-and switch back. Confirm saved gain and overlay settings before testing
-feedback on a stationary grid. Test hotplug in the launcher with the
-game closed. Leave the stationary hardware tests separate.
+**Phase 4A hardware follow-up.** The DD1 exposed two identically named
+interfaces. The 108-button device gave both pedals full travel, four
+paddle pulls and no stale reads. The 63-button companion lacked the
+generic brake axis. With feedback selected at 80%, the old build logged
+three shortcut presses and zero command rows. The log did not capture
+the reason each attempt failed.
+
+**Automatic driving feedback.** Replayed the 1,851 controlled samples
+through the new link, surface cues, drive controller and simulated device
+at 60 Hz with the saved 80% gain. The effect was ready at frame 5009.
+All 579 stationary samples had zero command. The first moving frame
+(5580) produced the first command. There were 1,238 nonzero frames,
+one open, one close and zero final command. This checks software timing
+only. The [native tests](../tests/flycast/force_output_test.cpp) also cover
+missing frames, startup with a pedal held, fade, pause, stale data and
+faults. [Launcher tests](../tests/flycast/home_test.cpp) cover the DD1
+companion, distinct devices, custom mappings and the F10 switch.
+
+**F10 follow-up (`3ab90e3f`).** The DD1 issued 2,820 writes before
+the stop at frame 7457. All 1,945 remaining frames reported unavailable
+input to the force model. Feedback was still selected at 80% and the
+new mix was saved. The screenshot showed pedals alone. The log lacks
+a reason for the sustained loss of output. The revised build retires
+the reader before the dialog takes focus and logs the first fresh axes,
+feedback switch and lock state on resume. A simulated F10 save retained
+52,000 throttle counts, resumed a force request after fresh samples and
+ignored F5 outside driving, including on an input-only profile.
+
+**DD1 driving and F10 saves (`77c6c4ad`).** Both saves resumed at
+65,535 throttle, zero brake, 80% gain and no feedback lock. At 188
+and 217 km/h before opening Settings, the first nonzero commands
+returned 13 and 12 game frames later, excluding time in the editor.
+Road went from 75% to 60% to 55%. Kerb went from 75% to 70% on the
+second save. Both the final command trace and saved settings agreed.
+The driver reported good feel. The 13,971 driving rows peaked at
+7,437 of 10,000 with no clipping, driver faults or dropped rows.
+One 50 ms signal timeout at 0 km/h stopped a zero effect. It recovered
+before movement and did not recur while driving. No stale wheel reads
+or buffer overflows occurred. The window closed 175 ms after the stop
+request.
+
+Check F10 cancel, switching feedback off and on, and the overlay in
+menus on the rig. Test launcher hotplug with the game closed,
+then restart with the wheel absent and check gamepad fallback. Keep
+stationary hardware tests separate.
 
 | ID | Scenario and expected result | Tested | Evidence or notes |
 | --- | --- | --- | --- |
 | WH01 | Bind the DD1, Porsche rim with Endurance Module and base-connected V3 pedals. Verify centre, both locks, pedal release and overlap. |  | [DD1 probe](wheel-support.md#dd1-input-test) · Porsche, SEN Auto. Pedals independent, overlap confirmed. Partial steering sweeps only. Verify both locks and compare with the Fanatec App in game. |
 | WH02 | Drive Motegi and Suzuka Short. Hold a line, unwind, correct a slide and trail brake. |  | Motegi felt responsive and light. The [second DD1 drive](wheel-support.md#second-dd1-drive) reached full right input. Confirm Suzuka Short, verify manoeuvres and [compare modes](wheel-support.md#first-drive-on-the-dd1). |
 | WH03 | Select Intermediate paddle shift. Check up, down, a held paddle, rapid taps, pause and assists. |  | [DD1 probe](wheel-support.md#dd1-input-test) detected all three pulls. Motegi logged 15 presses and the second DD1 drive logged 17. Check actual gears and limits against E28. |
-| WH04 | Save and cancel F10 edits, restart, change to Formula v2.5 and select its layout. |  | Verify shared pedal setup and separate buttons |
+| WH04 | Save and cancel F10 edits, restart, change to Formula v2.5 and select its layout. |  | Two held-throttle DD1 saves passed on `77c6c4ad`. Verify cancel, restart, shared pedals and separate buttons. |
 | WH05 | Lose focus or disconnect with throttle held, then reconnect. No stuck controls or unsolicited takeover. |  | Include a connected XInput pad |
 | WH06 | Bind a second wheel family and independent USB pedals. Reorder devices and relaunch. |  | Include inverted axes |
 | WH07 | Save and load A1 and A2, resume a wheel quick slot and replay a wheel recording with no rig attached. |  | Check old pad recordings separately |

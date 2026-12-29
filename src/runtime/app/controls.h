@@ -8,7 +8,7 @@ namespace f355::app::ui {
 struct WheelPanel {
     wheel::Devices devices;
     std::wstring preview;
-    bool scanned = false, tuning = false, sessionFeedback = false;
+    bool scanned = false, tuning = false;
 
     bool available() const { return !devices.failed && !devices.list.empty(); }
     const wheel::Device* shown(const wheel::Selection& choice) const {

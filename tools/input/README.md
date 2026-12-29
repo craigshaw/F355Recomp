@@ -24,12 +24,12 @@ starting the game again.
 
 ## In-game DD1 drive (Stage 3B)
 
-Place the Windows standalone build named `F355-DD1-Drive.exe` and
-[F355-DD1-Drive.cmd](F355-DD1-Drive.cmd) alongside the normal executable
-and [Precision profile](wheel.ini). The command file sets
-`F355_DD1_DRIVE=1` for this launch only. It selects reversed polarity,
-5% default gain and the full DirectInput range. Check the saved gain in
-**Settings → Steering wheel** before arming.
+Use the normal launcher and [saved wheel settings](../../docs/playing.md)
+for driving. The older [DD1 shortcut](F355-DD1-Drive.cmd) expects
+`F355-DD1-Drive.exe` and the [Precision profile](wheel.ini) in the same
+folder. Without a saved launcher selection, it sets `F355_DD1_DRIVE=1`
+for the session to select reversed polarity, 5% default gain and the full
+DirectInput range. Check saved gain in **Settings → Steering wheel**.
 Gain scales the model. Peaks can exceed the displayed gain percentage.
 The game leaves `wheel.ini` and base settings alone. The recording launcher
 keeps output disabled.
@@ -37,22 +37,18 @@ keeps output disabled.
 1. Close the standalone wheel tester. Use the DD1 in PC mode with
    the verified Porsche rim and base-connected pedals. Start with a
    low base force setting and SEN 240°. Keep the physical stop within
-   reach. Launch **F355-DD1-Drive.cmd** and select Long Beach.
-2. Wait for the live grid at 0 km/h. Centre the wheel and release both
-   pedals and paddles. Tap **Ctrl+F7** once and look for **FFB armed**
-   with your chosen gain. There is no pulse to trigger. Expect little
-   force at rest. Check direction through a gentle corner first.
-3. Stop immediately for unexpected motion, oscillation or force pulling
-   you further into a turn. **F8** locks feedback off until restart.
-   Use the physical stop for unexpected movement. **Ctrl+F7** disarms
-   normally. Pause, focus loss, F10, loss of control and stale updates
-   also disarm. Return to a stationary grid before arming again.
-4. Increase gain gradually on a straight. **[** and **]** adjust the
-   highlighted value by five percentage points. Hold **Ctrl** for one.
-   **F6** cycles through gain, road, kerb, impact and damping. All five run
-   from 0 to 100. Zero gain disarms and requires another stationary
-   arm after raising gain. **F5** toggles the overlay. Its bar shows
-   signed output. Red **CLIP** marks a request above the command range.
+   reach. Centre the wheel and release the pedals and paddles when the
+   game starts. Select Long Beach.
+2. Expect zero commanded force on the stationary grid. Feedback builds
+   automatically once moving. Check direction in a gentle corner first.
+3. Use the physical stop for unexpected motion, oscillation or force
+   pulling you further into a turn. Pause, focus loss, F10, loss of
+   control and stale updates stop output. A driver fault or loss of the
+   active device during play requires a restart for feedback.
+4. **F10** pauses driving to edit the five settings. Increase gain
+   gradually. Zero gain stops output. **F5** toggles the overlay. Its
+   bar shows signed output. Red **CLIP** marks a request above the
+   command range.
 5. Road and Kerb both default to 50%. A teal underline under **KERB**
    marks a burst in the mix. Compare a clean section and the same
    corner with one control at zero, keeping gain and base strength fixed.
@@ -61,7 +57,7 @@ keeps output disabled.
 6. To keep a tune, press **F10** before exiting. **Steering wheel** shows
    the live values and overlay choice. **Save & resume** stores them for
    next time. **Cancel** keeps the live tune for this session only.
-   Both return with feedback disarmed.
+   Check that the game reads your current pedal positions on return.
 7. Exit normally and collect `cache/last/virtual-force.csv`,
    `cache/last/force-commands.csv`, `cache/last/wheel-input.txt` and
    `cache/last/wheel-exit.txt` before launching again. A separate writer
@@ -161,21 +157,10 @@ cmake --build build/input --config Release --target F355-DD1-Test
 
 ## DD1 stationary pulse
 
-After the read-only check, place a copy of the standalone build named
-`F355-DD1-Pulse.exe` and [F355-DD1-Minimum.cmd](F355-DD1-Minimum.cmd)
-beside the game and the existing DD1 Precision profile. Keep the normal
-profile unchanged. This [supervised test](../../docs/wheel-support.md#dd1-stationary-pulse)
-can operate the motor. Use reduced torque mode, a low base FF setting
-and a physical stop within reach. Launch the command file locally. Exit
-after one attempt and preserve `cache/last/wheel-input.txt` and
-`cache/last/virtual-force.csv` before launching again.
-
-The separate [2% launcher](F355-DD1-2pct.cmd) expects
-`F355-DD1-Step.exe` beside it. This supervised follow-up requests ten
-times the original magnitude for the same 40 ms. Verify the base limit
-before starting, keep hands clear and wait for the **2%** prompt. If
-the check fails, exit and collect the logs. Never raise base strength
-to compensate for a missed pulse.
+The [minimum](F355-DD1-Minimum.cmd) and [2%](F355-DD1-2pct.cmd)
+shortcuts are for the [archived pulse builds](../../docs/wheel-support.md#dd1-stationary-pulse)
+only. The game now rejects pulse requests. Use the
+[standalone tester](#standalone-dd1-test) for supervised direction checks.
 
 ## Test on a separate PC
 

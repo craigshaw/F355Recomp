@@ -12,21 +12,11 @@ struct Tuning {
     bool reverse = false;
     int ceiling = Output::maxPeak;
     Mix mix;
-    enum Control { Gain, Road, Kerb, Impact, Damping, Count };
-    Control selected = Gain;
 
     int signedGain() const { return reverse ? -gain : gain; }
     bool valid() const {
         return gain>=0 && gain<=Output::maxGain && ceiling>=100
             && ceiling<=Output::maxPeak && ceiling%100==0 && mix.valid();
-    }
-    void cycle() { selected = Control((selected+1)%Count); }
-    bool adjust(bool fine, int delta) {
-        if (delta != -1 && delta != 1) return false;
-        int* values[] = {&gain,&mix.road,&mix.kerb,&mix.impact,&mix.damping};
-        auto& value = *values[selected];
-        value = std::clamp(value + (fine ? 1 : 5)*delta,0,100);
-        return true;
     }
 };
 
@@ -130,6 +120,8 @@ struct Drive {
     std::uint64_t frame = 0;
     std::uint32_t tick = 0;
     bool active = false;
+    static constexpr int fadeTicks = 30;
+    int movingTicks = 0;
     std::uint64_t clipUntil = 0, kerbUntil = 0;
     template<class Device>
     Event service(Output& output, Device& device, const Link& link, std::uint64_t now,
@@ -137,7 +129,16 @@ struct Drive {
         const auto& s = link.latest;
         const bool next = link.requested && (!active || frame != s.frame);
         const int prior = output.command();
-        const Demand demand = Demand::map(s,tuning);
+        Demand demand = Demand::map(s,tuning);
+        if (link.drivingTicks) {
+            // Never pull against the driver on the grid. Fade in from zero
+            // over half a second of new moving samples, including on resume.
+            if (!output.armed() || s.stationary) movingTicks = 0;
+            else if (next && movingTicks<fadeTicks) ++movingTicks;
+            if (!movingTicks) demand = {};
+            else demand.target = demand.target * movingTicks / fadeTicks;
+            demand.rise = 10*std::clamp(tuning.gain,0,Output::maxGain);
+        }
         int playing = -1;
         Event event;
         if (link.requested && !tuning.valid())
@@ -157,12 +158,12 @@ struct Drive {
         if (!next && event==Event::none) return event;
         const bool stopped = event==Event::stopped || event==Event::fault;
         const bool driving = output.armed() && event!=Event::armed;
-        if (stopped) { active = false; clipUntil = kerbUntil = 0; }
+        if (stopped) { active = false; movingTicks = 0; clipUntil = kerbUntil = 0; }
         if (driving && demand.clipped) clipUntil = now+450;
         if (driving && demand.kerb) kerbUntil = now+300;
         const int command = output.command();
         const char* label = event==Event::fault ? "fault" : stopped ? "stop" :
-            event==Event::armed ? "armed" : output.armed() ? "drive" : "setup";
+            event==Event::armed ? "ready" : output.armed() ? "drive" : "setup";
         trace.append({frame,now,tick,x,s.value,tuning,command,playing,label,
                       !stopped && (prior!=0 || command!=0),s.impactDip,
                       driving ? demand : Demand{},driving && command!=demand.target});

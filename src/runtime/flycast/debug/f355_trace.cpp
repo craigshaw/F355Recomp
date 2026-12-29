@@ -284,7 +284,7 @@ void exception(u32 pc, u32 event, bool interrupt)
 bool stopRequested() { return stop.load(); }
 void requestStop() {
 #ifdef F355_MACHINE
-    f355::wheel::disarm();
+    f355::wheel::suspendFeedback();
 #endif
     stop.store(true);
 }

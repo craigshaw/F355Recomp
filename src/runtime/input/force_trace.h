@@ -155,6 +155,7 @@ public:
         last = frame;
         Signal signal{nowMs, s.tick, r.output, controlled && !std::ferror(out),
                 s.kph == 0 && std::abs(s.steering) <= 1638 && std::abs(r.output) < .01f, frame};
+        signal.stationary = s.kph==0;
         road.apply(signal,s,r);
         return signal;
     }

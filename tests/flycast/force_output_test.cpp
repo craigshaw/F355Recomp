@@ -488,6 +488,69 @@ static void exercise(int sign) {
     check(send(0) == Event::none && !link.arm(sample.time,true));
 }
 
+static void automaticDriving() {
+    Fake device;
+    Drive drive;
+    DriveTrace trace;
+    trace.prepare();
+    Output output;
+    Link link;
+    Tuning options{80,true};
+    Signal s{0,0,.30f,true,false,0};
+    s.stationary = true;
+    auto sample = [&](bool enabled=true, unsigned delay=0) {
+        ++s.frame;
+        ++s.tick;
+        s.time += 17;
+        link.drive(s,s.time+delay,enabled);
+        const auto result = drive.service(output,device,link,s.time+delay,false,16000,options,false,trace);
+        if (result==Event::fault) link.cancel(true);
+        return result;
+    };
+    for (int i=0;i<12;++i) sample(false);
+    s.controlled = false;
+    for (int i=0;i<12;++i) sample();
+    s.controlled = true;
+    for (unsigned i=1;i<Link::settleTicks;++i) sample();
+    check(!device.opens && !link.requested);
+    ++s.frame; // A gap restarts the handover.
+    sample();
+    check(!device.opens && link.drivingTicks==1);
+    for (int i=0;i<20;++i) sample();
+    check(output.armed() && device.opens==1 && device.commands.empty());
+    s.stationary = false;
+    for (int i=1;i<=Drive::fadeTicks;++i) {
+        sample();
+        check(device.commands.back()==-8000*i/Drive::fadeTicks);
+        drive.service(output,device,link,s.time+2,false,16000,options,false,trace);
+        check(drive.movingTicks==i);
+    }
+    s.stationary = true;
+    sample();
+    check(device.commands.back()==0 && !drive.movingTicks);
+    s.stationary = false;
+    sample();
+    check(device.commands.back()==-8000/Drive::fadeTicks);
+    check(sample(false)==Event::stopped && !link.requested && !output.armed());
+    for (int i=0;i<12;++i) sample();
+    check(output.armed() && device.opens==2 && drive.movingTicks<5);
+    check(sample(true,50)==Event::stopped && !link.requested);
+    for (int i=0;i<12;++i) sample();
+    ++s.tick;
+    check(sample()==Event::stopped && !output.armed());
+    for (int i=0;i<12;++i) sample();
+    s.controlled = false;
+    check(sample()==Event::stopped && !link.requested);
+    s.controlled = true;
+    device.fail = true;
+    for (int i=0;i<12;++i) sample();
+    check(link.locked && !link.requested);
+    device.fail = false;
+    const int opens = device.opens;
+    for (int i=0;i<60;++i) sample();
+    check(device.opens==opens && !output.armed());
+}
+
 static void driving() {
     auto setup = [](std::string_view trial, bool dd1=true, bool recording=false, bool pulse=false,
                     bool precision=true, std::wstring_view limit=L"2") {
@@ -505,18 +568,8 @@ static void driving() {
     }
     auto config = setup("1");
     check(config.signedGain()==-5 && config.ceiling==10000);
-    check(config.adjust(false,-1) && !config.gain);
-    check(config.adjust(true,1) && config.signedGain()==-1);
-    for (int i=0;i<22;++i) check(config.adjust(false,1));
-    check(config.signedGain()==-100 && !config.adjust(false,2));
-    auto mix = config;
-    mix.cycle(); mix.adjust(false,1);
-    mix.cycle(); mix.adjust(false,-1);
-    mix.cycle(); mix.adjust(true,-1);
-    mix.cycle(); mix.adjust(false,-1);
-    mix.cycle();
-    check(mix.selected==Tuning::Gain && mix.mix.road==55 && mix.mix.kerb==45 && mix.mix.impact==49
-        && mix.mix.damping==15 && mix.signedGain()==-100);
+    config.gain = 100;
+    check(config.valid() && config.signedGain()==-100);
     for (int sign : {-1,1}) {
         Signal s{10,10,.30f*sign,true,false,10};
         auto d=Demand::map(s,config);
@@ -620,7 +673,7 @@ static void driving() {
         check(publish(.75f)==Event::none && device.commands.back()==0);
         check((drive.clipUntil>s.time)==(i==0) && trace.rows[56].demand.clipped==(i==0));
         check(publish(.03f)==Event::none && device.commands.back()==-peak/10);
-        check(options.adjust(true,-1));
+        --options.gain;
         check(publish(.03f)==Event::none && device.commands.back()==-10*options.gain);
         check(trace.rows[58].frame==1058 && trace.rows[58].tuning.gain==options.gain);
         Event result{};
@@ -959,6 +1012,7 @@ int main() {
     exercise(1);
     exercise(-1);
     driving();
+    automaticDriving();
     faults();
     rearm();
 #ifdef _WIN32

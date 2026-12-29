@@ -213,14 +213,14 @@ static void drawForceMeter(const f355::presentation::ForceMeter& m, const ImVec2
     if (!m.feedback) return;
     const auto teal = IM_COL32(78,227,190,255), red = IM_COL32(255,93,88,255);
     const auto gold = IM_COL32(255,201,86,255);
-    const auto colour = m.clipped ? red : m.armed ? teal : gold;
+    const auto colour = m.clipped ? red : m.active ? teal : gold;
     draw->AddRectFilled({centre-half-h*.6f,y-h*.35f},{centre+half+h*.6f,y+1.8f*h},
                         background,h*.28f);
     char text[36];
-    std::snprintf(text,sizeof(text),"%s %3d%%",m.clipped ? "CLIP" : m.armed ? "FFB" : "OFF",
+    std::snprintf(text,sizeof(text),"%s %3d%%",m.clipped ? "CLIP" : "FFB",
                   (std::abs(m.command)+50)/100);
-    if (m.limit<100 && !m.clipped)
-        std::snprintf(text,sizeof(text),"%s %d%%",m.armed ? "CAP" : "OFF",m.limit);
+    if (m.limit<100 && !m.clipped && m.active)
+        std::snprintf(text,sizeof(text),"CAP %d%%",m.limit);
     auto label = [&](float offset, ImU32 tint) {
         draw->AddText(ImGui::GetFont(),h,{centre-half+offset*h,y},tint,text);
     };
@@ -231,7 +231,7 @@ static void drawForceMeter(const f355::presentation::ForceMeter& m, const ImVec2
     for (int i=0;i<5;++i) {
         std::snprintf(text,sizeof(text),"%s %d%%",names[i],m.percent[i]);
         const float offset = columns[i];
-        label(offset,i==m.selected ? gold : IM_COL32_WHITE);
+        label(offset,IM_COL32_WHITE);
         if (i==2 && m.kerb) {
             const float x = centre-half+offset*h;
             draw->AddLine({x,y+1.03f*h},{x+4.6f*h,y+1.03f*h},teal,2.f);

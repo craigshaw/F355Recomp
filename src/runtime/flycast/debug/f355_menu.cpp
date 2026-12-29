@@ -121,7 +121,7 @@ void init() {
             fputc('\n',wheelOut);
         }
         const char* trace=nowide::getenv("F355_VIRTUAL_FORCE");
-        if (((trace && !strcmp(trace,"1")) || f355::wheel::forceEnabled())
+        if (((trace && !strcmp(trace,"1")) || f355::wheel::hasForceBackend())
             && (wheelOut || (automaticSkip && f355::wheel::live))) {
             forceOut=nowide::fopen((directory+"/virtual-force.csv").c_str(),"wbx");
             if (!forceOut) throw f355::Error("Cannot open virtual force trace");
@@ -222,6 +222,15 @@ void frame(u64 number) {
     if (!enabled || closed) return;
 #ifdef F355_MACHINE
     if (wheelOut) wheelFrame(number);
+    if (automaticSkip && f355::wheel::live) {
+        // The overlay also works on input-only wheels. The track camera
+        // survives pauses and flybys, so require the live player task.
+        bool player = false;
+        f355::presentation::trackScene(f355::device::ram(),RAM_SIZE,&player,false);
+        const bool precision = f355::wheel::mode==f355::wheel::Mode::precision;
+        f355::wheel::setDriving(player && !f355::input::liveReplay.verifying()
+                                && (!precision || f355::wheel::steering.consumed));
+    }
     if (forceOut) {
         // Scripted runs have a deterministic clock and no device. Live
         // diagnostics also discard history after a wall-clock stall.
@@ -231,7 +240,7 @@ void frame(u64 number) {
         const bool available = !f355::input::liveReplay.verifying() && (wheelOut || f355::wheel::inputReady(mix));
         const auto signal=forceTrace.record(forceOut,number,ms,f355::device::ram(),RAM_SIZE,
             available,mix ? &*mix : nullptr);
-        if (automaticSkip && !wheelOut && f355::wheel::forceEnabled())
+        if (automaticSkip && !wheelOut && f355::wheel::hasForceBackend())
             f355::wheel::publishForce(signal,mix);
     }
     if (f355::wheel::mode == f355::wheel::Mode::precision) f355::wheel::steering.scanout();

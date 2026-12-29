@@ -91,8 +91,7 @@ struct Launcher {
             view.scanned = true;
             if (wheel::live) {
                 view.devices.list.push_back(wheel::activeDevice());
-                view.sessionFeedback = wheel::forceEnabled();
-                view.tuning = view.sessionFeedback;
+                view.tuning = draft.wheelChoice.feedback;
             }
 #endif
         } else if (needsImport(home)) page = firstRun;
@@ -380,7 +379,12 @@ struct Launcher {
         case Setting::enableForce: {
             const auto& wheels = panel.wheelPanel;
             const auto* d = wheels.shown(draft.wheelChoice);
-            if (playing || !d || !d->usable) break;
+            if (!d || !d->usable) break;
+            if (playing) {
+                if (command==Setting::enableForce && d->supportsFeedback())
+                    draft.wheelChoice.feedback = !draft.wheelChoice.feedback;
+                break;
+            }
             const bool active = wheels.devices.selected(draft.wheelChoice)==d;
             draft.selectWheel(home/"settings.ini",*d);
             if (command==Setting::useWheel) draft.wheelChoice.enabled = !active;
