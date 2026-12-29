@@ -121,7 +121,8 @@ void init() {
             fputc('\n',wheelOut);
         }
         const char* trace=nowide::getenv("F355_VIRTUAL_FORCE");
-        if (trace && !strcmp(trace,"1") && (wheelOut || (automaticSkip && f355::wheel::live))) {
+        if (((trace && !strcmp(trace,"1")) || f355::wheel::forceEnabled())
+            && (wheelOut || (automaticSkip && f355::wheel::live))) {
             forceOut=nowide::fopen((directory+"/virtual-force.csv").c_str(),"wbx");
             if (!forceOut) throw f355::Error("Cannot open virtual force trace");
             forceTrace.header(forceOut);
@@ -220,16 +221,20 @@ void frame(u64 number) {
 #endif
     if (!enabled || closed) return;
 #ifdef F355_MACHINE
-    if (f355::wheel::mode == f355::wheel::Mode::precision) f355::wheel::steering.scanout();
     if (wheelOut) wheelFrame(number);
     if (forceOut) {
         // Scripted runs have a deterministic clock and no device. Live
         // diagnostics also discard history after a wall-clock stall.
         const u64 ms=wheelOut ? number*1000/60 : std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
-        forceTrace.record(forceOut,number,ms,f355::device::ram(),RAM_SIZE,
-            !f355::input::liveReplay.verifying() && (wheelOut || f355::wheel::inputReady()));
+        std::optional<f355::wheel::force::Mix> mix;
+        const bool available = !f355::input::liveReplay.verifying() && (wheelOut || f355::wheel::inputReady(mix));
+        const auto signal=forceTrace.record(forceOut,number,ms,f355::device::ram(),RAM_SIZE,
+            available,mix ? &*mix : nullptr);
+        if (automaticSkip && !wheelOut && f355::wheel::forceEnabled())
+            f355::wheel::publishForce(signal,mix);
     }
+    if (f355::wheel::mode == f355::wheel::Mode::precision) f355::wheel::steering.scanout();
 #endif
     if (next<actions.size() && actions[next].frame==number) {
         const Action a=actions[next++]; current=a;

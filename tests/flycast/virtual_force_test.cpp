@@ -77,6 +77,72 @@ static void dynamics(int sign) {
     check(!step().impact);
 }
 
+static void drivingMix(int sign) {
+    for (int level : {0,50,100}) {
+        Model model;
+        Mix mix{0,level,level};
+        Sample s;
+        auto step = [&] { ++s.tick; return model.update(s, s.tick * 17, &mix); };
+        s.kph = 90;
+        zero(step(),"prime");
+        s.steering = sign*8192;
+        const float damping = -.08f*sign*(level/100.f);
+        check(step().damping==damping && !step().damping);
+        s.steering = 0;
+        check(step().damping==-damping);
+        s.kph = 50;
+        s.contact = 0x20;
+        s.counter = 30;
+        s.angle = sign*7000;
+        auto r = step();
+        check(r.hit && r.collision && r.impact==-.15f*sign*(level/100.f));
+        mix.impact = 0;
+        check(!step().impact);
+        mix.damping = -1;
+        zero(step(),"invalid");
+    }
+}
+
+static void protection(int sign) {
+    Model model;
+    Sample s;
+    auto step = [&] { ++s.tick; return model.update(s, s.tick * 17); };
+    s.kph = 90;
+    s.steering = sign * 27000;
+    s.front[0] = s.front[1] = {-480.f * sign, 320, .13f, 900};
+    zero(step(), "prime");
+    auto r = step();
+    check(!r.relief && r.output == -.2f * sign);
+    s.front[0].slip = s.front[1].slip = std::int16_t(2500 * sign);
+    r = step();
+    check(r.relief == .25f && r.output == -.15f * sign);
+    s.steering *= -1;
+    check(!step().relief); // restoring a slide
+    s.steering *= -1;
+    s.kph = 76;
+    check(!step().collision);
+    s.kph -= 15;
+    s.front[0].lateral = s.front[1].lateral = -3600.f * sign;
+    r = step();
+    check(r.collision && !r.hit && !r.impact && !r.clipped && std::abs(r.target) > 1);
+    for (int i = 1; i < Model::impactTicks; ++i) {
+        r = step();
+        check(r.collision && std::abs(r.output) <= .30f && std::abs(r.guarded) < .30f);
+    }
+    check(!step().collision);
+    s.counter = 30;
+    s.contact = 0x20;
+    s.angle = 0;
+    r = step();
+    check(r.collision && !r.hit && std::abs(r.output) <= .30f);
+    s.front[0].lateral = s.front[1].lateral = 3600.f * sign;
+    check(step().output == 0); // discard previous direction
+    check(step().output == Model::impactStep * sign);
+    zero(model.stop("reset"), "reset");
+    zero(step(), "prime");
+    check(!step().collision);
+}
+
 static void discontinuities() {
     Model model;
     Sample s;
@@ -110,6 +176,36 @@ static void discontinuities() {
     s.kph = 60;
     s.steering = -32768;
     zero(model.update(s, 302), "invalid");
+}
+
+static void roadFeel() {
+    RoadFeel road;
+    Sample s;
+    Result r{"active"};
+    auto tick = [&](int speed,int left,int right,bool controlled=true) {
+        s.kph=speed;
+        s.front[0].load=float(left);
+        s.front[1].load=float(right);
+        Signal signal{0,0,0,controlled};
+        road.apply(signal,s,r);
+        return signal;
+    };
+    check(!tick(90,400,400).roadDip);
+    check(!tick(90,600,600).roadDip);
+    check(tick(90,600,200).roadDip==60);
+    check(!tick(90,200,600).roadDip);
+    check(!tick(90,400,400,false).roadDip);
+    check(!tick(29,454,206).impactDip);
+    r.collision=true;
+    auto impact=tick(9,489,175);
+    check(impact.impactDip==100 && !impact.roadDip);
+    for (int i=0;i<19;++i) check(!tick(12,323,228).impactDip);
+    check(tick(2,326,241).impactDip==50);
+    tick(0,0,0,false);
+    tick(95,550,400);
+    r.hit=true;
+    check(!tick(60,900,0).impactDip);
+    check(!tick(60,0,900).roadDip);
 }
 
 static void sampling() {
@@ -149,8 +245,13 @@ static void sampling() {
 }
 
 int main() {
+    drivingMix(1);
+    drivingMix(-1);
     dynamics(1);
     dynamics(-1);
+    protection(1);
+    protection(-1);
     discontinuities();
     sampling();
+    roadFeel();
 }

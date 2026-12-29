@@ -95,13 +95,18 @@ static void testWheel() {
     steering.complete(true);
     constexpr unsigned player = 0x0c2a40e0;
     check(steering.refine(player,0) == 61); // next packet arrived mid-tick
+    check(steering.controlled(61) && !steering.controlled(-61));
     steering.scanout();
+    check(!steering.controlled(61));
     check(steering.refine(player,-258) == -61);
+    check(steering.controlled(-61));
     check(steering.refine(player,1234) == 1234 && steering.refine(player+1,-258) == -258);
+    check(!steering.controlled(1234));
     steering.queue(0);
     steering.complete(false);
     steering.scanout();
     check(steering.refine(player,-258) == -61);
+    check(!steering.controlled(-61)); // retained input is never fresh feedback
     int last = -32766;
     for (int v=-32768; v<=32767; ++v) {
         steering.queue(v);

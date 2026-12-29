@@ -3,6 +3,7 @@
 #ifdef F355_MACHINE
 #include "../../machine/clock.h"
 #include "../../machine/registers.h"
+#include "../../input/wheel_windows.h"
 #endif
 #include "f355_device.h"
 #include "f355_trace.h"
@@ -257,7 +258,7 @@ void frame()
         emu.getSh4Executor()->Stop();
 #endif
 #endif
-        stop.store(true);
+        requestStop();
     }
 }
 
@@ -281,7 +282,12 @@ void exception(u32 pc, u32 event, bool interrupt)
 }
 
 bool stopRequested() { return stop.load(); }
-void requestStop() { stop.store(true); }
+void requestStop() {
+#ifdef F355_MACHINE
+    f355::wheel::disarm();
+#endif
+    stop.store(true);
+}
 // Called with the emulation thread stopped after restoring a replay.
 void endAfter(u64 count) { maxFrames = frames + count; }
 

@@ -38,8 +38,10 @@ the file. With no file or `Mode=Off` the standard pad path stays active.
   settings. Session recording and quick slots are disabled in wheel mode
   until their formats carry device identity and pending inputs.
 * The [Windows reader](../src/runtime/input/wheel_windows.cpp) matches
-  a single combined device by decimal VID, PID and button count. It uses
-  shared foreground access and does not send effects. The probe's D1
+  a single combined device by decimal VID, PID and button count. By
+  default it uses shared foreground access and sends no effects. The
+  [experimental force backend](#directinput-force-feedback) requires
+  separate opt-in and manual arming. The probe's D1
   number is deliberately absent from the profile. Release controls and
   centre the wheel after focus returns. A fresh neutral interval guards
   against the DD1's initial midpoint readings. Buffered button edges keep
@@ -697,7 +699,7 @@ tyre state remains open. See `verification.json`, `maple.json`,
 ### Stage 1 · Virtual force feedback
 
 The [model](../src/runtime/input/virtual_force.h) produces a signed number
-from −1 (left) to +1 (right). The only output is a
+from −1 (left) to +1 (right). In recording mode the only output is a
 [CSV trace](../src/runtime/input/force_trace.h). There is no device
 effect, torque calibration or change to the steering command. The model
 uses the command consumed by the car, so it follows the game's input
@@ -763,6 +765,240 @@ the rate limit. Output peaked one tick later, then softened to −0.250
 and +0.250 by 4625. The pause check was silent from 4462 through 4561,
 primed at 4562 and resumed at 4563. Check clean laps, kerbs, opposing
 cars, in-game replays and a live wheel trace before tuning for hardware.
+
+### Long Beach tuning
+
+The DD1 recording from 28 December contains 10,143 consecutive active
+samples. The largest force came three ticks after a slow wall contact.
+Removing the pulse alone lowered the peak from 83% to 82%. Two further
+events dropped 30 km/h in one tick with no wall flag. The driver reported
+contact with other cars. The log cannot identify the other objects.
+
+* A new wall flag with counter 30, or a drop of at least 15 km/h in one
+  tick, starts 12 ticks of protection. Above 24% magnitude, compress the
+  excess towards a ceiling of 30%. Limit changes to 12 percentage points
+  per tick during that window. Drop residual force immediately if it
+  would exceed the ceiling or carry the wrong sign through a reversal.
+  A speed drop by itself never generates a pulse.
+* To make understeer clearer, approximate the loss of steering trail with
+  a smooth reduction in resistance from 5° to 12° of mean absolute front
+  slip. The reduction reaches 25% at 60 km/h and a quarter lock or more.
+  Fade it out towards centre and below 60 km/h, reaching zero at 30 km/h.
+  Leave forces that help unwind a slide alone. The existing tyre response
+  factor stays in the game's force calculation.
+* The CSV keeps the sum in `target`. The extra columns report the
+  fraction of resistance removed (`relief`), the protection window
+  (`collision`), the softened target (`guarded`) and whether the player
+  consumed a fresh Precision command matching the car (`controlled`).
+  The latter checks input routing. Scripted Precision checks can set this
+  field but have no access to the live output worker.
+
+Replaying the saved samples through the revised C++ model changed 75
+outputs by more than 0.000001. Peak virtual forces in the first three
+event windows fell from 83.0%, 37.0% and 44.9% to 29.7%, 18.6% and 26.8%.
+At the next wall contact the sharpest reversal went from 32.5 to 12
+percentage points per tick. From frames 10597 to 10647 resistance went
+from 22.9% to 15.5% as front slip rose from 5.85° to 13.50°. See the
+private comparison in `private/recomp/static-v1/wheel-rig/virtual-force-v2/long-beach.html`.
+
+### DirectInput force feedback
+
+**Experimental, off by default.** The [recording launcher](../tools/input/F355-Record-Force.cmd)
+always disables device output. With the existing Precision profile,
+use this launcher first. Check `cache/last/wheel-input.txt` for the
+selected axis, actuator flag, finite constant force support, auto-centre
+readback and zero signed gain. Check the force CSV for a sustained run
+of controlled samples. This inspection does not acquire exclusive access,
+change auto-centre or create an effect.
+
+The [Windows backend](../src/runtime/input/direct_force.h) uses the same
+device and axis as steering. For supervised development the following
+keys live in the existing `[Wheel]` section. This example leaves gain at
+zero. Use a normal launch for device work. Restart after editing.
+
+```ini
+ForceFeedback=DirectInput
+ForceGain=0
+ForceDirection=Normal
+ForceLimit=2
+```
+
+* `ForceFeedback=Off` or an absent key disables the backend. A nonzero
+  `ForceGain` requires an explicit `Normal` or `Reverse` polarity. On the
+  [tested DD1](test-plan.md#wheel-and-pedals) positive DirectInput magnitude
+  moved X left and negative moved X right. The model defines positive
+  as right, so this adapter and base need `Reverse`. Verify other devices
+  separately. Gain is an integer from 0 to 100. Zero in the profile disables
+  output. Manual profiles keep `ForceLimit` (1–100%, default 2% for
+  compatibility). Set it to 100 to use the full range. The DD1 driving
+  launcher starts disarmed at gain 5 and uses the full ±10,000 range.
+  The game never adjusts base strength.
+* The [driving controller](../src/runtime/input/force_drive.h) requests
+  `round(model / 0.30 × signed_gain × 100)` before saturation, road
+  cues and the rise limit. The fixed reference covers sustained loads
+  around 0.28 in Long Beach. A model value of 0.15 at gain 40 requests
+  2,000 units before polarity. Peaks above 0.30 can request a higher
+  percentage than the gain setting. At each fresh tick magnitude can grow
+  by at most `10 × gain` units. At gain 100 a full-scale step takes ten
+  updates (about 167 ms). Reductions and stops take effect immediately.
+  Command percentages describe software output. Torque is unmeasured.
+* **Ctrl+F7** requests arming at rest on the grid with centred wheel,
+  pedals released and a fresh player command. Press it again to disarm.
+  **F8** locks force off until restart. Keep the hardware stop accessible.
+  Arm starts at zero. The first device command needs another simulation
+  tick. Sign changes pass through zero.
+* Only the input worker opens the actuator. It switches to exclusive
+  foreground access, saves and disables auto-centre if necessary, and
+  checks the reported [effect duration](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee416616%28v%3Dvs.85%29).
+  Each new sample can [restart](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee417952%28v%3Dvs.85%29)
+  a single 40 ms constant force. Polling never extends an old sample.
+  At 50 ms without a fresh update the worker disarms independently of
+  game progress. Disarming stops, unloads and releases the effect. After
+  the first arm the reader keeps exclusive foreground input across menus
+  and race finishes. Arming again creates a fresh zero effect. The reader
+  unacquires the wheel and restores the original auto-centre setting when
+  it exits, including on focus loss or game exit. Driver faults lock
+  output off and retire the reader.
+* A missing player or fresh command, pause, loss of focus or input,
+  skipped tick, F10, strict stop or exit cancels output. Reconnection
+  and resume require deliberate re-arming. Checks and recording playback
+  bypass wheel configuration. Wheel quick slots remain disabled.
+
+All five scripted Motegi runs matched the earlier wheel and input CSVs
+byte for byte with strict native execution and no instruction fallback.
+The [fake driver checks](../tests/flycast/force_output_test.cpp) exercise
+command limits, missed ticks, expiry requests, stop and recovery paths.
+The DD1 has passed isolated polarity and six-second continuous tests.
+Physical expiry under stalls and in-game feedback still need validation.
+
+An early Long Beach replay ran 10,143 active ticks through the original
+2% controller with a fake device. It assumed 60 Hz,
+neutral at setup and valid player control because the original capture
+predates the control witness. The replay reproduced the revised model
+within 0.000001. At signed gain −5 the median absolute command at
+30 km/h or more was 34/10,000, the 95th percentile 104/10,000 and
+the peak 175/10,000. No command hit the 200-unit cap. At gain −2 the
+peak was 70/10,000. These results describe command scaling only.
+
+### DD1 live test (Stage 3A)
+
+Use the [standalone tester](../tools/input/README.md#live-3a) with the
+game closed. This isolates repeated force commands from car telemetry.
+The [test signal](../tools/input/dd1_live.h) combines displacement from
+centre and velocity from successive X readings. The spring subtracts
+128 counts from the absolute displacement with a floor of zero. Damping
+saturates at one centre-to-lock distance per second. Each term opposes
+its input. Only the DD1 mapping reverses the right-positive target.
+
+The tester sends the synthetic signal through the game's link, output
+controller and DirectInput adapter at 60 Hz. Each run needs a new arm
+and trigger and lasts at most six seconds. A separate thread draws the
+latest snapshot. An unresponsive display, missed tick, lost input or
+unexpected effect status stops the run. The [hardware checklist](test-plan.md#wheel-and-pedals)
+remains open until the DD1 confirms feel and stop behaviour.
+
+### In-game driving (Stage 3B)
+
+The [DD1 drive launcher](../tools/input/README.md#in-game-dd1-drive-stage-3b)
+selects a session-only [driving configuration](../src/runtime/input/force_drive.h)
+for the verified DD1 X/Y/Rz mapping. It requires Precision, rejects a
+concurrent pulse request, checks device gain and actuator state on open,
+then checks reported playback against the preceding command on each new
+driving frame. A mismatch locks output off. With other profiles, choose
+gain, direction and limit explicitly in `wheel.ini` after verifying the
+device. The model and rate limits are shared.
+
+**F6** cycles through gain, road (50%), impact (50%) and damping (20%).
+The highlighted value changes by five percentage points with `[` or `]`
+and by one with Ctrl held. All range from 0 to 100%. Zero gain disarms.
+Adjustments retain polarity and never re-arm the motor. They expire on
+exit. Live damping opposes steering motion at all speeds, reaching at
+most 0.08 model units at 100%. Impact scales the directional wall cue
+and speed-loss unloading. Collision protection stays active at zero.
+Scripted and recording-only runs retain the original low-speed damping.
+
+The bar shows the last signed device command. **CLIP** stays red for
+450 ms after an out-of-range request, even if the rise limit further
+reduced that command. A manual ceiling below full range shows as **CAP**.
+
+The input worker publishes up to 108,000 rows to a preallocated buffer.
+A separate writer flushes `force-commands.csv` every 250 ms and at exit.
+Shutdown requests a stop before joining the CPU. The window services
+sent Win32 messages while joining the reader. Check the stop row at the
+finish even if the game remains open. On exit check `Wheel input released 1`
+in `wheel-input.txt` and `window closed` in `wheel-exit.txt`. The latter
+records the shutdown stages. Join driving rows
+to `virtual-force.csv` by `frame`. `ms` is the worker's steady-clock
+sample time, `x` is signed wheel input and `model` is the normalised
+right-positive signal. `signed_gain` includes device polarity. `limit`
+and `di_command` use DirectInput units. Compare `requested` before
+saturation with `target` after saturation and unloading, and `di_command`
+after rate limiting. `clipped` and `rate_limited` track these separately.
+The three `_pct` columns record the effect settings. `written=1` marks a successful
+command including a transition to zero. `playing_before=-1` means the
+status was unavailable or unchecked. A stop or fault marks the end of
+a stream and can share its final frame number. Check `wheel-input.txt`
+for the reason, any release failure and the count of dropped rows.
+
+The experimental [road cues](../src/runtime/input/force_trace.h) use
+changes in the difference between front tyre loads. Above 120 load units
+per tick at 30 km/h or more, request a short reduction of up to 30%
+with a five-tick cooldown. A loss of at least 10 km/h in
+one tick with no wall counter requests up to 50% unloading,
+with a twelve-tick cooldown. These are proxies for rough surfaces and
+impacts. The trace cannot identify a particular kerb or another car.
+`road_dip` (0–60) and `impact_dip` (0–100) are detector levels. The
+percentages above apply with their respective controls at 100%. Neither
+cue adds a steering direction or creates a force from zero.
+
+### DD1 stationary pulse
+
+The [test launcher](../tools/input/README.md#dd1-stationary-pulse) sets
+`F355_DD1_MINIMUM=1` for one launch. It suppresses driving forces and
+requires the measured DD1 Precision profile with steering on X.
+`F355_VIRTUAL_FORCE=1` still takes precedence and prevents motor output.
+
+1. Power down before removing the Torque Key. Keep clear during start-up
+   calibration. Confirm reduced torque, low base FF strength and a physical
+   stop within reach. See the [DD1 guide](https://assets.fanatec.com/fanatec-pwa/image/upload/downloads-prod/pdfs/P-WB-DD1-QG-EN_Print_02.pdf).
+2. Start Championship at Motegi. Stay at 0 km/h on the live grid. Centre
+   steering and release pedals, paddles and buttons. Press **Ctrl+F7**
+   once and release both keys. Arming at zero may change auto-centre.
+   Look for the prompt at the bottom centre of the display.
+   **F8** locks output off. Use the physical stop for unexpected motion.
+3. Only after seeing **DD1 armed at zero** press **F6** once within
+   15 seconds. The next fresh stationary tick permits one 40 ms request
+   at −20/10,000 DirectInput units. No further pulse is allowed after
+   the attempt. Exit with **Esc** even if nothing was perceptible.
+
+The worker checks effect status without renewing the pulse. It stops
+and releases on observed expiry, a fault, loss of eligibility or a
+60 ms observation limit. Check the log for writes, peak, playback and
+observed end. These are driver reports. Record the direction and any
+residual pull separately. Hardware torque and expiry remain unverified.
+
+Creating the zero effect can occupy the input worker for several game
+ticks. The [first attempt](test-plan.md#wheel-and-pedals) disarmed after
+three. During setup the game still checks every published tick. The
+worker must return within 100 ms of the initial sample, read the
+controls again and observe the next consecutive stationary tick before
+announcing readiness. The 50 ms signal freshness check still applies.
+F6 pressed before the foreground loop takes the prompt is discarded.
+The log includes setup duration, stop reason and key counts on exit.
+
+The [second launcher](../tools/input/F355-DD1-2pct.cmd) selects the
+fixed `F355_DD1_MINIMUM=2pct` step (−200/10,000 for 40 ms). The same
+stationary checks, explicit F6, timeout and lockout apply. The worker
+reads device gain and [actuator state](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee417664%28v%3Dvs.85%29)
+at setup and again before writing. Failed queries, disabled or invalid
+readings block the pulse. The DD1 also reports STOPPED alone at idle.
+[DirectInput](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee417902%28v%3Dvs.85%29)
+permits both actuator flags to be absent. The adapter accepts this
+specific idle response. It never enables actuators or changes device gain.
+The worker buffers raw X samples from 100 ms before to 250 ms after
+the write attempt. The log records milliseconds relative to the call
+and raw X counts on release. Driver calls can leave sampling gaps.
+This captures movement without measuring torque.
 
 ### Before enabling motors
 

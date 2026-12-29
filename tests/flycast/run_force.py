@@ -24,6 +24,7 @@ def verify_force(folder, case, hits):
     require(len(rows) == len(wheel) + 1 and rows[-1]["state"] == "end", "Incomplete force trace")
     require([r["frame"] for r in rows if r["hit"]] == hits, "Unexpected impact edges")
     previous = 0
+    protected_until = 0
     for frame, r in enumerate(rows, 1):
         require(r["frame"] == frame and all(math.isfinite(v) for k, v in r.items() if k != "state"),
                 f"Bad force sample at {frame}")
@@ -33,6 +34,8 @@ def verify_force(folder, case, hits):
         if frame == len(rows):
             expected = "end"
         require(r["state"] == expected, f"Unexpected state at {frame}: {r['state']}")
+        require(bool(r["controlled"]) == (expected == "active" and case != "wall"),
+                f"Unexpected Precision command witness at {frame}")
         if expected != "active":
             require(r["output"] == r["target"] == 0, f"Nonzero stop at {frame}")
         else:
@@ -44,10 +47,22 @@ def verify_force(folder, case, hits):
                 require(struct.pack("<f", r[key]) == struct.pack("<I", int(w[key])),
                         f"Wrong front tyre at {frame}")
             target = sum(r[k] for k in ("tyre", "centre", "damping", "impact"))
-            require(abs(r["target"] - target) < 1e-6 and not r["clipped"] and abs(target) <= 1,
+            require(abs(r["target"] - target) < 1e-6 and not r["clipped"] and abs(r["guarded"]) <= 1,
                     f"Clipped or incorrect mix at {frame}")
-            delta = max(-.375, min(.375, target - previous))
-            require(abs(r["output"] - previous - delta) < 1e-6, f"Unexpected slew at {frame}")
+            if r["hit"] or rows[frame-2]["kph"] - r["kph"] >= 15:
+                protected_until = frame + 12
+            protected = frame < protected_until
+            require(protected == bool(r["collision"]), f"Incorrect protection window at {frame}")
+            if protected and abs(target) > .24:
+                excess = abs(target) - .24
+                target = math.copysign(.24 + .06 * excess / (.06 + excess), target)
+            require(abs(target - r["guarded"]) < 1e-6, f"Incorrect collision guard at {frame}")
+            step = .12 if protected else .375
+            output = max(previous - step, min(previous + step, target))
+            if protected:
+                output = 0 if output * target <= 0 else max(-.30, min(.30, output))
+            require(abs(r["output"] - output) < 1e-6, f"Unexpected slew at {frame}")
+            require(0 <= r["relief"] <= .25, f"Excessive understeer relief at {frame}")
             require(bool(r["impact"]) == any(h <= frame < h + 4 for h in hits),
                     f"Unexpected impact duration at {frame}")
             if r["hit"]:
@@ -67,7 +82,9 @@ def verify_force(folder, case, hits):
         require(sign * output(4452) < -.15 and sign * output(4472) > .25
                 and sign * output(4512) < -.25, "Turn-in or reversal")
         require(sign * output(4532) > .1 and abs(output(4552)) < .01, "Release or recovery")
-        require(sign * output(4603) < -.50 and -.30 < sign * output(4625) < -.20,
+        require(sign * output(4603) < -.50 and -.25 < sign * output(4625) < -.18
+                and rows[4602]["relief"] == 0 and rows[4639]["relief"] > .20
+                and -.20 < sign * output(4640) < -.15,
                 "Expected steering to lighten with front slip")
     if case == "force-pause":
         require(output(4461) < 0 and output(4563) < 0, "Missing resistance either side of pause")

@@ -506,6 +506,209 @@ install passed file and system checks. The [first Motegi drive](wheel-support.md
 established a DD1 baseline with Precision and SEN 540°. The checks below
 remain open until all their steps have been verified.
 
+**DD1 capability check `6404c5d6` · 28 Dec 2026.** The read-only
+[DirectInput check](wheel-support.md#directinput-force-feedback) found
+the steering actuator on X (offset 0), constant force with duration,
+static and dynamic parameter masks `0x3ed`, and auto-centre enabled.
+Gain was zero. The game exited after 1,442 scanouts, before live player
+input. No effects were created. See the private capture
+`wheel-rig/dd1-preflight-20261228-203758/`. WH09 and WH10 remain open.
+
+**DD1 stationary test `f95644d4` · 28 Dec 2026.** Five attempts at
+ticks 5106, 5293, 5553, 5632 and 5661 opened the effect at zero. Each
+disarmed three ticks later with zero force writes. The car stayed at
+0 km/h, steering was −213, both pedals read zero and player control
+was valid throughout those intervals. See the private capture
+`wheel-rig/dd1-minimum-20261228-205013/`. The first build did not log
+setup duration or F6. Simulating the three-tick gap during setup
+reproduced the stop. With the corrected controller each 90-frame
+window passed a simulated hold, trigger and stop at nominal 60 Hz.
+
+**DD1 stationary retest `add7e7df` · 28 Dec 2026.** Setup took 48 ms
+at tick 2905. The game armed at 2908 and accepted one of four F6
+keypresses. It sent one −20/10,000 constant-force request for 40 ms.
+The driver reported playing, then stopped at the 46 ms observation.
+Output locked off at tick 3168. From ticks 2800 through 3235 the game
+reported −188 steering and 0 km/h. The driver at the rig felt nothing.
+This confirms software playback reporting and lockout only. Physical
+strength, direction and stop behaviour remain open under WH09. See
+`wheel-rig/dd1-minimum-20261228-205902/`.
+
+**DD1 2% attempt `4d99ff70` · 28 Dec 2026.** The gain read succeeded
+at 10,000. State 2 meant STOPPED with both optional actuator flags
+absent. The old positive-flag check blocked setup at tick 2853 after
+48 ms. Zero writes. See `wheel-rig/dd1-step-20261228-211111/`.
+Use the [standalone DD1 test](../tools/input/README.md#standalone-dd1-test)
+for the next hardware check. Game-specific interlocks still need WH09.
+
+**DD1 standalone v1 `e988b6c3` · 28 Dec 2026.** The driver at the rig
+felt a gentle movement. Both checks returned gain 10,000 and state 2.
+One −200/10,000 request for 40 ms played. The tester observed playback
+end at 43 ms. All 41 pre-trigger X samples were 32,771. X first increased
+at 25 ms and was +20 counts relative to baseline at 43 ms (right).
+No samples between 43 and 94 ms during device release. X crossed back
+through baseline at 107 ms and reached −46 counts at 155 ms. This is
+steering displacement, not measured motor torque. Verify initial motion
+with the opposite sign before enabling continuous feedback. The private
+log and plot are in `wheel-rig/dd1-standalone/`. WH09 remains open.
+
+**DD1 standalone v2 `d9f26e83` · 28 Dec 2026.** The
+[standalone tester](../tools/input/README.md#standalone-dd1-test)
+supports alternating pulses with fresh arming, adjustable magnitude
+and duration, and two overlaid traces. The fake device passed repeated
+opposite requests, cooldown, cancellation, focus loss, stop and release
+failures, and bounds checks. An offscreen replay of the v1 readings
+recovered +4 at 25 ms, the −46 to +20 range and the 51 ms gap.
+
+**DD1 v2 physical session · 28 Dec 2026, 21:34:58.** All four attempts
+issued one 40 ms request. The driver reported playback then completion
+each time. The largest interval between steering readings was 6 ms.
+Values below are changes in raw X counts from each pulse's own baseline.
+
+| Request | Command | First change | Peak in requested direction | End first observed |
+| --- | ---: | ---: | ---: | ---: |
+| Left 2% | +200 | −5 at 21 ms | −133 at 104 ms | 56 ms |
+| Right 2% | −200 | +4 at 23 ms | +62 at 71 ms | 57 ms |
+| Right 4% | −400 | +4 at 17 ms | +195 at 86 ms | 53 ms |
+| Left 4% | +400 | −5 at 23 ms | −287 at 122 ms | 56 ms |
+
+Initial motion verifies the sign on this DD1. Both right pulses returned
+past baseline. The four baselines drifted from 32,742 to 32,630. These
+single trials cannot establish directional torque differences. End times
+are status observations. WH09 still needs repeated updates and stop tests.
+See the private `wheel-rig/dd1-standalone/DD1-test-20261228-213458-924.txt`,
+`DD1-four-pulses.png` and `DD1-213458-analysis.json`.
+
+**DD1 standalone v3 `1ae691b6` · Stage 3A · 29 Dec 2026.** The initial
+[live test](../tools/input/README.md#live-3a) stopped at sample 38 during
+redraws. Rendering now runs separately. An early poll after a late tick
+waits for a new reading at least 12 ms after the last sample. The final
+three offscreen runs each took 360 samples in six seconds, issued 341
+nonzero requests, reversed four times and stopped. Maximum gaps were
+19, 23 and 20 ms. The second run deferred one early poll. Freezing the
+display stopped simulated output. All 34 native checks passed.
+
+**DD1 physical Stage 3A · 29 Dec 2026, 09:05:51.** Two runs with 1%
+centring completed all 360 samples each, first with 0.25% damping and
+then without. The driver felt a gentle, smooth pull, could distinguish
+the damping and reported no judder or lingering force after expiry.
+The tester recorded 291 and 297 nonzero writes, peaks of 105 and 114
+units, 14–19 ms intervals and zero final commands. All 720 pre-update
+playback observations matched. See the private log under
+`wheel-rig/dd1-standalone/DD1-test-20261229-090551-054.txt`. This
+confirms timed stops. Physical F8, manual disarm and stall tests remain
+open under WH09.
+
+**DD1 driving build `aad544bf` · Stage 3B · 29 Dec 2026.** The
+[launcher](../tools/input/README.md#in-game-dd1-drive-stage-3b) uses
+gain 5, reversed direction and an initial 2% command limit. All 34 native
+checks and machine, graphics and sound checks passed. With a fake
+wheel the [driving controller](../src/runtime/input/force_drive.h)
+processed the 10,143 active Long Beach ticks, including 48 protected
+collision ticks. It made 9,616 writes including zero transitions,
+reversed 92 times and finished at zero. At 30 km/h and above the median,
+95th percentile and peak were 34, 104 and 175 units respectively. This
+replay assumed a 60 Hz clock and live player control. The original run
+predates the control witness. Physical in-game feedback remains open.
+
+The five scripted Motegi checks ran with strict native execution and no
+game instruction fallback. Input, wheel and virtual force traces matched
+the retained v2 references byte for byte. See the private
+`recomp/static-v1/virtual-force-t_4biwih/verification.json` for hashes.
+Replaying these traces separately through a fake wheel disarmed at pause
+frame 4462 and stayed off after resume. The pad-only wall run never
+armed. An isolated launcher check verified the DD1 mapping guard,
+recording override, gain controls, disarmed limit edits and F8 lockout
+without starting a device worker.
+
+**Long Beach DD1 `aad544bf` · 29 Dec 2026, 09:34:49.** The device
+armed at gain 7, limit 200, tick 3299. The driver raised gain to 10,
+reported little force and had to end the process after Esc hung.
+The private `wheel-rig/dd1-drive-20261229-093449/` contains 5,473
+consecutive complete controlled samples from tick 3299 through 8771.
+The command file was still empty. Neither actual writes nor the point
+where shutdown stalled can be recovered from this run. At frames 8598
+and 8618 speed fell from 29 to 9 and 12 to 2 km/h with no wall event.
+
+**Revised drive `737bece6`.** All 34 checks passed including a simulated
+synchronous driver callback during shutdown. The strict Motegi pause
+check matched the retained input, wheel and force CSVs with zero
+instruction fallback. A local Esc trial with an unmatched wheel ID
+exited in 282 ms and completed the exit log. Replaying the partial lap
+at gain/limit pairs 10/4, 15/4, 20/6, 30/8 and 40/10 through a fake
+device gave peak commands 272, 400, 531, 776 and 1,000. Each detected
+14 road-load changes and two speed losses. Verify cue timing, feel,
+in-session logging and Esc with the physical base before closing WH09
+or WH10.
+
+**Long Beach DD1 `737bece6` · 29 Dec 2026, 09:55:30.** The rig recorded
+7,357 driving ticks (frames 3527–10883), 7,257 successful writes and no
+dropped rows. Esc completed. Gain reached 40 and the peak command stayed
+at 400. The driver reported no useful feedback. The private evidence is
+under `wheel-rig/dd1-drive-20261229-095530/`.
+
+**Full-range drive `e3a1c6d0`.** The same Long Beach physics samples
+were replayed through the live mix, normalisation and a simulated device
+at 60 Hz. The 0.55 trial reference gave a peak of 5,397 at gain 100.
+The three largest loads occurred on consecutive frames, well above
+the sustained cornering loads. A fixed 0.30 reference gave the following
+absolute commands across all 7,357 driving ticks, including slow sections.
+Clipping counts requests exceeding ±10,000 before the rise limit.
+
+| Gain | Median | 95th percentile | Peak | Clipped ticks |
+| ---: | ---: | ---: | ---: | ---: |
+| 5% | 90 | 347 | 484 | 0 |
+| 10% | 180 | 693 | 967 | 0 |
+| 20% | 359 | 1,386 | 1,934 | 0 |
+| 40% | 719 | 2,772 | 3,869 | 0 |
+| 100% | 1,796 | 6,931 | 9,671 | 3 |
+
+That trace contained 37 road cues and no speed-loss cues. The earlier
+partial run produced 14 road cues and two speed-loss cues. Both simulated
+devices ended at zero. All 34 native tests and the machine, graphics and
+sound checks passed. A launcher probe verified the four controls, HUD
+state, recording override, zero-gain disarm and F8 lockout. A local
+unmatched-device run closed in 235 ms after Esc. Measured shaft torque,
+direction under load, cue timing and physical stop behaviour remain open.
+
+**Three-lap Long Beach DD1 run, 29 Dec 2026, 10:29:36.** See private
+`wheel-rig/dd1-drive-20261229-102936/`. The rig wrote 13,800 consecutive
+driving rows with 13,760 successful commands and no playback mismatches.
+At gain 85 (10,504 samples), absolute commands had a median of 2,567,
+95th percentile of 5,881 and peak of 8,073. Only three requests clipped.
+On straights (≥60 km/h, absolute steering below 1,500) the median was
+208 and there were no road cues. With ≥6,500 steering counts at ≥50 km/h
+the median was 4,749. The driver liked the last-lap contact response.
+At frame 15602 speed fell from 122 to 113 km/h. The tyre term changed
+sign and the device command went from +4,594 through zero to −2,550.
+Neither the wall kick nor the speed-loss cue fired.
+
+At frame 18212 control ended normally after the flag. There was no
+corresponding stop row. The CPU returned after 52 ms on exit. In the
+`e3a1c6d0` dump the main thread waited for the reader. The reader's
+return address at executable offset `0x1e5134` follows the call through
+device vtable offset `0x38` (`IDirectInputDevice8W::Acquire`) at the end
+of `DirectForce::close(true)`. A DirectInput worker waited to enter a
+critical section. The blocked acquisition predated the exit request.
+
+**Finish-line fix `195fd769`.** Separate effect removal from device
+release. All 34 checks passed, including two simulated races on one
+foreground acquisition, failed stop, lockout and final auto-centre
+restoration. Replaying the recorded model outputs and gain schedule
+matched all 13,800 commands and stopped at zero. Recomputing the model
+from the raw CSV differed by one command unit at frame 16937 near a
+rounding threshold. A local unmatched-device Esc check took 360 ms.
+
+**DD1 finish-line retest, 29 Dec 2026, 12:46:09.** Three laps of Long
+Beach followed by Enter and Esc passed on `195fd769`. The trace recorded
+14,394 consecutive driving ticks, 14,361 writes and zero playback
+mismatches. After frame 18651 the effect stopped and the game continued
+for 164 inactive frames. Wheel release succeeded and shutdown took 252 ms.
+At gain 95, 16 of 13,620 requests clipped and six commands reached full
+scale. The driver liked the weight but reported weak kerb and straight
+detail. Of 4,108 fast straight samples only four triggered the road cue.
+See private `wheel-rig/dd1-drive-20261229-124609/`.
+
 | ID | Scenario and expected result | Tested | Evidence or notes |
 | --- | --- | --- | --- |
 | WH01 | Bind the DD1, Porsche rim with Endurance Module and base-connected V3 pedals. Verify centre, both locks, pedal release and overlap. |  | [DD1 probe](wheel-support.md#dd1-input-test) · Porsche, SEN Auto. Pedals independent, overlap confirmed. Partial steering sweeps only. Verify both locks and compare with the Fanatec App in game. |

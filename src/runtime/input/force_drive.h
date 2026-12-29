@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include "force_output.h"
+#include "virtual_force.h"
+#include <atomic>
+#include <memory>
+
+namespace f355::wheel::force {
+
+struct Tuning {
+    int gain = 0;
+    bool reverse = false;
+    int ceiling = Output::maxPeak;
+    Mix mix;
+    enum Control { Gain, Road, Impact, Damping, Count };
+    Control selected = Gain;
+
+    int signedGain() const { return reverse ? -gain : gain; }
+    bool valid() const {
+        return gain>=0 && gain<=Output::maxGain && ceiling>=100
+            && ceiling<=Output::maxPeak && ceiling%100==0 && mix.valid();
+    }
+    void cycle() { selected = Control((selected+1)%Count); }
+    bool adjust(bool fine, int delta) {
+        if (delta != -1 && delta != 1) return false;
+        int* values[] = {&gain,&mix.road,&mix.impact,&mix.damping};
+        auto& value = *values[selected];
+        value = std::clamp(value + (fine ? 1 : 5)*delta,0,100);
+        return true;
+    }
+};
+
+// Fixed across tracks and laps. Sustained Long Beach loads reached 0.28.
+// Scale before saturation so reducing gain can recover clipped detail.
+struct Demand {
+    static constexpr float reference = .30f;
+    int requested = 0, target = 0, rise = 0;
+    bool clipped = false;
+
+    static Demand map(const Signal& s, const Tuning& t) {
+        Demand d;
+        if (!t.valid() || !s.fresh(s.time)) return d;
+        d.requested = int(std::lround(s.value / reference * (100 * t.signedGain())));
+        d.target = std::clamp(d.requested,-t.ceiling,t.ceiling);
+        d.clipped = d.target != d.requested;
+        // The two cues are mutually exclusive. Unload by up to 30% for
+        // rough surfaces or 50% for a speed loss. Never invent a direction.
+        const int amount = s.roadDip*t.mix.road + s.impactDip*t.mix.impact;
+        d.target -= d.target * amount / 20000;
+        // Ten fresh ticks from zero to the gain-scaled reference level.
+        d.rise = 10 * t.gain;
+        return d;
+    }
+};
+
+inline Tuning drivingSettings(bool precision, bool recording, bool pulse, bool dd1Profile,
+                              std::string_view trial, std::wstring_view backend, std::wstring_view gain,
+                              std::wstring_view direction, std::wstring_view limit) {
+    if (recording) return {};
+    if (!trial.empty() && trial != "0") {
+        if (trial != "1" || !dd1Profile || !precision || pulse)
+            throw std::runtime_error("Live DD1 test requires the verified Precision profile and no pulse test");
+        return {5,true};
+    }
+    if (pulse) return {};
+    const auto value = configuredGain(precision,false,backend,gain,direction);
+    if (!value) return {};
+    return {std::abs(value),value<0,100*percentage(limit,100,"wheel.ini: ForceLimit must be 1 to 100")};
+}
+
+// One producer, one reader. Publish immutable rows only after filling them.
+// No file I/O, allocations or waiting for disk on the DirectInput thread.
+struct DriveTrace {
+    struct Row {
+        std::uint64_t frame, ms;
+        std::uint32_t tick;
+        int x;
+        float model;
+        Tuning tuning;
+        int command, playing;
+        const char* event;
+        bool written;
+        int roadDip, impactDip;
+        Demand demand;
+        bool limited;
+    };
+    std::unique_ptr<Row[]> rows;
+    std::atomic<unsigned> count{0};
+    unsigned saved = 0;
+    unsigned dropped = 0;
+    static constexpr unsigned capacity = 60*60*30;
+    void prepare() { rows.reset(new Row[capacity]); }
+    void append(const Row& row) {
+        const unsigned i = count.load(std::memory_order_relaxed);
+        if (i==capacity) { ++dropped; return; }
+        rows[i] = row;
+        count.store(i+1,std::memory_order_release);
+    }
+    static void header(std::ostream& out) {
+        out << "frame,tick,ms,x,model,signed_gain,limit,di_command,written,playing_before,road_dip,impact_dip,"
+               "road_pct,impact_pct,damping_pct,requested,target,clipped,rate_limited,event" << std::endl;
+    }
+    void flush(std::ostream& out) {
+        const unsigned end = count.load(std::memory_order_acquire);
+        if (end==saved) return;
+        for (; saved<end; ++saved) {
+            const auto& r = rows[saved];
+            out << r.frame << ',' << r.tick << ',' << r.ms << ',' << r.x << ',' << r.model << ','
+                << r.tuning.signedGain() << ',' << r.tuning.ceiling << ',' << r.command << ',' << r.written
+                << ',' << r.playing << ',' << r.roadDip << ',' << r.impactDip << ','
+                << r.tuning.mix.road << ',' << r.tuning.mix.impact << ',' << r.tuning.mix.damping << ','
+                << r.demand.requested << ',' << r.demand.target << ',' << r.demand.clipped << ','
+                << r.limited << ',' << r.event << '\n';
+        }
+        out.flush();
+    }
+};
+
+// Record the adapter result only after a successful driver call. A failed
+// release is a fault, never evidence that the wheel reached zero torque.
+struct Drive {
+    std::uint64_t frame = 0;
+    std::uint32_t tick = 0;
+    bool active = false;
+    std::uint64_t clipUntil = 0;
+    template<class Device>
+    Event service(Output& output, Device& device, const Link& link, std::uint64_t now,
+                  bool neutral, int x, Tuning tuning, bool verifyPlayback, DriveTrace& trace) {
+        const auto& s = link.latest;
+        const bool next = link.requested && (!active || frame != s.frame);
+        const int prior = output.command();
+        const Demand demand = Demand::map(s,tuning);
+        int playing = -1;
+        Event event;
+        if (link.requested && !tuning.valid())
+            event = output.stop(device,true,"invalid tuning");
+        else if (link.requested && !tuning.gain)
+            event = output.stop(device,false,"zero gain");
+        else if (next && verifyPlayback && output.armed() && s.fresh(now) &&
+            (playing = device.playing()) != int(prior!=0))
+            event = output.stop(device,true,"unexpected effect status");
+        else
+            event = output.serviceTarget(device,link,now,neutral,demand.target,demand.rise);
+        if (next) {
+            active = true;
+            frame = s.frame;
+            tick = s.tick;
+        }
+        if (!next && event==Event::none) return event;
+        const bool stopped = event==Event::stopped || event==Event::fault;
+        const bool driving = output.armed() && event!=Event::armed;
+        if (stopped) { active = false; clipUntil = 0; }
+        if (driving && demand.clipped) clipUntil = now+450;
+        const int command = output.command();
+        const char* label = event==Event::fault ? "fault" : stopped ? "stop" :
+            event==Event::armed ? "armed" : output.armed() ? "drive" : "setup";
+        trace.append({frame,now,tick,x,s.value,tuning,command,playing,label,
+                      !stopped && (prior!=0 || command!=0),s.roadDip,s.impactDip,
+                      driving ? demand : Demand{},driving && command!=demand.target});
+        return event;
+    }
+};
+} // namespace f355::wheel::force

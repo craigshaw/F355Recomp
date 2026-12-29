@@ -4,6 +4,8 @@
 #include "types.h"
 #include "../../app/desktop.h"
 #include "../../presentation/view.h"
+#include "../../presentation/force_meter.h"
+#include <cstdio>
 #include "ui/imgui_driver.h"
 #include "ui/mainui.h"
 #include "wsi/context.h"
@@ -183,11 +185,42 @@ void gui_updateStyle() {
     io.FontGlobalScale = std::max(1.f, settings.display.dpi / 96.f);
 }
 
+static void drawForceMeter(const f355::presentation::ForceMeter& m, const ImVec2& display) {
+    if (!m.visible) return;
+    const auto draw = ImGui::GetForegroundDrawList();
+    const float h = std::min(display.x/34.f, std::clamp(display.y/72.f,14.f,24.f));
+    const float centre = display.x*.5f, half = 15.f*h, y = h*.8f;
+    const auto teal = IM_COL32(78,227,190,255), red = IM_COL32(255,93,88,255);
+    const auto gold = IM_COL32(255,201,86,255);
+    const auto colour = m.clipped ? red : m.armed ? teal : gold;
+    draw->AddRectFilled({centre-half-h*.6f,y-h*.35f},{centre+half+h*.6f,y+1.8f*h},
+                        IM_COL32(14,17,23,224),h*.28f);
+    char text[36];
+    std::snprintf(text,sizeof(text),"%s %3d%%",m.clipped ? "CLIP" : m.armed ? "FFB" : "OFF",
+                  (std::abs(m.command)+50)/100);
+    if (m.limit<100 && !m.clipped)
+        std::snprintf(text,sizeof(text),"%s %d%%",m.armed ? "CAP" : "OFF",m.limit);
+    auto label = [&](float offset, ImU32 tint) {
+        draw->AddText(ImGui::GetFont(),h,{centre-half+offset*h,y},tint,text);
+    };
+    label(0,colour);
+    constexpr const char* names[] = {"GAIN","ROAD","IMPACT","DAMP"};
+    for (int i=0;i<4;++i) {
+        std::snprintf(text,sizeof(text),"%s %d%%",names[i],m.percent[i]);
+        label(5.4f+6.3f*i,i==m.selected ? gold : IM_COL32_WHITE);
+    }
+    const float bar = y+1.25f*h, end = centre + half*m.command/10000.f;
+    draw->AddRectFilled({centre-half,bar},{centre+half,bar+h*.2f},IM_COL32(86,95,109,255));
+    draw->AddRectFilled({std::min(centre,end),bar},{std::max(centre,end),bar+h*.2f},colour);
+    draw->AddLine({centre,bar-h*.1f},{centre,bar+h*.3f},IM_COL32_WHITE,2.f);
+}
+
 void gui_display_osd() {
     imguiDriver->newFrame();
     auto& io = ImGui::GetIO();
     io.DisplaySize = ImVec2(float(settings.display.width), float(settings.display.height));
     ImGui::NewFrame();
+    drawForceMeter(f355::presentation::forceMeter,io.DisplaySize);
     {
         if (const auto notice = f355::desktop::currentNotice(); !notice.empty()) {
             const auto text = notice.c_str();

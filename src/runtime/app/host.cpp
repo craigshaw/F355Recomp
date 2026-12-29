@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstdio>
 #include <future>
+#include <fstream>
 namespace {
 bool checking, showCounter, settingsRequested, screenshotRequested;
 void displayCounter(bool enabled) {
@@ -90,6 +91,20 @@ extern "C" int SDLCALL f355Event(SDL_Event* e) {
 #ifdef F355_MACHINE
         if (f355::wheel::live && e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_FOCUS_LOST)
             f355::wheel::reset();
+        if (f355::wheel::forceEnabled() && e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_F8)
+            f355::wheel::disarm(true);
+        if (!checking && f355::wheel::forceEnabled() && e->type == SDL_KEYDOWN && !e->key.repeat
+            && e->key.keysym.sym == SDLK_F7 && (e->key.keysym.mod & KMOD_CTRL)) {
+            f355::wheel::toggleForce();
+            continue;
+        }
+        if (!checking && f355::wheel::forceEnabled() && e->type == SDL_KEYDOWN && !e->key.repeat
+            && !(e->key.keysym.mod & (KMOD_ALT | KMOD_SHIFT | KMOD_GUI))
+            && (e->key.keysym.sym==SDLK_LEFTBRACKET || e->key.keysym.sym==SDLK_RIGHTBRACKET)) {
+            f355::wheel::adjustForce((e->key.keysym.mod & KMOD_CTRL)!=0,
+                                     e->key.keysym.sym==SDLK_RIGHTBRACKET ? 1 : -1);
+            continue;
+        }
 #endif
         if (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) {
             if (!checking && e->type == SDL_KEYDOWN && !e->key.repeat && e->key.keysym.sym == SDLK_ESCAPE) {
@@ -100,8 +115,12 @@ extern "C" int SDLCALL f355Event(SDL_Event* e) {
                 !(e->key.keysym.mod & (KMOD_ALT | KMOD_CTRL | KMOD_SHIFT | KMOD_GUI))) {
                 if (e->key.keysym.sym == SDLK_f) displayCounter(!showCounter);
 #ifdef F355_MACHINE
+                if (e->key.keysym.sym == SDLK_F6) f355::wheel::forceFunctionKey();
                 if (e->key.keysym.sym == SDLK_F9) screenshotRequested = true;
-                if (e->key.keysym.sym == SDLK_F10) settingsRequested = true;
+                if (e->key.keysym.sym == SDLK_F10) {
+                    f355::wheel::disarm();
+                    settingsRequested = true;
+                }
                 if (f355::wheel::live && (e->key.keysym.sym == SDLK_F11 || e->key.keysym.sym == SDLK_F12)) {
                     f355::graphics::notify("Quick slots unavailable during wheel tests", 3000);
                     continue;
@@ -221,7 +240,8 @@ void runDesktop(const Desktop& options, const SessionPaths& paths, const Setting
         std::future<void> screenshot;
         while (!f355trace::stopRequested() && display::pump()) {
             if (player && wheel::live) {
-                if (auto message = wheel::notice()) graphics::notify(message, 4000);
+                int durationMs;
+                if (auto message = wheel::notice(durationMs)) graphics::notify(message, durationMs);
             }
             if (screenshotRequested || screenshot.valid()) pumpScreenshot(screenshot);
             if (settingsRequested && player) {
@@ -236,11 +256,23 @@ void runDesktop(const Desktop& options, const SessionPaths& paths, const Setting
     }
     // Join the CPU before releasing the renderer. VRAM protection must
     // remain available until the PVR has been torn down.
+    wheel::beginShutdown();
+    std::ofstream exitLog;
+    if (player && wheel::live) exitLog.open(paths.run / "wheel-exit.txt");
+    auto mark = [&](const char* text) {
+        if (exitLog.is_open()) exitLog << SDL_GetTicks() << " " << text << std::endl;
+    };
+    mark("wheel stop requested, stopping CPU");
     cleanup([] { session.stop(); });
+    mark("CPU stop returned, joining input");
     if (wheel::live) cleanup(wheel::stop);
+    mark("input stop returned, ending display");
     cleanup(display::end);
+    mark("ending session");
     cleanup([] { session.term(); });
+    mark("closing window");
     cleanup(display::close);
+    mark("window closed");
     if (failure) std::rethrow_exception(failure);
 }
 } // namespace f355::app
