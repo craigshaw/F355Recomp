@@ -2,7 +2,7 @@
 #pragma once
 #include "../input/controller.h"
 #include "../input/wheel_devices.h"
-#include "../input/wheel_monitor.h"
+#include "rim_editor.h"
 #include <vector>
 
 namespace f355::app::ui {
@@ -14,11 +14,13 @@ struct WheelPanel {
     bool scanned = false;
     WheelTab tab = WheelTab::device;
     wheel::MonitorFrame frame;
+    RimEditor rim;
     int editing = -1;
     wheel::RangeCapture range;
     bool rangeSet = false;
 
     void edit(int axis = -1) {
+        rim = {};
         editing = axis;
         range = {};
         rangeSet = false;

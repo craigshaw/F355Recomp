@@ -31,6 +31,8 @@ std::thread worker;
 std::mutex lock;
 Feed feed;
 Calibration calibration;
+RimButtons buttonsForRim;
+std::wstring rimName;
 bool hardwareReverse = false;
 std::atomic<bool> running{false};
 std::atomic<unsigned> epoch{0};
@@ -263,6 +265,7 @@ class LiveMonitor final : public Monitor {
         if (!source.setup(owner,selected.mapping) || FAILED(dev->GetCapabilities(&caps)) ||
             closing || FAILED(dev->Acquire())) return;
         MonitorFrame frame;
+        bool hatHeld[4]{};
         while (!closing && GetForegroundWindow()==owner && SUCCEEDED(dev->Poll())) {
             unsigned lastPress = 0;
             if (source.buffered) {
@@ -272,13 +275,19 @@ class LiveMonitor final : public Monitor {
                 for (DWORD i=0;i<count;++i) {
                     const auto& e = events[i];
                     if (e.dwOfs>=DIJOFS_BUTTON(0) && e.dwOfs<DIJOFS_BUTTON(128) && (e.dwData&0x80))
-                        lastPress = e.dwOfs-DIJOFS_BUTTON(0)+1;
+                        MonitorFrame::record(lastPress,e.dwOfs-DIJOFS_BUTTON(0)+1);
+                    if (e.dwOfs>=DIJOFS_POV(0) && e.dwOfs<=DIJOFS_POV(3)) {
+                        const auto index=unsigned((e.dwOfs-DIJOFS_POV(0))/sizeof(DWORD));
+                        if (!hatHeld[index]) MonitorFrame::record(lastPress,MonitorFrame::cardinal(index,e.dwData));
+                        hatHeld[index]=e.dwData<36000;
+                    }
                 }
             }
             DIJOYSTATE2 raw{};
             if (FAILED(dev->GetDeviceState(sizeof(raw),&raw))) break;
             const std::uint32_t hats[]{raw.rgdwPOV[0],raw.rgdwPOV[1],raw.rgdwPOV[2],raw.rgdwPOV[3]};
             frame.sample(source.mapping,rawAxes(raw).data(),raw.rgbButtons,caps.dwButtons,hats,caps.dwPOVs,lastPress);
+            for (unsigned i=0;i<frame.hatCount;++i) hatHeld[i]=frame.hats[i]!=0;
             publish(frame);
             Sleep(8);
         }
@@ -316,14 +325,12 @@ public:
 };
 
 struct Reader : WheelSource {
-    bool held[128]{};
-    void change(unsigned index, bool down) {
-        if (down && !held[index]) {
-            const unsigned key = config.button(index+1);
-            if (key) feed.press(key);
-            if (key == input::Up || key == input::Down) ++pulls;
-        }
-        held[index] = down;
+    RimInput rim;
+    void button(unsigned index, bool down) {
+        if (rim.change(index+1,down,buttonsForRim,feed)) ++pulls;
+    }
+    void hat(unsigned index, unsigned angle) {
+        if (rim.hat(index,angle,buttonsForRim,feed)) ++pulls;
     }
     bool sample(unsigned generation) {
         if (FAILED(device->Poll())) return false;
@@ -342,24 +349,24 @@ struct Reader : WheelSource {
         std::lock_guard<std::mutex> guard(lock);
         if (suspended || generation != epoch || GetForegroundWindow() != window) return false;
         ++reads;
+        rim.context(lastDrivingFrame.load()!=0,feed);
         sync |= !feed.ready;
         if (!sync) {
             for (DWORD i=0; i<count; ++i) {
                 const auto& e = events[i];
                 if (e.dwOfs >= DIJOFS_BUTTON(0) && e.dwOfs < DIJOFS_BUTTON(128))
-                    change(e.dwOfs - DIJOFS_BUTTON(0), (e.dwData & 0x80)!=0);
+                    button(e.dwOfs - DIJOFS_BUTTON(0), (e.dwData & 0x80)!=0);
+                else if (e.dwOfs>=DIJOFS_POV(0) && e.dwOfs<=DIJOFS_POV(3))
+                    hat((e.dwOfs-DIJOFS_POV(0))/sizeof(DWORD),e.dwData);
             }
         }
-        unsigned buttons = 0;
-        for (unsigned i=0; i<128; ++i) {
-            if (sync) change(i, (raw.rgbButtons[i]&0x80)!=0);
-            if (held[i]) buttons |= config.button(i+1);
-        }
-        // Shifts are queued edges. A held paddle cannot repeat, but must
-        // be physically released to re-arm after loss of input.
-        if (feed.ready) buttons &= ~(input::Up | input::Down);
-        const auto axes = mapping.sample(values.data(), buttons, raw.rgdwPOV[0]);
+        if (sync)
+            for (unsigned i=0;i<128;++i) button(i,(raw.rgbButtons[i]&0x80)!=0);
+        for (unsigned i=0;i<currentDevice.hats;++i) hat(i,raw.rgdwPOV[i]);
+        // The selected layout has already mapped the hats.
+        const auto axes = mapping.sample(values.data(),rim.buttons(buttonsForRim,feed.ready),0xffffffff);
         if (resumePending) {
+            rim.blocked=rim.held;
             if (!feed.resume(axes,now,calibration)) return true;
             resumePending = false;
             logFile << "Settings resumed throttle " << feed.last.throttle << " brake " << feed.last.brake
@@ -417,10 +424,20 @@ void capture() {
                 // One snapshot per acquisition, including a return from F10.
                 // Keep formatting and file I/O outside the sampling loop.
                 Calibration applied;
+                RimButtons layout;
+                std::wstring name;
                 {
                     std::lock_guard<std::mutex> guard(lock);
                     applied = calibration;
+                    layout = buttonsForRim;
+                    name = rimName;
                 }
+                logFile << "Rim profile ";
+                if (name.empty()) logFile << "(original)";
+                else for (auto ch : name) logFile << static_cast<char>(ch); // validated ASCII
+                for (int i=0;i<RimButtons::count;++i)
+                    logFile << ' ' << RimButtons::labels[i] << '=' << layout.codes[2*i] << '/' << layout.codes[2*i+1];
+                logFile << '\n';
                 const char* names[]{"Steering","Throttle","Brake"};
                 for (int i=0;i<3;++i) {
                     const auto& a = applied.axes[i];
@@ -458,6 +475,11 @@ void capture() {
                     logFile << "Wheel input released " << released << std::endl;
                     if (!released) stopFeedback(true);
                 }
+                logFile << "Rim presses";
+                for (int i=0;i<RimButtons::count;++i)
+                    logFile << ' ' << RimButtons::labels[i] << '=' << reader.rim.presses[2*i]
+                            << '/' << reader.rim.presses[2*i+1];
+                logFile << std::endl;
                 // Releasing the device for F10 or a focus change is normal.
                 // Discovery reports an actual missing device separately.
                 invalidate(Status::waiting);
@@ -549,6 +571,7 @@ BOOL CALLBACK scanDevice(const DIDEVICEINSTANCEW* info, void* context) {
     Device d;
     if (!d.identify(vid,pid,caps.dwButtons,GET_DIDEVICE_TYPE(info->dwDevType)==DI8DEVTYPE_DRIVING,
                     hw.mode,hw.mapping)) return DIENUM_CONTINUE;
+    d.hats = std::min(4u,unsigned(caps.dwPOVs));
     d.id = deviceId(info->guidInstance,product.dwData,caps.dwButtons);
     d.name = info->tszProductName;
     if (d.name.empty()) d.name = L"DirectInput wheel";
@@ -622,6 +645,7 @@ void configure(const std::filesystem::path& ini, const Preferences& preferences,
         config = hw.mapping;
         currentDevice.name = L"Wheel test profile";
         currentDevice.mapping = config;
+        currentDevice.hats = 1;
         currentDevice.mode = mode;
         currentDevice.usable = currentDevice.legacy = true;
         useManual = true;
@@ -669,6 +693,8 @@ void applyPreferences(const Preferences& preferences, bool enable) {
     std::lock_guard<std::mutex> guard(lock);
     showMeter = preferences.overlay;
     calibration = preferences.calibration;
+    buttonsForRim = preferences.rims.buttons(RimButtons::defaults(config,currentDevice.hats));
+    rimName = preferences.rims.list.empty() ? L"" : preferences.rims.name();
     if (!driving) return;
     // Transform force back to the physical axis when the player reverses steering.
     tuning.reverse = calibration.axes[0].inverted(hardwareReverse);
@@ -859,8 +885,7 @@ input::State read() {
     // Discard taps collected during the scripted intro or a stalled game.
     static std::uint64_t previous = 0;
     if (!previous || now - previous > 250) {
-        feed.count = feed.pressed = 0;
-        feed.releasing = false;
+        feed.discardButtons();
     }
     if (!previous) firstLive = true;
     previous = now;

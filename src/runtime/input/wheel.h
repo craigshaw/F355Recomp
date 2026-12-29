@@ -17,11 +17,6 @@ struct Profile {
     bool matches(unsigned vid, unsigned pid, unsigned count) const {
         return vendor == vid && product == pid && (!buttons || buttons == count);
     }
-    unsigned button(unsigned index) const {
-        return !index ? 0 : index == down ? input::Down : index == up ? input::Up :
-               index == confirm ? input::A : index == back ? input::B :
-               index == start ? input::Start : 0;
-    }
 };
 
 struct Axis {
@@ -67,6 +62,10 @@ struct Feed {
     bool releasing = false;
 
     void clear() { *this = {}; }
+    void discardButtons() {
+        count = pressed = last.buttons = 0;
+        releasing = false;
+    }
     void press(unsigned key) {
         if (!ready) return;
         if (key == input::Up || key == input::Down) {

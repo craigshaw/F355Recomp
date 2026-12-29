@@ -42,8 +42,8 @@ reader before opening Settings. It keeps the active profile selected.
   inverted throttle Y and inverted brake Z. All three axes must be on the
   same device. This layout assumes no paddle numbers or motor polarity.
   Existing custom profiles can supply other mappings. Each selected
-  device has its own calibration. Separate USB pedals and per-rim
-  button layouts are still planned.
+  device has its own calibration and named button layouts. Binding
+  pedals on a separate USB device is still planned.
 * Each selection is bound to the DirectInput instance GUID, VID, PID and
   button count. When the usable 108-button DD1 is present, the launcher
   hides its unusable 63-button companion unless explicitly mapped.
@@ -107,6 +107,54 @@ values. Raw monitors show device counts. Live previews use the draft,
 and gameplay uses the saved mapping after the normal F10 handoff.
 Each acquisition logs the applied ranges, trims and direction relative
 to the profile in `wheel-input.txt`, including on return from F10.
+
+### Named rim profiles
+
+The [Buttons page](playing.md#button-mapping-and-rim-profiles) edits
+up to 16 layouts per selected device, each with a unique name of up to
+24 printable ASCII characters excluding comma, vertical bar and double
+quote. The active index and layouts share one `RimProfiles` value in
+the base's settings section. A malformed list falls back to the device
+preset. Calibration, gain and feedback permission stay with the base.
+Pick the rim manually. The DirectInput identity identifies the base
+interface and does not reliably distinguish attached rims.
+
+The [button mapper](../src/runtime/input/wheel_rims.h) uses 1–128 for
+numbered buttons and 129–144 for the four cardinal directions of up to
+four hats, clockwise from up. Zero clears a binding. The `v3:` format
+stores two equivalent slots for each of nine actions. Each physical
+control can appear in only one slot. D-pad Up and Down share Dreamcast
+bits with Shift up and Shift down, but use independent bindings.
+
+The first 4B.3 layouts import their menu controls and dedicated shifts.
+Distinct driving bindings for A, B and Start become alternates. Menu
+bindings take priority in a conflict. In paired `v2:` layouts a hat
+direction goes to navigation and a numbered button goes to shifting.
+For two controls of the same kind, primary goes to navigation and
+secondary to shifting. Conversion is written only on save.
+
+| Control | Menus | Driving (Type A) |
+| --- | --- | --- |
+| A | Confirm | Toggle selected assist |
+| B | Back | Select next assist |
+| Start | Start | Pause |
+| D-pad Up / Down | Navigate vertically | Inactive |
+| D-pad Left / Right | Navigate horizontally | Original horizontal inputs |
+| Shift up / down | Inactive | Shift via Dreamcast Up / Down |
+
+A context change drops queued edges and suppresses held controls until
+release. D-pad Up and Down repeat normally in menus. Both shift slots
+use the paddle queue to retain short taps and prevent repeated shifts.
+Settings suspends the game reader and never forwards capture presses
+into the race. The Windows shortcuts remain keyboard-only.
+
+The game still controls which assists and shifts are available. In the
+retained `shift-wheel-fine` Intermediate run, A at frames 4650 and 4780
+turned SC off then on. B at 4900 moved the red selection line to TC.
+The game's own Type B changes the layout. The mapper does not change
+the game's device setting. Each acquisition writes the applied layout
+to `wheel-input.txt` and each release reports primary/secondary press counts.
+Those counts measure reader events, not successful in-game shifts.
 
 ## First playable build
 
@@ -436,8 +484,8 @@ on both paths. This decay was already visible at the input record before
 the car's pedal copies. Compare it with a faster release in a separate
 trial. Avoid extra filtering in the Windows input layer.
 
-**Paddles and menus.** Bind right paddle to Up and left paddle to Down
-for default wheel Type A while driving. Check alternatives when the
+**Paddles and menus.** Bind the right paddle to Shift up and the left
+paddle to Shift down for default wheel Type A. Check alternatives when the
 player changes the layout. The reference masks X and Y. Bytes 63 and 191
 asserted Left and Right respectively, while 64 and 190 did neither.
 Check accidental menu movement and duplicate direction events before
@@ -546,20 +594,12 @@ resolution, compare its HID reports before adding another backend.
   `input::State`. Keep physical samples out of the gamepad dead zone and
   trigger conversion. No Flycast core includes or vendor runtime required.
 
-### Planned binding and layouts
+### Planned axis binding
 
-1. Bind paddles, Start, confirm, back, navigation and assists. Verify
-   in-game actions with each layout. Support named rim layouts sharing
-   the base and pedal calibration.
-2. Offer **Bind by moving** for separate USB pedals and alternate axes.
-   Detect inverted axes and check repeatable full-brake pressure. Only
-   offer combined-axis splitting on legacy sets, with an explanation
-   that they cannot report both pedals together.
-
-Follow the existing [F10 save and cancel behaviour](playing.md#driving).
-Apply calibration edits while paused. A change to the controller presented
-at boot takes effect next launch. If the base cannot identify the rim
-reliably, provide an explicit layout selector. Leave clutch, H-pattern
+Offer **Bind by moving** for separate USB pedals and alternate axes.
+Detect inverted axes and check repeatable full-brake pressure. Only
+offer combined-axis splitting on legacy sets, with an explanation
+that they cannot report both pedals together. Leave clutch, H-pattern
 selection and pedal vibration for later evidence of suitable game signals.
 
 ## First drive on the DD1

@@ -31,6 +31,7 @@ struct Device {
     Profile mapping;
     Mode mode = Mode::precision;
     bool legacy = false, manualForce = false, usable = false, force = false;
+    unsigned hats = 0;
     bool dd1() const { return mode==Mode::precision && dd1Mapping(mapping); }
     bool supportsFeedback() const {
         return usable && force && mode==Mode::precision && (manualForce || dd1());

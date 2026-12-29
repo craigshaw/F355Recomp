@@ -134,6 +134,15 @@ struct Launcher {
         const bool live = wheels.frame.status==wheel::MonitorFrame::Status::live;
         const bool ready = wheels.range.ready(), capturing = wheels.range.active();
         wheels.sample(frame,GetTickCount64());
+        if (wheels.rim.mode==RimEditor::listen) {
+            const int slot=wheels.rim.slot;
+            const auto base=wheel::RimButtons::defaults(d->mapping,d->hats);
+            if (wheels.rim.capture(frame,draft.steeringWheel.rims,base)) {
+                resetFocus(sections()+WheelPanel::tabCount(*d,true)+
+                           (wheels.rim.mode==RimEditor::mapping ? 5+slot : 0));
+                return;
+            }
+        }
         if (live!=(frame.status==wheel::MonitorFrame::Status::live) || capturing!=wheels.range.active())
             resetFocus(sections()+int(wheels.tab));
         else if (changed || ready!=wheels.range.ready()) refresh();
@@ -214,7 +223,7 @@ struct Launcher {
         DestroyWindow(window);
     }
     void leaveSettings(bool apply) {
-        if (apply && panel.wheelPanel.range.active()) return;
+        if (apply && (panel.wheelPanel.range.active() || panel.wheelPanel.rim.pending())) return;
         if (apply) {
             try {
                 // Pin a unique legacy profile only on an explicit save.
@@ -238,6 +247,10 @@ struct Launcher {
     }
     void back() {
         auto& wheels = panel.wheelPanel;
+        if (page==preferences && section==Section::wheel && wheels.rim.mode!=RimEditor::mapping) {
+            setting(Setting::rimAction,RimEditor::cancel);
+            return;
+        }
         if (page==preferences && section==Section::wheel && wheels.editing>=0) {
             if (wheels.range.active()) wheels.range = {};
             else wheels.edit();
@@ -453,9 +466,34 @@ struct Launcher {
         }
         case Setting::wheelOverlay: draft.steeringWheel.overlay = !draft.steeringWheel.overlay; break;
         case Setting::resetWheel: {
-            const auto calibration = draft.steeringWheel.calibration;
-            draft.steeringWheel = {};
-            draft.steeringWheel.calibration = calibration;
+            auto& w = draft.steeringWheel;
+            const wheel::Preferences defaults;
+            w.gain = defaults.gain;
+            w.mix = defaults.mix;
+            w.overlay = defaults.overlay;
+            break;
+        }
+        case Setting::rimAction: {
+            auto& wheels=panel.wheelPanel;
+            auto& editor=wheels.rim;
+            const auto* d=wheels.shown(draft.wheelChoice);
+            if (!d || (!playing && d!=wheels.devices.selected(draft.wheelChoice)) ||
+                wheels.tab!=WheelTab::buttons || wheels.frame.status!=wheel::MonitorFrame::Status::live) break;
+            auto serial=wheels.frame.presses;
+#ifdef F355_MACHINE
+            // Don't bind a press delivered between the last timer tick and the click.
+            if (monitor && value<wheel::RimButtons::slots) serial=monitor->read().presses;
+#endif
+            const int row=editor.slot;
+            editor.command(value,draft.steeringWheel.rims,
+                           wheel::RimButtons::defaults(d->mapping,d->hats),serial);
+            int target=sections()+WheelPanel::tabCount(*d,true);
+            if (editor.naming()) ++target;
+            else if (editor.mode==RimEditor::mapping) {
+                if (row>=0) target+=5+row;
+                else if (value==RimEditor::next) ++target;
+            }
+            resetFocus(target);
             break;
         }
         case Setting::editAxis: {
@@ -836,6 +874,7 @@ struct Launcher {
 
     void key(int vk) {
         if (vk == VK_ESCAPE) { back(); return; }
+        if (panel.wheelPanel.rim.naming() && (vk==VK_SPACE || vk==VK_BACK)) return;
         if (capture >= 0) {
             if (bindable(vk)) {
                 draft.bind(capture,vk);
@@ -1064,6 +1103,11 @@ struct Launcher {
             }
             break;
         case WM_CHAR:
+            if (page==preferences && section==Section::wheel && panel.wheelPanel.rim.naming()) {
+                panel.wheelPanel.rim.type(wchar_t(wp));
+                refresh();
+                return 0;
+            }
             if (page == firstRun && intro.step == Step::driver && focus == 0 && wp >= 32) {
                 intro.type(wchar_t(wp));
                 refresh();

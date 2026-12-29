@@ -59,7 +59,7 @@ struct SettingsView {
                          inputPage, open, choose, test, deadZone, sensitivity, throttleDead, brakeDead,
                          wheelPage, browseWheel, useWheel, enableForce, wheelGain, road, kerb, impact,
                          damping, wheelOverlay, resetWheel, editAxis, captureRange, cancelRange,
-                         resetAxis, invertAxis, innerZone, outerZone,
+                         resetAxis, invertAxis, innerZone, outerZone, rimAction,
                          volume, mute, full, skip, record, cancel, save };
     static constexpr ARGB background = 0xff17191d, rail = 0xff0b0e10, chip = charcoal;
     static constexpr int left = 307, right = 1082, span = right-left;
@@ -629,8 +629,17 @@ struct SettingsView {
             const auto calibration = active ? draft.steeringWheel.calibration : wheel::Calibration{};
             auto frame = panel.frame;
             frame.mapped = calibration.apply(frame.mapped);
-            WheelView view{c,*device,frame,calibration,active};
+            const auto base = wheel::RimButtons::defaults(device->mapping,device->hats);
+            const auto& rims = draft.steeringWheel.rims;
+            const auto layout = active ? rims.buttons(base) : base;
+            WheelView view{c,*device,frame,calibration,active,layout};
             const bool edit = active && frame.status==wheel::MonitorFrame::Status::live;
+            if (edit && tab==WheelTab::buttons) {
+                if (panel.rim.mode!=RimEditor::test)
+                    return RimView{c,panel.rim,rims,frame,layout,device->name,
+                        [&](RectF r,int op){return add(r,Command::rimAction,op);}}.draw();
+                axisButton({900,566,182,44},Command::rimAction,RimEditor::cancel,L"Back to mapping");
+            }
             if (edit && panel.editing>=0) return calibrate(view);
             view.draw(tab);
             if (edit && tab==WheelTab::steering)
@@ -710,7 +719,8 @@ struct SettingsView {
         RectF cancel{646,654,147,56};
         c.center(L"Cancel",cancel,20,add(cancel,Command::cancel,0) ? yellow : silver);
         const bool measuring = controls.wheelPanel.range.active();
-        const auto color = measuring ? silver : add({806,654,276,56},Command::save,0) ? white : yellow;
+        const bool editingRim = controls.wheelPanel.rim.pending();
+        const auto color = measuring || editingRim ? silver : add({806,654,276,56},Command::save,0) ? white : yellow;
         auto state = c.g.Save();
         c.g.TranslateTransform(820,654);
         Matrix skew;
@@ -722,7 +732,7 @@ struct SettingsView {
         c.g.Restore(state);
         c.line(845,682,852,689,rail,3);
         c.line(852,689,866,675,rail,3);
-        c.label(measuring ? L"Calibrating" : playing ? L"Save & resume" : L"Save changes",{878,654,164,56},20,rail,true);
+        c.label(measuring ? L"Calibrating" : editingRim ? L"Editing rim" : playing ? L"Save & resume" : L"Save changes",{878,654,164,56},20,rail,true);
     }
     void draw(Bitmap& backdrop) {
         c.g.DrawImage(&backdrop,RectF(0,0,width,height));

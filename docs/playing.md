@@ -64,9 +64,9 @@ Check the inputs before saving a wheel or while paused in **F10**.
   The wheel graphic uses the cockpit's 240° sweep.
 * **Pedals** shows throttle and brake independently. Press both together
   to check overlap and release them to check that both return to zero.
-* **Buttons** highlights held buttons and keeps the last press visible,
-  including its assigned action. Try both paddles and the D-pad. Use the
-  keyboard or mouse to leave this test.
+* **Buttons** shows the current rim's Dreamcast assignments.
+  **Test inputs** shows the numbered buttons and D-pads. Press **Esc**
+  to return to the assignments. Use the mouse or keyboard on these pages.
 
 If those readings already match your wheel, leave calibration alone.
 To adjust an input, select **Calibrate** on the active wheel's **Steering**
@@ -85,6 +85,33 @@ centre or rest dead zone if the input drifts. Increase the outer dead zone
 to reach full input sooner. Use **Invert axis** if movement is backwards.
 **Done** returns to the monitor. Check the live readings, then choose
 **Save changes** or **Save & resume** to keep them for that wheel.
+
+#### Button mapping and rim profiles
+
+Open **Buttons** on the selected wheel. Choose **Rename** to name the
+first layout after your rim. **New** copies the current assignments so
+you only need to change the differences. Use the arrows beside the name
+to select a profile when you swap rims. Selection is manual. Profiles on
+the same base share steering, pedal and feedback settings.
+
+1. Select a **Primary** or **Secondary** slot for a control. Press a
+   rim button or one D-pad direction. **Unassign** clears that slot.
+   **Esc** cancels. Reusing a button prompts you to confirm a swap or move.
+2. Bind **D-pad Up** and **D-pad Down** for menu navigation. Bind
+   **Shift up** and **Shift down** separately for driving. A paddle
+   mapped to a shift won't move the menu cursor, and pressing D-pad Up
+   or Down won't change gear. Either slot works for the assigned action.
+3. Check the highlighted inputs and choose **Save changes** or, in
+   **F10**, **Save & resume**. **Cancel** drops the draft. **Reset layout**
+   restores the preset buttons on the selected rim only.
+
+The function hints assume **Options → Device Settings → Type A** in F355.
+A confirms in menus and toggles the selected assist on track. B goes
+back in menus and moves the assist cursor on track. Start also pauses.
+Available assists and shifting depend on the game mode. PC shortcuts
+stay on the keyboard.
+
+#### Feedback and driving overlay
 
 On supported setups, turn on **Force feedback** in **Wheel & pedals**.
 Check the gain shown there before driving. Use the **Force feedback**

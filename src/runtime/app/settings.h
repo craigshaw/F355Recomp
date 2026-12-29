@@ -120,6 +120,9 @@ struct Settings {
         const auto overlay = value(L"ShowWheelOverlay");
         if (overlay==L"0" || overlay==L"1") w.overlay = overlay==L"1";
         if (!wheelChoice.id.empty()) {
+            wchar_t rims[2048]{};
+            GetPrivateProfileStringW(section.c_str(),L"RimProfiles",L"",rims,static_cast<DWORD>(std::size(rims)),ini.c_str());
+            w.rims = wheel::Rims::decode(rims);
             const auto flag = value(L"ForceFeedback");
             if (!flag.empty()) wheelChoice.feedback = flag==L"1";
             for (int i=0;i<3;++i) {
@@ -244,6 +247,10 @@ struct Settings {
                 };
                 if (!id.empty()) {
                     number(L"ForceFeedback",feedback);
+                    const auto rims=w.rims.encode();
+                    require(WritePrivateProfileStringW(section.c_str(),L"RimProfiles",
+                                                       rims.empty() ? nullptr : rims.c_str(),path)!=0,
+                            "Cannot save wheel button profiles");
                     for (int i=0;i<3;++i) {
                         const auto axis = wheel::encodeAxis(w.calibration.axes[i]);
                         require(WritePrivateProfileStringW(section.c_str(),wheel::calibrationKeys[i],

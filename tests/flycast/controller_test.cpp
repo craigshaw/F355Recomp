@@ -134,11 +134,162 @@ static void testCalibration() {
     check(pedal.high==59000 && pedal.pedal(59000)==0 && pedal.pedal(3000)==65535 && pedal.reverse);
 }
 
+static void testRimButtons() {
+    using namespace f355::wheel;
+    const auto base=RimButtons::defaults(Profile{},1);
+    using R=RimButtons;
+    const int paddleUp=R::primary(R::shiftUp), paddleDown=R::primary(R::shiftDown);
+    check(base.valid() && base.codes[paddleUp]==5 && base.codes[paddleDown]==6);
+    auto map=base;
+    map.assign(R::primary(R::a),17);
+    map.assign(R::secondary(R::a),27);
+    map.assign(R::primary(R::b),18);
+    map.assign(R::primary(R::start),128);
+    check(map.valid() && map.conflict(R::primary(R::b),17)==R::primary(R::a));
+    check(map.find(17)==R::primary(R::a) && map.find(27)==R::secondary(R::a));
+    check(map.find(0)<0 && !hatControl(0,0xffffffff) && hatControl(3,27000)==144);
+
+    auto checkLayout=[&](const R& layout, bool driving) {
+        for (int slot=0;slot<R::slots;++slot) {
+            const unsigned code=layout.codes[slot];
+            if (!code) continue;
+            Feed f;
+            check(f.resume({},10));
+            RimInput reader;
+            reader.context(driving,f);
+            if (code<=128) reader.change(code,true,layout,f);
+            else reader.hat(0,(code-129)*9000,layout,f);
+            f.update({reader.buttons(layout,true)},11);
+            const auto state=f.consume(11);
+            const auto action=R::action(slot);
+            const bool ignored=driving ? action==R::up || action==R::down :
+                                         action==R::shiftUp || action==R::shiftDown;
+            check(state.buttons==(ignored ? 0 : R::keys[action]));
+            check((condition(state,0x01002009,0x01000000,3,true)[2]&65535)==(65535^state.buttons));
+            check(f.consume(12).buttons==((driving && (action==R::shiftUp || action==R::shiftDown))
+                                          ? 0 : state.buttons));
+        }
+    };
+    const auto legacy=Rims::decode(L"0|Porsche Endurance,5,6,1,2,10,7,12,4,129,131,132,130");
+    const auto paired=Rims::decode(L"v2:0|Porsche Endurance,7,0,11,0,1,0,129,5,131,6,132,0,130,0");
+    R full;
+    for (int slot=0;slot<R::slots;++slot) full.assign(slot,slot+1);
+    for (bool driving : {false,true}) {
+        checkLayout(legacy.buttons(base),driving);
+        checkLayout(paired.buttons(base),driving);
+        checkLayout(full,driving);
+    }
+
+    Feed feed;
+    check(feed.resume({},10));
+    RimInput rim;
+    auto poll=[&] {
+        feed.update({rim.buttons(map,feed.ready)},11);
+        return feed.consume(11).buttons;
+    };
+    // Neither a menu paddle pull nor a held D-pad at resume can change gear.
+    check(!rim.change(5,true,map,feed) && !poll());
+    rim.hat(0,0,map,feed);
+    check(poll()==Up);
+    rim.context(true,feed);
+    check(!poll());
+    rim.change(5,false,map,feed);
+    rim.hat(0,18000,map,feed);
+    check(!poll());
+    rim.context(false,feed);
+    check(!poll());
+    rim.hat(0,0,map,feed);
+    check(poll()==Up && poll()==Up);
+    rim.hat(0,0xffffffff,map,feed);
+    check(!poll());
+    rim.change(17,true,map,feed);
+    check(poll()==A);
+    rim.context(true,feed);
+    check(!poll()); // menu confirm held across the start cannot toggle an assist
+    rim.change(17,false,map,feed);
+    rim.change(17,true,map,feed);
+    rim.change(17,false,map,feed);
+    check(poll()==A && !poll());
+    rim.change(18,true,map,feed);
+    check(poll()==B);
+    rim.change(18,false,map,feed);
+    check(rim.change(5,true,map,feed));
+    check(!rim.change(5,true,map,feed) && poll()==Up && !poll() && !poll());
+    rim.change(5,false,map,feed);
+    check(rim.change(6,true,map,feed));
+    rim.change(6,false,map,feed);
+    check(rim.change(5,true,map,feed));
+    check(poll()==Down && !poll() && poll()==Up && !poll());
+    rim.change(5,false,map,feed);
+    rim.change(128,true,map,feed);
+    check(poll()==Start);
+    rim.context(false,feed);
+    check(!poll());
+    rim.change(128,false,map,feed);
+    rim.change(128,true,map,feed);
+    check(poll()==Start);
+    rim.change(128,false,map,feed);
+
+    map.assign(R::primary(R::left),144);
+    rim.hat(3,27000,map,feed);
+    check(poll()==Left);
+    rim.hat(3,0xffffffff,map,feed);
+    rim.context(true,feed);
+    map.assign(paddleDown,144);
+    check(rim.hat(3,27000,map,feed));
+    check(poll()==Down && !poll());
+    rim.hat(3,0xffffffff,map,feed);
+    map.assign(paddleDown,0);
+    check(!rim.hat(3,27000,map,feed) && !poll());
+
+    check(rim.presses[paddleUp]==2 && rim.presses[paddleDown]==2);
+    check(rim.presses[R::primary(R::a)]==2 && rim.presses[R::primary(R::b)]==1);
+    rim.change(27,true,map,feed);
+    rim.change(17,true,map,feed);
+    check(poll()==A);
+    rim.change(17,false,map,feed);
+    check(poll()==A); // the other physical control is still held
+    rim.change(27,false,map,feed);
+    check(!poll());
+
+    // A rapid buffered tap and another tap of that same button must
+    // remain distinguishable to the slower launcher timer.
+    MonitorFrame frame;
+    Mapping m;
+    std::int32_t raw[8]{};
+    unsigned char held[128]{};
+    std::uint32_t hats[]{0xffffffff,0xffffffff,0xffffffff,0xffffffff};
+    auto sample=[&](unsigned n) { frame.sample(m,raw,held,128,hats,4,n); };
+    sample(128);
+    const auto first=frame;
+    sample(128);
+    check(frame.lastControl==128 && frame.presses==2 && !frame.sameReading(first));
+    sample(0);
+    check(frame.presses==2);
+    unsigned tap=0;
+    MonitorFrame::record(tap,MonitorFrame::cardinal(3,27000));
+    sample(tap);
+    check(frame.lastControl==144 && !frame.down(144));
+    MonitorFrame::record(tap,7);
+    sample(tap);
+    check(!frame.lastControl);
+    hats[3]=27000;
+    sample(0);
+    check(frame.lastControl==144 && frame.down(144));
+    hats[3]=0xffffffff;
+    sample(0);
+    hats[0]=4500;
+    sample(0);
+    check(!frame.lastControl);
+    held[2]=held[6]=0x80;
+    sample(0);
+    check(!frame.lastControl);
+}
+
 static void testWheel() {
     using namespace f355::wheel;
     Mapping map;
     check(map.profile.matches(0x0eb7, 6, 108) && !map.profile.matches(0x0eb7, 6, 63));
-    check(map.profile.button(6) == Down && map.profile.button(5) == Up);
     check(!direction(0xffffffff) && direction(0) == Up && direction(18000) == Down);
     check(direction(27000) == Left && direction(9000) == Right);
     Axis axis{-2000, 2000};
@@ -396,6 +547,7 @@ int main() {
     testWire();
     testRacingController();
     testCalibration();
+    testRimButtons();
     testWheel();
     testBindings();
     testGamepad();

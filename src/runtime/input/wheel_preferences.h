@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include "wheel_calibration.h"
+#include "wheel_rims.h"
 #include <string>
 #include <string_view>
 
@@ -60,11 +60,12 @@ struct Preferences {
     force::Mix mix;
     bool overlay = true;
     Calibration calibration{};
+    Rims rims{};
 
     bool operator==(const Preferences& b) const {
         return gain==b.gain && mix.road==b.mix.road && mix.kerb==b.mix.kerb &&
             mix.impact==b.mix.impact && mix.damping==b.mix.damping && overlay==b.overlay &&
-            calibration==b.calibration;
+            calibration==b.calibration && rims==b.rims;
     }
 };
 } // namespace f355::wheel

@@ -847,6 +847,27 @@ test reproduced a stale centre or rest point when the final movement
 stayed inside the 0.5% stability band. The guide now captures the latest
 settled position. That adjustment has only been tested in software.
 
+**Phase 4B.3 button mapping and rim profiles.** Native fixtures cover
+both slots for each wheel action, holding two buttons for the
+same input, one shift per paddle pull, moving or swapping conflicting
+assignments, unassigning, rejecting ambiguous input and cancelling on
+disconnect. The DD1 fixture imports both earlier 4B.3 formats and checks
+the resulting Maple bits for every assigned physical input both on
+track and in menus. Settings tests cover named rims, switching bases,
+reloading and rejection of malformed layouts.
+
+**DD1 follow-up (`6e64cc33`).** The driver approved the separate D-pad
+and shift assignments on the Porsche Endurance rim. The saved layout
+imports A, B and Start on buttons 7, 11 and 1. Buttons 5 and 6 shift on
+track. The D-pad handles vertical navigation in menus.
+
+**Remaining hardware checks.** Check that holding a button across a
+pause or race start does not retrigger it. Duplicate the layout for
+Formula v2.5. Change one binding, cancel an F10 edit, then save a
+change and restart. Verify each rim retains its bindings with shared
+calibration and feedback. Check the applied layout and primary/secondary
+press counts in `wheel-input.txt` against play.
+
 Check F10 cancel, switching feedback off and on, and the overlay in
 menus on the rig. Test launcher hotplug with the game closed,
 then restart with the wheel absent and check gamepad fallback. Keep

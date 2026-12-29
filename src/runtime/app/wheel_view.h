@@ -2,6 +2,7 @@
 #pragma once
 #include "canvas.h"
 #include "controls.h"
+#include "rim_view.h"
 #include "../presentation/force_meter.h"
 
 namespace f355::app::ui {
@@ -13,6 +14,7 @@ struct WheelView {
     const wheel::MonitorFrame& f;
     const wheel::Calibration& calibration;
     bool active;
+    wheel::RimButtons layout;
 
     static constexpr float left=307, right=1082, span=right-left;
     static constexpr ARGB green=0xff64d9b2, brake=0xffff786e, track=0xff414750;
@@ -192,11 +194,9 @@ struct WheelView {
     void buttons() {
         const auto& p=device.mapping;
         const unsigned n=f.lastButton;
-        const wchar_t* action = !n ? L"" : n==p.up ? L"Shift up" : n==p.down ? L"Shift down" :
-            n==p.start ? L"Start" : n==p.confirm ? L"Confirm" : n==p.back ? L"Back" : L"Unassigned";
         c.label(L"Last press",{left-3,158,320,27},16,silver);
-        c.label(n ? L"Button "+std::to_wstring(n)+L"   /   "+action : L"Press a button",
-                {left-3,183,480,44},24,white,true);
+        c.label(n ? RimView::control(n)+L"   /   "+RimView::bindings(layout,n) : L"Press a button",
+                {left-3,183,603,44},22,white,true);
         c.label(std::to_wstring(f.held.count())+L" held",{right-168,183,171,44},19,
                 f.held.any() ? yellow : silver,true,StringAlignmentFar);
         const unsigned count=std::min(p.buttons,128u);
@@ -215,7 +215,8 @@ struct WheelView {
             c.label(directions[f.hats[i]],{x+70,501,122,35},17,f.hats[i] ? yellow : white,true);
         }
         if (!f.hatCount) c.label(L"No D-pad reported",{left-3,501,span,35},17,silver);
-        hint(L"Hold buttons to light them up. Use the mouse or keyboard to leave this test.");
+        hint(active ? L"Press a button to check its assignments. Esc returns to mapping." :
+             L"Turn on this wheel in Wheel & pedals to assign controls and save rim profiles.");
     }
 };
 } // namespace f355::app::ui
