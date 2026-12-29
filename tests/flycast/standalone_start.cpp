@@ -73,8 +73,8 @@ static bool inGameSettings(Window& found, const std::filesystem::path& ini) {
         || !click(935,318) // Superwide now, including its own F11 slot
         || !click(110,263) || !click(853,500) // Controls and steering dead zone
         || !click(559,65) || !click(607,310) || !send(WM_KEYDOWN,'T') // Keyboard, throttle
-        || !click(120,340) || !click(671,455) // Audio, 50%
-        || !click(120,417) || !click(600,530) // Recording off next launch
+        || !click(120,418) || !click(671,455) // Audio, 50%
+        || !click(120,490) || !click(600,530) // Recording off next launch
         || !click(961,682) || !wait(false)) return false;
     if (value(L"Fullscreen") != 1 || value(L"RenderScale") != 2 || value(L"VSync") != 0 ||
         value(L"ShowFPS") != 1 || value(L"Widescreen") != 2 || value(L"DeadZone") != 20 ||
@@ -103,14 +103,15 @@ int wmain(int argc, wchar_t** argv) {
     const bool driver = mode == L"driver";
     const bool gamepad = mode == L"gamepad";
     const bool superwide = mode == L"superwide";
-    const bool toggle = quick || mode == L"toggle-recording";
+    const bool intro = mode == L"intro";
+    const bool toggle = quick || intro || mode == L"toggle-recording";
     if (!driver && !gamepad && !toggle && !superwide && mode != L"" && mode != L"--launcher" && mode != L"--play" && mode != L"skip") return 2;
     const auto exe = std::filesystem::absolute(argv[1]);
     if (exe.filename() != L"F355.exe" || !std::filesystem::exists(exe)) return 2;
     // The hotkey check writes a new default slot. Never use an existing profile.
     const auto saves = exe.parent_path() / L"saves";
-    if ((driver || gamepad || settings) && std::filesystem::exists(exe.parent_path() / L"settings.ini")) return 14;
-    if ((driver || gamepad || quick || superwide) && (std::filesystem::exists(saves) ||
+    if ((driver || gamepad || settings || intro) && std::filesystem::exists(exe.parent_path() / L"settings.ini")) return 14;
+    if ((driver || gamepad || quick || superwide || intro) && (std::filesystem::exists(saves) ||
                   std::filesystem::exists(exe.parent_path() / L"recordings"))) return 14;
     wchar_t cwd[MAX_PATH];
     if (!GetWindowsDirectoryW(cwd, MAX_PATH) || !SetEnvironmentVariableW(L"PATH", L"")) return 3;
@@ -243,16 +244,18 @@ int wmain(int argc, wchar_t** argv) {
         }
         if (toggle) {
             auto enabled = [&] { return GetPrivateProfileIntW(L"F355", L"RecordGameplay", 0, ini.c_str()); };
+            auto movie = [&] { return GetPrivateProfileIntW(L"F355", L"PlayIntro", 0, ini.c_str()); };
             auto before = enabled();
             choose(2); // Settings
             choose(3); // Launcher
-            choose(2); // Record sessions for diagnostics
-            if (enabled() != before) {
+            if (intro) choose(2); // Play intro
+            choose(intro ? 1 : 3); // Record sessions for diagnostics
+            if (enabled() != before || (intro && movie())) {
                 PostMessageW(found.launcher, WM_CLOSE, 0, 0);
                 return 13;
             }
             choose(2); // Save changes and return to Play
-            if (enabled() != 1u - before) {
+            if (enabled() != 1u - before || (intro && !movie())) {
                 PostMessageW(found.launcher, WM_CLOSE, 0, 0);
                 return 13;
             }

@@ -22,8 +22,14 @@ during the confirmation or opening logos to go straight to the main menu.
 On the keyboard, try **Enter** or **X**. Release the button you used to
 launch the game before pressing again.
 
-To watch the logos, leave the controls alone. The game skips the intro
-movie automatically and waits at the title screen for **Start**.
+To watch the opening movie and driving demos, turn on **Settings → Launcher
+→ Play intro**, save changes and leave the controls alone after launch.
+Press **Start** during a movie or demo to leave it. If the title screen
+appears, press **Start** again for the main menu.
+
+**Play intro** defaults to off. With no input, the logos play and the
+game skips to the title screen. The shortcut during the logos works
+with either setting.
 
 ## Driving
 

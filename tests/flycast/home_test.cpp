@@ -90,7 +90,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
             expected.insert(expected.end(),wheelButtons.begin(),wheelButtons.end());
         else if (page == Section::audio)
             expected.insert(expected.end(),{Command::mute,Command::volume,Command::full});
-        else expected.insert(expected.end(),{Command::skip,Command::record});
+        else expected.insert(expected.end(),{Command::skip,Command::playIntro,Command::record});
         expected.push_back(Command::cancel);
         if (!wheels.range.active() && !wheels.rim.pending() && !wheels.source.pending()) expected.push_back(Command::save);
         if (panel.dropdown >= 0)
@@ -488,6 +488,9 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     render(Section::audio,L"audio.png");
     render(Section::launcher,L"launcher.png");
     require(!draft.recordGameplay && draft.samePreferences(saved), "Rendering modified settings");
+    draft.playIntro = true;
+    render(Section::launcher,L"launcher-playing.png",true);
+    require(!draft.samePreferences(saved), "Opening preference was ignored");
 }
 }
 

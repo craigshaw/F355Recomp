@@ -115,10 +115,10 @@ public:
 
     std::string plan() const {
         if (lost || !active || playback) return {};
-        // A stationary resume with no changes still needs an explicit
-        // neutral plan so playback never hands control to the live pad.
+        // Watching the intro or resuming without touching the controls
+        // still needs an explicit neutral plan to keep playback scripted.
         if (!count) {
-            if (!origin) return {};
+            if (!origin && !clock) return {};
             auto neutral = data;
             neutral.resize(12 + 24, 0);
             neutral[8] = neutral[12] = 1;

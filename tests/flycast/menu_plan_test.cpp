@@ -22,6 +22,12 @@ int main() {
     live.sample(1, {8});
     check(live.plan().empty());
     live.start();
+    check(live.plan().empty());
+    live.scanout(1, 0, 10);
+    live.sample(1, {});
+    auto intro = parse(live.plan());
+    check(intro.actions.size() == 1 && intro.actions[0].frame == 1 && !intro.actions[0].buttons);
+    live.start();
     live.sample(59, {});
     live.sample(1800, {8});
     live.sample(1808, {});

@@ -79,7 +79,7 @@ target_link_libraries(game_machine PRIVATE SDL2-static game_hash nowide libzstd_
 string(JSON kernel_hash ERROR_VARIABLE kernel_error GET "${graph}" kernel_sha256)
 if(kernel_error)
     # Historical manifests predate standalone emission and identify kernel.inc.
-    set(kernel "${PROJECT_SOURCE_DIR}/private/recomp/static-v1/saved-lap-v1/generated/kernel.inc")
+    set(kernel "${PROJECT_SOURCE_DIR}/private/recomp/static-v1/intro-v1/generated/kernel.inc")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${kernel}")
     file(SHA256 "${kernel}" kernel_hash)
 endif()

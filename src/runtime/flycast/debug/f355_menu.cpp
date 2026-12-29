@@ -94,7 +94,12 @@ Action current;
 unsigned version=1;
 size_t lastPolledAction=0;
 u64 polls=0;
-bool enabled=false,closed=false,automaticSkip=false,waiting=false;
+bool enabled=false,closed=false,automaticStartup=false,waiting=false;
+
+// Fallback timings from the validated config/menu-goal.json route.
+void scheduleMovieSkip() {
+    actions={{1800,8,0},{1808,0,0}};
+}
 #ifdef F355_MACHINE
 bool opening=false, acceptingSkip=false;
 
@@ -105,13 +110,20 @@ void finishOpening() {
 
 void updateOpening(u32 number) {
     using namespace f355::presentation;
-    // The original movie skip stays in place if the player just watches.
+    // End the opening input gate even if a card prompt delayed startup.
     if (number>=1800 && next==0) return finishOpening();
     if (number>=2180) return finishOpening();
     auto* ram=f355::device::ram();
     const auto scene=openingScene(ram,RAM_SIZE);
-    if (automaticSkip && !skipFrame) {
+    if (automaticStartup && !skipFrame) {
         if (number==1) f355::av::paceOutput=false;
+        if (playIntro && scene==Opening::movie) {
+            // The game's own Start handler now owns the movie. Keep a
+            // button held since Play from dismissing it at handoff.
+            auto& buttons=f355::input::openingButtons;
+            buttons.consumed=buttons.previous;
+            return finishOpening();
+        }
         // Keep sampling through the short gaps between the load message
         // and the logos. A tap there should work just like a tap on a logo.
         if (!acceptingSkip) {
@@ -127,12 +139,13 @@ void updateOpening(u32 number) {
     if (!skipFrame || number<skipFrame) return;
     if (scene==Opening::logos) exitLogos(ram);
     // Replays already carry the actual Start pulses in their plan.
-    if (!automaticSkip) {
+    if (!automaticStartup) {
         if (scene==Opening::logos || scene==Opening::movie) finishOpening();
         return;
     }
     if (number==skipFrame) {
         f355::av::paceOutput=false;
+        scheduleMovieSkip();
         actions.push_back({2180,f355::input::Start,0});
         actions.push_back({2188,0,0});
         fprintf(out,"{\"type\":\"skip\",\"frame\":%u,\"actions\":%zu}\n",number,actions.size());
@@ -150,7 +163,7 @@ void init() {
         const char* path=nowide::getenv("F355_MENU_PLAN");
         const std::string plan=path?path:""; // getenv reuses its conversion buffer.
 #ifdef F355_MACHINE
-        opening=f355::presentation::interactiveOpening || f355::presentation::testPress
+        opening=f355::presentation::interactiveOpening || f355::presentation::playIntro || f355::presentation::testPress
             || f355::presentation::skipFrame;
 #endif
         if (plan.empty()) {
@@ -158,16 +171,18 @@ void init() {
             if (!mode || (strcmp(mode,"host") && strcmp(mode,"ram"))) return;
             const char* allow=nowide::getenv("F355_ALLOW_INTRO");
             if (allow && !strcmp(allow,"1")) return;
-            // Use the validated config/menu-goal.json timings as a fallback.
-            actions={{1800,8,0},{1808,0,0}};
-            automaticSkip=true;
+#ifdef F355_MACHINE
+            if (!f355::presentation::playIntro)
+#endif
+                scheduleMovieSkip();
+            automaticStartup=true;
         }
         const char* dest=nowide::getenv("F355_RUN_DIR");
         if (!dest || !*dest) throw f355::Error("Missing menu output directory");
         directory=dest;
 #ifdef F355_MACHINE
         const char* audit=nowide::getenv("F355_INPUT_AUDIT");
-        if (audit && !strcmp(audit,"1") && !automaticSkip && nowide::getenv("F355_WHEEL_PROBE")) {
+        if (audit && !strcmp(audit,"1") && !automaticStartup && nowide::getenv("F355_WHEEL_PROBE")) {
             wheelOut=nowide::fopen((directory+"/wheel-events.csv").c_str(),"wbx");
             if (!wheelOut) throw f355::Error("Cannot open wheel trace");
             fprintf(wheelOut,"frame,cycles,list,delivery,tick,type,setting,axis,steer,gas,brake,car,prior,kph,"
@@ -177,13 +192,13 @@ void init() {
         }
         const char* trace=nowide::getenv("F355_VIRTUAL_FORCE");
         if (((trace && !strcmp(trace,"1")) || f355::wheel::hasForceBackend())
-            && (wheelOut || (automaticSkip && f355::wheel::live))) {
+            && (wheelOut || (automaticStartup && f355::wheel::live))) {
             forceOut=nowide::fopen((directory+"/virtual-force.csv").c_str(),"wbx");
             if (!forceOut) throw f355::Error("Cannot open virtual force trace");
             forceTrace.header(forceOut);
         }
 #endif
-        if (!automaticSkip) {
+        if (!automaticStartup) {
             std::unique_ptr<FILE,int(*)(FILE*)> in(nowide::fopen(plan.c_str(),"rb"),fclose);
             try { auto parsed=readPlan(in.get()); version=parsed.version; actions=std::move(parsed.actions); }
             catch (const std::runtime_error& e) { throw f355::Error(e.what()); }
@@ -192,12 +207,12 @@ void init() {
         if (handoff && *handoff && strcmp(handoff,"0")) {
             size_t consumed=0;const std::string value=handoff;
             handoffFrame=std::stoull(value,&consumed);
-            if (consumed!=value.size() || handoffFrame>1000000 || automaticSkip || handoffFrame<=actions.back().frame)
+            if (consumed!=value.size() || handoffFrame>1000000 || automaticStartup || handoffFrame<=actions.back().frame)
                 throw f355::Error("Menu handoff must follow every explicit action");
         }
         const char* record=nowide::getenv("F355_RECORD_INPUT");
         if (record && !strcmp(record,"1")) {
-            if (automaticSkip || !handoffFrame) throw f355::Error("Controller recording requires an explicit plan and handoff");
+            if (automaticStartup || !handoffFrame) throw f355::Error("Controller recording requires an explicit plan and handoff");
             recorder=std::make_unique<InputRecorder>();recorder->prepare();
             recordOut=nowide::fopen((directory+"/controller-recording.jsonl").c_str(),"wbx");
             if (!recordOut) throw f355::Error("Cannot create controller recording");
@@ -248,7 +263,10 @@ void capture(u32 requested) {
 }
 u64 frameNumber() { return currentFrame.load(); }
 bool startupComplete() {
-    return automaticSkip ? next == actions.size() : frameNumber() > 1808;
+#ifdef F355_MACHINE
+    if (opening) return false;
+#endif
+    return automaticStartup ? next == actions.size() : frameNumber() > 1808;
 }
 #ifdef F355_MACHINE
 void mapleDelivery(u64 list) {
@@ -266,7 +284,7 @@ void resumeInput() {
 #ifdef F355_MACHINE
     finishOpening();
 #endif
-    if (automaticSkip) next = actions.size();
+    if (automaticStartup) next = actions.size();
     if (waiting) {
         waiting = false;
         if (!actions.empty() && actions.front().frame == 1) current = actions[next++];
@@ -284,7 +302,7 @@ void frame(u64 number) {
 #ifdef F355_MACHINE
     if (opening) updateOpening(static_cast<u32>(number));
     if (wheelOut) wheelFrame(number);
-    if (automaticSkip && f355::wheel::live) {
+    if (automaticStartup && f355::wheel::live) {
         // The overlay also works on input-only wheels. The track camera
         // survives pauses and flybys, so require the live player task.
         bool player = false;
@@ -302,7 +320,7 @@ void frame(u64 number) {
         const bool available = !f355::input::liveReplay.verifying() && (wheelOut || f355::wheel::inputReady(mix));
         const auto signal=forceTrace.record(forceOut,number,ms,f355::device::ram(),RAM_SIZE,
             available,mix ? &*mix : nullptr);
-        if (automaticSkip && !wheelOut && f355::wheel::hasForceBackend())
+        if (automaticStartup && !wheelOut && f355::wheel::hasForceBackend())
             f355::wheel::publishForce(signal,mix);
     }
     if (f355::wheel::mode == f355::wheel::Mode::precision) f355::wheel::steering.scanout();
@@ -337,7 +355,7 @@ void frame(u64 number) {
 void input(f355::PadSample* states) {
     init();
     if (!enabled || closed) return;
-    const bool scripted=!(automaticSkip && next==actions.size()) && (!handoffFrame || currentFrame.load()<handoffFrame);
+    const bool scripted=!(automaticStartup && startupComplete()) && (!handoffFrame || currentFrame.load()<handoffFrame);
     // Explicit plans own all input. Automatic startup gives control to the
     // player after the last release, without further presses.
 #ifdef F355_NATIVE_INPUT

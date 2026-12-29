@@ -9,7 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build/Game"
-SOURCE = ROOT / "private/recomp/static-v1/saved-lap-v1/generated"
+SOURCE = ROOT / "private/recomp/static-v1/intro-v1/generated"
 TESTS = ROOT / "tests/flycast"
 
 

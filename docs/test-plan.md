@@ -277,15 +277,15 @@ action is unavailable in that mode.
 The [Dreamcast manual](https://manuals.plus/m/9a3563866a85a6395767d24bf9f9cfc1632a977528c41df0525bf6358421e2a4)
 describes the game rules and menu actions. The [local menu](../tests/flycast/check_series.py)
 has eight selectable entries. This plan covers one player on port A.
-Online services, split-screen, cable play and playing the skipped intro
-are outside the current port's scope.
+Online services, split-screen and cable play are outside the current port's scope.
 
 | ID | Scenario and expected result | Tested | Evidence or notes |
 | --- | --- | --- | --- |
 | M01 | Watch the logos to reach Press Start, or press once after the driver loads to open the main menu | ✓ | `29d9fa34` · [`run_quick.py --startup`](../tests/flycast/run_quick.py) · An early tap was ignored. Simulated presses at the load confirmation, SEGA and Ferrari opened Arcade. Down moved to Championship. With no input, the title appeared and all 2,040 frames replayed correctly. |
+| M01a | Enable **Play intro**, watch the opening movie and check the logo shortcut in both modes | ✓ | `7adece3a` · [`run_quick.py --intro` and `--startup`](../tests/flycast/run_quick.py) · Control passed to the movie at frame 1683 with no automatic Start. A launcher session replayed all 2,563 frames with both cards unchanged. |
 | M02 | Leave the title idle until the demo shows the Start prompt | ✓ | `46370232` · [`idle`](../tests/flycast/check_modes.py) |
-| M03 | Interrupt the demo with Start and enter the main menu |  |  |
-| M04 | Let the demo return to the title and start a second cycle |  |  |
+| M03 | Interrupt the demo with Start and enter the main menu | ✓ | `7adece3a` · `--intro` · Start during the race demo opened Arcade. Down moved to Championship. |
+| M04 | Let the demo return to the title and start a second cycle | ✓ | `7adece3a` · `--intro` · Resumed from frame 5800, checked the flyby, assists and 4:3 closing title, then the logos and opening movie again. |
 | M05 | Navigate all eight rows both ways and wrap at each end | ✓ | `3b790197` · [`menu`](../tests/flycast/check_series.py) · 18 screens |
 | M06 | Skip disabled Network Race, Home Page and Versus Play | ✓ | `3b790197` · One-controller menu |
 | M07 | Enter each selectable main menu item | ✓ | Local menu sweep |

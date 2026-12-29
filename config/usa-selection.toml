@@ -13,6 +13,21 @@ stop = [
 # Additional starting points for the SH-4 walker, grouped by discovery source.
 # These are candidate entries, including interior blocks and switch destinations.
 [entry]
+# Opening sequence. Task registered at 0x0c02d836 and the twelve signed
+# word offsets dispatched at 0x0c039048. Its helper at 0x0c038ee0
+# dispatches four signed byte offsets at 0x0c038ef6.
+intro = [
+    0x0c038fe0,
+    0x0c039080, 0x0c0390a0, 0x0c0390c0, 0x0c0390e0, 0x0c039120, 0x0c039160,
+    0x0c039180, 0x0c0391a0, 0x0c0391e0, 0x0c039200, 0x0c039240, 0x0c0392a0,
+    0x0c038f00, 0x0c038f20, 0x0c038f40, 0x0c038f60,
+    # Demonstration task at 0x0c07c640. Twelve 20-byte records at
+    # 0x0c15ecd4 followed by a null entry with duration -1.
+    0x0c07c000, 0x0c07c040, 0x0c07c0a0, 0x0c07c100, 0x0c07c160, 0x0c07c1e0,
+    0x0c07c260, 0x0c07c2a0, 0x0c07c360, 0x0c07c420, 0x0c07c500, 0x0c07c5e0,
+    # Argument selection at 0x0c07beac, bounded on the loop back edge.
+    0x0c07beb4, 0x0c07bec0, 0x0c07bee0, 0x0c07bf00,
+]
 startup_copy = [
     0x0c004094, 0x0c0040d4, 0x0c0041c6, 0x0c004350, 0x0c004434, 0x0c00447c, 0x0c0044a0,
     0x0c0044c8, 0x0c004610, 0x0c0046a8, 0x0c00480c, 0x0c00499c, 0x0c0049e8, 0x0c004af8,

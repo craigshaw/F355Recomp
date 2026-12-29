@@ -27,9 +27,14 @@ use `python -B tools/flycast/build_game.py --from-files --generate-only`.
 
 For comparison, `./tools/flycast/build.ps1 -Standalone` still
 [converts the original translation](../src/recompiler/discovery/native_graph.py)
-in `private/recomp/static-v1/saved-lap-v1/generated/` and `private/recomp/live-v8-split/`
+in `private/recomp/static-v1/intro-v1/generated/` and `private/recomp/live-v8-split/`
 into `build/Game/`. The [selection comparison](../tests/recompiler/discovery/verify_selection.py)
-also requires retained inputs.
+also requires retained inputs. With the saved-lap sources, discovery map,
+analysis helper and FP emitter in place, run
+[`intro_expansion.py`](../src/recompiler/discovery/intro_expansion.py)
+to generate the opening sequence. Add `--verify` to compare a fresh
+generation with the retained one. After building, run
+`python -B tests/flycast/run_quick.py --intro` to test playback and Start.
 
 ## Packaging
 

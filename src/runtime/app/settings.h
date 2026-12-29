@@ -34,7 +34,7 @@ inline bool bindable(int key) {
 struct Settings {
     std::string profile = "default";
     presentation::View view = presentation::View::wide;
-    bool skip = false, fullscreen = false, vsync = true;
+    bool skip = false, playIntro = false, fullscreen = false, vsync = true;
     bool recordGameplay = false, showFPS = false, fitSuperwide = false;
     int scale = 1, volume = 100;
     input::Bindings bindings;
@@ -60,7 +60,8 @@ struct Settings {
     bool samePreferences(const Settings& other) const {
         return view == other.view && fullscreen == other.fullscreen && scale == other.scale
             && fitSuperwide == other.fitSuperwide && vsync == other.vsync && showFPS == other.showFPS
-            && volume == other.volume && skip == other.skip && recordGameplay == other.recordGameplay
+            && volume == other.volume && skip == other.skip && playIntro == other.playIntro
+            && recordGameplay == other.recordGameplay
             && bindings.keys == other.bindings.keys && bindings.gamepad == other.bindings.gamepad
             && steeringWheel == other.steeringWheel && wheelChoice == other.wheelChoice
             && pendingWheels == other.pendingWheels;
@@ -171,6 +172,7 @@ struct Settings {
         s.profile = token(fs::path(text).u8string());
         s.view = static_cast<presentation::View>(number(L"Widescreen", 1, 0, 2));
         s.skip = number(L"SkipLauncher", 0, 0, 1) != 0;
+        s.playIntro = number(L"PlayIntro", 0, 0, 1) != 0;
         // Missing preferences in older installations must not enable capture.
         GetPrivateProfileStringW(L"F355", L"RecordGameplay", L"0", text, 128, ini.c_str());
         s.recordGameplay = std::wstring(text) == L"1";
@@ -237,6 +239,7 @@ struct Settings {
             put(L"Profile", fs::path(token(profile)).wstring());
             put(L"Widescreen", std::to_wstring(static_cast<int>(view)));
             put(L"SkipLauncher", std::to_wstring(skip));
+            put(L"PlayIntro", std::to_wstring(playIntro));
             put(L"RecordGameplay", std::to_wstring(recordGameplay));
             put(L"Fullscreen", std::to_wstring(fullscreen));
             put(L"ShowFPS", std::to_wstring(showFPS));

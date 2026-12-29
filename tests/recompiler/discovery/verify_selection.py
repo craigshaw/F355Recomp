@@ -45,7 +45,7 @@ def declarations(directory):
 
 def verify():
     result = read(OUTPUT)
-    generated = REFERENCE / 'saved-lap-v1/generated'
+    generated = REFERENCE / 'intro-v1/generated'
     original = read(REFERENCE / 'graph/generation.json')
     expansion = read(generated / 'expansion.json')
     driving = read(generated / 'driving-fast.json')

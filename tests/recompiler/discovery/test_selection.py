@@ -85,6 +85,6 @@ class SelectionTests(unittest.TestCase):
     def test_full_selection_matches_verified_reference(self):
         result = generate(FILES)
         self.assertEqual([len(result[k]) for k in ('locations', 'variants', 'external_fp')],
-                         [297884, 3, 1169])
+                         [300172, 3, 1175])
         self.assertEqual(hashlib.sha256(encode(result).encode()).hexdigest(),
-                         '2e5d0fdc70535b034078db00884606f7e07039e9603372e4addca5e7d7950ac8')
+                         '7cb0656da267377393d8d3c10127cd59f3e31b146a372e652f194ad983bdbf43')

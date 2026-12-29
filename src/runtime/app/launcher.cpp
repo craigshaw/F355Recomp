@@ -581,6 +581,7 @@ struct Launcher {
         case Setting::damping:
         case Setting::volume: break; // Adjusted by dragging or pressing Left/Right.
         case Setting::skip: draft.skip = !draft.skip; break;
+        case Setting::playIntro: draft.playIntro = !draft.playIntro; break;
         case Setting::record: draft.recordGameplay = !draft.recordGameplay; break;
         case Setting::cancel: leaveSettings(false); break;
         case Setting::save: leaveSettings(true); break;

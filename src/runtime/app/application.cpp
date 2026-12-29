@@ -185,12 +185,14 @@ bool Session::options(int argc, char** argv) {
         presentation::localMenus = std::string(argv[1]) == "--check";
         std::string route = argv[3];
 #ifdef F355_MACHINE
-        if (presentation::localMenus && route.rfind("skip@", 0) == 0) {
-            const auto frame = route.substr(5);
+        if (presentation::localMenus && (route.rfind("skip@", 0) == 0 || route.rfind("intro@", 0) == 0)) {
+            settings.playIntro = route.rfind("intro@", 0) == 0;
+            const auto frame = route.substr(route.find('@') + 1);
             require(!frame.empty() && frame.find_first_not_of("0123456789") == std::string::npos,
-                    "Expected skip@frame");
+                    "Expected skip@frame or intro@frame");
             presentation::testPress = std::stoul(frame);
-            require(presentation::testPress && presentation::testPress < 1800, "Invalid skip frame");
+            require((presentation::testPress || settings.playIntro) && presentation::testPress < 1800,
+                    "Invalid skip frame");
             route = "-";
         }
 #endif
@@ -240,6 +242,7 @@ bool Session::options(int argc, char** argv) {
 void Session::prepare() {
 #ifdef F355_MACHINE
     presentation::interactiveOpening = !test;
+    presentation::playIntro = settings.playIntro;
 #endif
     presentation::appliedView = presentation::requestedView = settings.view;
     presentation::lockWideMenu = settings.wide() && (playback

@@ -248,7 +248,7 @@ def append_graph(old,new):
     return result
 
 
-def generate(directory,output,roots,limit,resume_pending=False,race_coverage=False,frontier=None,coverage_path=None,literal_callbacks=False,fp_kernels=False,variant_frontier=None,*,deferred=(),candidate_scan=None):
+def generate(directory,output,roots,limit,resume_pending=False,race_coverage=False,frontier=None,coverage_path=None,literal_callbacks=False,fp_kernels=False,variant_frontier=None,*,deferred=(),candidate_scan=None,helper_build=None):
     summary=read(directory/'map-summary.json')
     for name,sha in summary['outputs'].items():
         if digest(directory/name)!=sha:raise ValueError('Changed discovery map')
@@ -278,7 +278,10 @@ def generate(directory,output,roots,limit,resume_pending=False,race_coverage=Fal
         raise ValueError('Candidate discovery requires an independent scan')
     if frontier or literal_callbacks or variant_frontier or candidate_scan:
         helper=ROOT/'build/recomp/static-analysis/Release/f355_analysis.exe'
-        helper_meta=verify_build(directory/'f355_analysis-build.json',helper)
+        archived=directory/'f355_analysis-build.json'
+        helper_meta=verify_build(helper_build or archived,helper)
+        if helper_build and helper_meta['sources']!=read(archived)['sources']:
+            raise ValueError('Rebuilt decoder sources differ from the discovery map')
         if helper_meta['upstream']!=summary['upstream']:raise ValueError('Decoder revision differs')
         literals={p for row in jsonl(directory/'literals.jsonl') for p in range(row['pc'],row['pc']+row['size'],2)}
         table=decoder(helper);image_bytes=image.read_bytes()

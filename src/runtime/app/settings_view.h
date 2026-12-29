@@ -61,7 +61,7 @@ struct SettingsView {
                          wheelPage, browseWheel, useWheel, enableForce, wheelGain, road, kerb, impact,
                          damping, wheelOverlay, resetWheel, editAxis, captureRange, cancelRange,
                          resetAxis, invertAxis, innerZone, outerZone, rimAction, sourceAction,
-                         volume, mute, full, skip, record, cancel, save };
+                         volume, mute, full, skip, playIntro, record, cancel, save };
     static constexpr ARGB background = 0xff17191d, rail = 0xff0b0e10, chip = charcoal;
     static constexpr int left = 307, right = 1082, span = right-left;
     Canvas& c;
@@ -722,16 +722,18 @@ struct SettingsView {
         c.label(L"Full volume",{956,481,126,35},17,full,true,StringAlignmentFar);
     }
     void launcher() {
-        if (playing) c.label(L"Changes here take effect on the next launch.",{left-3,584,span,30},16,yellow);
-        c.label(L"S T A R T U P",{left-3,316,480,27},15,yellow,true);
-        toggle({left,351,span,65},Command::skip,L"Skip launcher",
+        if (playing) c.label(L"Changes here take effect on the next launch.",{left-3,592,span,30},16,yellow);
+        c.label(L"S T A R T U P",{left-3,304,480,27},15,yellow,true);
+        toggle({left,334,span,60},Command::skip,L"Skip launcher",
                L"Go straight to the game. Hold Shift at startup to open the launcher again.",draft.skip);
-        c.line(left,442,right,442,divider,1);
-        c.label(L"D I A G N O S T I C S",{left-3,464,480,27},15,yellow,true);
-        toggle({left,499,span,86},Command::record,L"Record sessions for diagnostics",
+        toggle({left,400,span,60},Command::playIntro,L"Play intro",
+               L"Watch the opening movie after the logos. Press Start to skip it.",draft.playIntro);
+        c.line(left,468,right,468,divider,1);
+        c.label(L"D I A G N O S T I C S",{left-3,478,480,27},15,yellow,true);
+        toggle({left,508,span,80},Command::record,L"Record sessions for diagnostics",
                L"Keep the latest and longest sessions on this PC to help reproduce bugs.",draft.recordGameplay);
         c.label(L"Includes game inputs, starting cards and any resume snapshot. No video or audio.",
-                {left-3,555,span,25},15.5f,silver);
+                {left-3,562,span,25},15.5f,silver);
     }
     void footerBar() {
         c.fill({269,632,851,100},0xff121417);

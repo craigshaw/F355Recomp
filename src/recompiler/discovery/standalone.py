@@ -13,7 +13,7 @@ import standalone_fast
 import standalone_graph
 
 EMITTER = ROOT / 'build/recomp/dream-fp-emitter/Release/f355_fp_emit.exe'
-SELECTION_SHA256 = '2e5d0fdc70535b034078db00884606f7e07039e9603372e4addca5e7d7950ac8'
+SELECTION_SHA256 = '7cb0656da267377393d8d3c10127cd59f3e31b146a372e652f194ad983bdbf43'
 
 
 def floating(output, ops):

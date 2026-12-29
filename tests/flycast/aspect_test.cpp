@@ -243,6 +243,12 @@ int main() {
     check(!selectTrackAspect(ram.data(), ram.size()) && option == 1);
     store(0x1a3be0, 1.6235412f);
     check(selectTrackAspect(ram.data(), ram.size()) && option == 1);
+    for (unsigned scene = 4; scene <= 8; ++scene) {
+        store(0x2bc1f0, scene);
+        check(!selectTrackAspect(ram.data(), ram.size()) && option == 0);
+    }
+    store(0x2bc1f0, 0u);
+    check(selectTrackAspect(ram.data(), ram.size()) && option == 1);
 
     DrivingCamera probe;
     auto observe = [&] { return selectView(ram.data(), ram.size(), &probe); };

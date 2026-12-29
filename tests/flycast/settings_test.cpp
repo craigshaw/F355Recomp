@@ -82,8 +82,8 @@ int main() {
     check(Settings::load(ini).view == View::wide);
     write(ini, "[F355]\r\nProfile=Driver_2\r\nWidescreen=0\r\nOther=kept\r\n");
     s = Settings::load(ini);
-    check(s.profile == "driver_2" && !s.recordGameplay && !s.wide() && s.vsync && !s.fullscreen && s.volume == 100);
-    s.skip = s.fullscreen = s.recordGameplay = s.showFPS = true;
+    check(s.profile == "driver_2" && !s.playIntro && !s.recordGameplay && !s.wide() && s.vsync && !s.fullscreen && s.volume == 100);
+    s.skip = s.playIntro = s.fullscreen = s.recordGameplay = s.showFPS = true;
     s.bind(12, 'F');
     check(s.bindings.keys[12] == 'B');
     s.vsync = false;
@@ -238,7 +238,7 @@ int main() {
     ++r.steeringWheel.mix.kerb;
     check(!r.samePreferences(s));
     --r.steeringWheel.mix.kerb;
-    check(r.profile == "driver_2" && r.skip && r.recordGameplay && !r.wide() && r.fullscreen && !r.vsync);
+    check(r.profile == "driver_2" && r.skip && r.playIntro && r.recordGameplay && !r.wide() && r.fullscreen && !r.vsync);
     check(r.showFPS);
     const auto player = r.desktop(false), replay = r.desktop(true);
     check(player.width == 960 && player.height == 720 && player.resolution == 1440 &&
@@ -278,10 +278,10 @@ int main() {
     check(!ultra.desktop(false).fitSuperwide);
     check(read(ini,fs::file_size(ini)).find("Other=kept") != std::string::npos);
     r.view = View::original;
-    r.recordGameplay = r.showFPS = false;
+    r.playIntro = r.recordGameplay = r.showFPS = false;
     r.save(ini);
     auto off = Settings::load(ini);
-    check(!off.recordGameplay && !off.showFPS && off.skip && off.bindings.keys == r.bindings.keys);
+    check(!off.playIntro && !off.recordGameplay && !off.showFPS && off.skip && off.bindings.keys == r.bindings.keys);
     write(ini, "[F355]\r\nKey12=70\r\nKey11=84\r\n");
     auto old = Settings::load(ini);
     check(old.bindings.keys[12] == 'B' && old.bindings.keys[11] == 'T');

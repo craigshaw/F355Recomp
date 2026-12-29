@@ -1,4 +1,4 @@
-"""Start round two from a previous process's quick slot using isolated cards."""
+"""Check quick slots across processes with isolated cards and scripted startup routes."""
 import argparse
 import json
 from pathlib import Path
@@ -119,6 +119,17 @@ def verify(home):
     return dict(save=saved, resume=loaded, bytes=slot.stat().st_size, damaged_rejected=True)
 
 
+def check_menu(trace, rows):
+    # The highlighted text pulses. Check the scene, active menu task and
+    # its cursor directly so an extra scanout during restore is harmless.
+    for frame, row in rows:
+        ram = (trace / f"menu-{frame}.ram.bin").read_bytes()
+        def word(offset):
+            return int.from_bytes(ram[offset:offset+4], "little")
+        require(word(0x2bc1f0) == 10 and word(0x1bd038) == 0x0c03a120 and word(0x1bd05c) == row,
+                f"Unexpected main menu selection at frame {frame}")
+
+
 def verify_startup(home):
     checks = home / "checks"
     checks.mkdir()
@@ -143,22 +154,59 @@ def verify_startup(home):
     actions[258] = [0]*5
     loaded = play(home, "navigate", encode(actions), 335, "load@100")
     require((saved["pc"], saved["cycles"]) == (loaded["pc"], loaded["cycles"]), "Different CPU or clock")
-    # The highlighted text pulses. Check the scene, active menu task and
-    # its cursor directly so an extra scanout during restore is harmless.
-    for frame, row in ((220, 0), (320, 1)):
-        ram = (checks / "run-navigate" / f"menu-{frame}.ram.bin").read_bytes()
-        def word(offset):
-            return int.from_bytes(ram[offset:offset+4], "little")
-        require(word(0x2bc1f0) == 10 and word(0x1bd038) == 0x0c03a120 and word(0x1bd05c) == row,
-                f"Unexpected main menu selection at frame {frame}")
+    check_menu(checks / "run-navigate", ((220, 0), (320, 1)))
     return dict(first_live_frame=first, save=saved, resume=loaded)
 
 
-def run(exe=EXE, package=GAME, startup=False):
+def verify_intro(home):
+    checks = home / "checks"
+    checks.mkdir()
+    # Keep a slot just before the original stop. Exercise natural playback
+    # and the game's own Start handler from the same movie state.
+    saved = play(home, "watch", "intro@0", 5890, "save@5800")
+    watch = checks / "run-watch"
+    events = [json.loads(line) for line in (watch / "menu-events.jsonl").read_text().splitlines()]
+    first = load(watch / "input-report.json")["first_live_frame"]
+    require(1600 < first < 1800 and not any(e["type"] in ("action", "skip") for e in events),
+            "Expected a live handoff without a movie skip")
+
+    # Race shot, logos, track flyby, assist demonstration, closing title,
+    # logos and back to the opening movie. The title mask assumes 4:3.
+    scenes = {405: 5, 800: 2, 2000: 6, 3900: 7, 6100: 7, 6850: 8, 7270: 2, 8900: 4}
+    actions = {f: [0, 3 if f == 6850 else 2, 0, 0, 0] for f in scenes}
+    loop = play(home, "loop", encode(actions), 8940, "load@100")
+    for frame, scene in scenes.items():
+        with (checks / "run-loop" / f"menu-{frame}.ram.bin").open("rb") as ram:
+            ram.seek(0x2bc1f0)
+            require(ram.read(8) == scene.to_bytes(4, "little") * 2, f"Unexpected intro scene at {frame}")
+            ram.seek(0x2a8aae)
+            require(ram.read(1) == b"\0", f"Unexpected widescreen camera at {frame}")
+    images = [json.loads(line) for line in (checks / "run-loop/menu-events.jsonl").read_text().splitlines()]
+    require(any(e["type"] == "image" and e["ok"] and e["captured_frame"] == 6850
+                and abs(3*e["width"] - 4*e["height"]) <= 4 for e in images), "Expected a 4:3 closing shot")
+
+    actions = {f: [0, 2, 0, 0, 0] for f in (730, 890)}
+    for frame, button in ((490, 8), (795, 32)):
+        actions[frame] = [button, 0, 0, 0, 0]
+        actions[frame+8] = [0]*5
+    skipped = play(home, "exit", encode(actions), 910, "load@100")
+    check_menu(checks / "run-exit", ((730, 0), (890, 1)))
+    for restored in (loop, skipped):
+        require((saved["pc"], saved["cycles"]) == (restored["pc"], restored["cycles"]),
+                "Different movie CPU or clock")
+    fast = play(home, "logos", "intro@600", 1220, "save@1160")
+    require(600 < load(checks / "run-logos/input-report.json")["first_live_frame"] < 1160,
+            "Intro preference prevented the logo shortcut")
+    return dict(first_live_frame=first, save=saved, loop=loop, skipped=skipped, logos=fast)
+
+
+def run(exe=EXE, package=GAME, startup=False, intro=False):
     with tempfile.TemporaryDirectory(prefix="quick-", dir=PRIVATE) as temp:
         home = Path(temp)
         stage(home, package, exe)
         try:
+            if intro:
+                return verify_intro(home)
             return verify_startup(home) if startup else verify(home)
         except Exception:
             failed = Path(tempfile.mkdtemp(prefix="failed-quick-", dir=PRIVATE))
@@ -169,10 +217,12 @@ def run(exe=EXE, package=GAME, startup=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--startup", action="store_true", help="Check splash skip and main menu navigation")
+    route = parser.add_mutually_exclusive_group()
+    route.add_argument("--startup", action="store_true", help="Check splash skip and main menu navigation")
+    route.add_argument("--intro", action="store_true", help="Watch the opening and driving demos, then test Start")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--exe", type=Path, default=EXE)
     source.add_argument("--install", type=Path, help="Use the executable and game files from this installation")
     args = parser.parse_args()
     exe = args.install / "F355.exe" if args.install else args.exe
-    print(json.dumps(run(exe.resolve(strict=True), args.install or GAME, args.startup), indent=2))
+    print(json.dumps(run(exe.resolve(strict=True), args.install or GAME, args.startup, args.intro), indent=2))

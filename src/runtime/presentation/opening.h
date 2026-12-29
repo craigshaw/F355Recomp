@@ -8,6 +8,7 @@ namespace f355::presentation {
 // The live request is consumed before it reaches port A. Keep its timing
 // separately so playback can make the same transition without polling input.
 inline bool interactiveOpening = false;
+inline bool playIntro = false;
 inline std::uint32_t testPress = 0;
 inline std::uint32_t skipFrame = 0;
 
