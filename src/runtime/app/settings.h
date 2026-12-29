@@ -3,7 +3,10 @@
 #include "storage.h"
 #include "desktop.h"
 #include "../input/controller.h"
+#include "../input/wheel_preferences.h"
+#include "../input/wheel_devices.h"
 #include "../presentation/view.h"
+#include <map>
 
 namespace f355::app {
 inline bool validName(const std::string& name) {
@@ -35,6 +38,10 @@ struct Settings {
     bool recordGameplay = false, showFPS = false, fitSuperwide = false;
     int scale = 1, volume = 100;
     input::Bindings bindings;
+    wheel::Preferences steeringWheel;
+    wheel::Selection wheelChoice;
+    // Edits for other bases visited in this dialog share the atomic save.
+    std::map<std::wstring,std::pair<bool,wheel::Preferences>> pendingWheels;
 
     void bind(size_t index, int key) {
         if (!bindable(key)) return;
@@ -54,7 +61,9 @@ struct Settings {
         return view == other.view && fullscreen == other.fullscreen && scale == other.scale
             && fitSuperwide == other.fitSuperwide && vsync == other.vsync && showFPS == other.showFPS
             && volume == other.volume && skip == other.skip && recordGameplay == other.recordGameplay
-            && bindings.keys == other.bindings.keys && bindings.gamepad == other.bindings.gamepad;
+            && bindings.keys == other.bindings.keys && bindings.gamepad == other.bindings.gamepad
+            && steeringWheel == other.steeringWheel && wheelChoice == other.wheelChoice
+            && pendingWheels == other.pendingWheels;
     }
 
     Desktop desktop(bool checking) const {
@@ -74,8 +83,84 @@ struct Settings {
         return cfg.str();
     }
 
+    // Only seed unsaved preferences from a manual DirectInput profile.
+    // The DD1 test has its own starting gain. Neither path grants output.
+    static int initialGain(const fs::path& profile, int fallback) {
+        wchar_t trial[2]{};
+        if (GetEnvironmentVariableW(L"F355_DD1_DRIVE",trial,2)==1 && trial[0]==L'1') return fallback;
+        wchar_t text[128]{};
+        GetPrivateProfileStringW(L"Wheel",L"Mode",L"",text,128,profile.c_str());
+        if (_wcsicmp(text,L"Precision")) return fallback;
+        GetPrivateProfileStringW(L"Wheel",L"ForceFeedback",L"",text,128,profile.c_str());
+        if (std::wstring(text)!=L"DirectInput") return fallback;
+        GetPrivateProfileStringW(L"Wheel",L"ForceGain",L"",text,128,profile.c_str());
+        const int gain = wheel::percent(text,fallback);
+        return gain ? gain : fallback;
+    }
+
+    static std::wstring wheelSection(const std::wstring& id) {
+        if (id.empty()) return L"F355";
+        require(wheel::validDeviceId(id),"Invalid wheel identity");
+        return L"Wheel." + id;
+    }
+
+    void loadWheel(const fs::path& ini) {
+        const auto section = wheelSection(wheelChoice.id);
+        wchar_t text[16]{};
+        auto value = [&](const wchar_t* key) {
+            GetPrivateProfileStringW(section.c_str(),key,L"",text,16,ini.c_str());
+            return std::wstring_view(text);
+        };
+        auto& w = steeringWheel;
+        w.gain = wheel::percent(value(L"WheelGain"),w.gain);
+        w.mix.road = wheel::percent(value(L"WheelRoad"),w.mix.road);
+        w.mix.kerb = wheel::percent(value(L"WheelKerb"),w.mix.kerb);
+        w.mix.impact = wheel::percent(value(L"WheelImpact"),w.mix.impact);
+        w.mix.damping = wheel::percent(value(L"WheelDamping"),w.mix.damping);
+        const auto overlay = value(L"ShowWheelOverlay");
+        if (overlay==L"0" || overlay==L"1") w.overlay = overlay==L"1";
+        if (!wheelChoice.id.empty()) {
+            wchar_t rims[2048]{};
+            GetPrivateProfileStringW(section.c_str(),L"RimProfiles",L"",rims,static_cast<DWORD>(std::size(rims)),ini.c_str());
+            w.rims = wheel::Rims::decode(rims);
+            wchar_t source[64]{};
+            GetPrivateProfileStringW(section.c_str(),L"ButtonSource",L"",source,64,ini.c_str());
+            w.sources.buttons=source;
+            const auto flag = value(L"ForceFeedback");
+            if (!flag.empty()) wheelChoice.feedback = flag==L"1";
+            for (int i=0;i<3;++i) {
+                GetPrivateProfileStringW(section.c_str(),wheel::sourceKeys[i],L"",source,64,ini.c_str());
+                w.sources.axes[i]=wheel::AxisSource::decode(source);
+                wchar_t axis[64]{};
+                GetPrivateProfileStringW(section.c_str(),wheel::calibrationKeys[i],L"",axis,64,ini.c_str());
+                w.calibration.axes[i] = wheel::decodeAxis(axis,i==0);
+            }
+        }
+    }
+
+    void selectWheel(const fs::path& ini, const wheel::Device& device) {
+        require(device.usable && wheel::validDeviceId(device.id),"Cannot select this wheel");
+        if (wheelChoice.id!=device.id) {
+            // A matching legacy rig can inherit its existing mix once.
+            // Never copy the gain or output permission to a different base.
+            if (!wheelChoice.id.empty()) pendingWheels[wheelChoice.id] = {wheelChoice.feedback,steeringWheel};
+            if (!device.legacy || !wheelChoice.id.empty()) steeringWheel = {};
+            wheelChoice = {device.id,true,device.manualForce};
+            const auto prior = pendingWheels.find(device.id);
+            if (prior==pendingWheels.end()) loadWheel(ini);
+            else {
+                wheelChoice.feedback = prior->second.first;
+                steeringWheel = prior->second.second;
+                pendingWheels.erase(prior);
+            }
+        }
+        wheelChoice.enabled = true;
+    }
+
     static Settings load(const fs::path& ini) {
         Settings s;
+        auto& tuning = s.steeringWheel;
+        tuning.gain = initialGain(ini.parent_path() / "wheel.ini",tuning.gain);
         if (!fs::exists(ini)) return s;
         auto number = [&](const wchar_t* key, int fallback, int low, int high) {
             int n = int(GetPrivateProfileIntW(L"F355", key, fallback, ini.c_str()));
@@ -95,6 +180,14 @@ struct Settings {
         s.scale = number(L"RenderScale", 1, 1, 4);
         s.fitSuperwide = number(L"FitSuperwide", 0, 0, 1) != 0;
         s.volume = number(L"Volume", 100, 0, 100);
+        GetPrivateProfileStringW(L"F355",L"WheelDevice",L"",text,128,ini.c_str());
+        if (wheel::validDeviceId(text)) {
+            tuning = {};
+            s.wheelChoice.id = text;
+            GetPrivateProfileStringW(L"F355",L"UseWheel",L"0",text,128,ini.c_str());
+            s.wheelChoice.enabled = std::wstring_view(text)==L"1";
+        }
+        s.loadWheel(ini);
         auto& pad = s.bindings.gamepad;
         pad.slot = number(L"Gamepad", 0, 0, 4);
         pad.deadPercent = number(L"DeadZone", 10, 0, 40);
@@ -151,6 +244,43 @@ struct Settings {
             put(L"RenderScale", std::to_wstring(scale));
             put(L"FitSuperwide", std::to_wstring(fitSuperwide));
             put(L"Volume", std::to_wstring(volume));
+            auto writeWheel = [&](const std::wstring& id, bool feedback, const wheel::Preferences& w) {
+                const auto section = wheelSection(id);
+                auto number = [&](const wchar_t* key, int value) {
+                    require(WritePrivateProfileStringW(section.c_str(),key,std::to_wstring(value).c_str(),path)!=0,
+                            "Cannot save wheel preferences");
+                };
+                if (!id.empty()) {
+                    number(L"ForceFeedback",feedback);
+                    const auto rims=w.rims.encode();
+                    require(WritePrivateProfileStringW(section.c_str(),L"RimProfiles",
+                                                       rims.empty() ? nullptr : rims.c_str(),path)!=0,
+                            "Cannot save wheel button profiles");
+                    auto source=[&](const wchar_t* key,const std::wstring& text) {
+                        require(WritePrivateProfileStringW(section.c_str(),key,text.empty() ? nullptr : text.c_str(),path)!=0,
+                                "Cannot save wheel input source");
+                    };
+                    source(L"ButtonSource",w.sources.buttons);
+                    for (int i=0;i<3;++i) {
+                        source(wheel::sourceKeys[i],w.sources.axes[i].encode());
+                        const auto axis = wheel::encodeAxis(w.calibration.axes[i]);
+                        require(WritePrivateProfileStringW(section.c_str(),wheel::calibrationKeys[i],
+                                                           axis.c_str(),path)!=0,"Cannot save wheel calibration");
+                    }
+                }
+                number(L"WheelGain",w.gain);
+                number(L"WheelRoad",w.mix.road);
+                number(L"WheelKerb",w.mix.kerb);
+                number(L"WheelImpact",w.mix.impact);
+                number(L"WheelDamping",w.mix.damping);
+                number(L"ShowWheelOverlay",w.overlay);
+            };
+            if (!wheelChoice.id.empty()) {
+                put(L"WheelDevice",wheelChoice.id);
+                put(L"UseWheel",std::to_wstring(wheelChoice.enabled));
+            }
+            for (const auto& [id,entry] : pendingWheels) writeWheel(id,entry.first,entry.second);
+            writeWheel(wheelChoice.id,wheelChoice.feedback,steeringWheel);
             const auto& pad = bindings.gamepad;
             put(L"Gamepad", std::to_wstring(pad.slot));
             put(L"DeadZone", std::to_wstring(pad.deadPercent));

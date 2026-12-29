@@ -3,6 +3,7 @@ from collections import defaultdict
 import tomllib
 
 import fast
+from driving_fast import BRANCHES, supported
 from fast_trace import discover
 from native_core import native_blocks, handler_table, dispatch_loop
 from native_unit import SPECIAL, addresses, batches, emit, partition, publish
@@ -10,6 +11,8 @@ from roots import ROOT
 from sh4 import decode
 
 PROFILE = ROOT / 'config/usa-driving.toml'
+# This indirect call must always go through the guarded target check.
+GUARDED_CALL = 0x0c021a32
 
 
 def region(ops, pc, mode, length):
@@ -25,6 +28,38 @@ def region(ops, pc, mode, length):
     if not 1 <= len(span) <= 32 or any(p not in ops for p in span):
         raise ValueError(f'Unselected driving region at {pc:#x}')
     return result
+
+
+def reentries(hints, ops):
+    """Short runs entered by the dispatcher after a deadline or a branch.
+
+    They have no inline hooks and cannot change the joins or specialisations
+    of the original schedule. Validate every word against the selected graph.
+    """
+    runs = {}
+    for key, starts in hints.items():
+        mode, length = key.split('_')
+        for pc in starts:
+            run = region(ops, pc, mode, int(length))
+            if pc in runs or GUARDED_CALL in addresses(run):
+                raise ValueError(f'Invalid re-entry at {pc:#x}')
+            for p in addresses(run):
+                if p == run['branch']:
+                    if decode(p, ops[p], host=True).kind not in BRANCHES:
+                        raise ValueError(f'Invalid branch at {p:#x}')
+                elif not supported(p, ops[p], p == run['slot']):
+                    raise ValueError(f'Invalid re-entry operation at {p:#x}')
+            runs[pc] = run
+    return [runs[p] for p in sorted(runs)]
+
+
+def emit_reentries(output, runs, ops):
+    names = []
+    for index, group in enumerate(batches(runs)):
+        name = f'cpu-resume-{index:03}.cpp'
+        publish(output / name, emit(group, ops, native=True))
+        names.append(name)
+    return names
 
 
 def schedule(profile, ops):
@@ -104,8 +139,12 @@ def generate(output, ops):
         name = f'cpu-driving-{index:03}.cpp'
         publish(output / name, emit(group, ops, native=True, specials=specials))
         names.append(name)
+    extra = reentries(profile.get('reentry', {}), ops)
+    if {r['entry'] for r in extra} & ({r['entry'] for r in regions} | blocks.keys()):
+        raise ValueError('Re-entry shadows an existing handler')
+    names.extend(emit_reentries(output, extra, ops))
     chain = f"{trace['entry']:x}"
     body = fast.source(list(blocks.values()), [trace], batch_traces=True, definitions_only=True)
     publish(output / 'cpu-fast.cpp', native_blocks(body, chain))
-    publish(output / 'cpu-fast-dispatch.cpp', dispatch([r['entry'] for r in regions], blocks, chain))
+    publish(output / 'cpu-fast-dispatch.cpp', dispatch([r['entry'] for r in regions + extra], blocks, chain))
     return names + ['cpu-fast.cpp', 'cpu-fast-dispatch.cpp'], hooks, trace['entry']

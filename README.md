@@ -6,7 +6,7 @@ A native, widescreen static recompilation of *F355 Challenge – Passione Rossa*
 (Dreamcast, USA) for Windows x64.
 
 You supply your own USA Dreamcast disc image.
-[Download and install](#download-and-install) · [Build from source](#build-from-source)
+[Download and install](#download-and-install) · [PC shortcuts](#pc-shortcuts) · [Build from source](#build-from-source)
 
 <p align="center">
   <a href="docs/images/title.webp"><img src="docs/images/title.webp" width="26.4%" alt="F355 Challenge – Passione Rossa title screen"></a>
@@ -23,12 +23,37 @@ tested every combination of mode, track and settings yet.
   of the track, with the mirrors, instruments and circuit map repositioned.
 - **Configurable controls.** Remap the keyboard or an XInput controller.
   Test steering and pedals live and adjust sensitivity and dead zones.
-- **Screenshots.** Press **F9** to save a full-resolution PNG in
-  `screenshots/` beside `F355.exe`.
-- **In-game settings.** Press **F10** to pause, change the driving view,
-  resolution, controls or volume, then save and resume the same race.
-- **Driver profiles.** Each driver has separate memory cards and quick
-  saves. Press **F11** to save a race and **F12** to resume.
+- **Steering wheels and pedals.** [Calibrate your wheel and pedals](docs/playing.md#steering-wheel),
+  map the paddles and save a button layout for each rim. Tune force
+  feedback on supported wheelbases with **F10**.
+- **Screenshots.** Capture the game at full resolution, even in a smaller window.
+- **In-game settings.** Change the driving view, resolution, controls or
+  volume, then save and resume the same race.
+- **Driver profiles.** Each driver has separate memory cards and quick saves.
+
+**Help test wheel support.** We’ve tested a Fanatec DD1 with two rims
+and ClubSport V3 pedals connected through the base.
+Using another wheelbase or separate USB pedals?
+[Tell us how it went](https://github.com/craigshaw/F355Recomp/issues/new/choose).
+Include your hardware models, how they’re connected and whether steering,
+pedals and force feedback worked.
+
+### PC shortcuts
+
+| Key | Action |
+| --- | --- |
+| **Shift** | Hold while starting `F355.exe` to open the launcher even if you’ve enabled **Skip launcher**. |
+| **F5** | Toggle the steering, pedal and force feedback overlay while driving with a wheel. |
+| **F9** | Save a full-resolution PNG in `screenshots/` beside `F355.exe`. |
+| **F10** | Pause and open the launcher’s Settings. Press again to discard changes and resume. |
+| **F11** | Save the race, replacing the current driver’s quick save for this view. |
+| **F12** | Resume the saved race, even after restarting the game. |
+| **F** | Toggle the frame rate counter. |
+| **Alt+Enter** | Switch between fullscreen and windowed mode. |
+| **Esc** | Back out of Settings or quit the game during play. |
+
+**F11** and **F12** are disabled in wheel mode.
+[Driving controls and save details](docs/playing.md#driving).
 
 ### Widescreen
 

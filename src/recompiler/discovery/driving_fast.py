@@ -183,7 +183,7 @@ def sampled_legacy_blocks(retained,profile):
     return {pc for pc,count in counts.items() if pc in admitted and count>=3}
 
 
-def operation(op, *, native=False, single=False):
+def operation(op, *, native=False, transfer_size=None):
     i=decode(0,op,host=True)
     if i.kind=='pref':
         # Other queue mappings could reach control registers. Their guarded
@@ -198,7 +198,7 @@ def operation(op, *, native=False, single=False):
         load=i.kind in ('fmov_post','fmov_load','fmov_indexload');reg=i.n if load else i.m
         address=f's.r[{i.m if load else i.n}]'+('+s.r[0]' if 'index' in i.kind else '-size' if i.kind=='fmov_pre' else '')
         c='s.cpu' if native else 's.ctx'
-        size='4u' if single else 's.cpu.wide()?8u:4u' if native else 's.ctx.fpscr.SZ?8u:4u'
+        size=f'{transfer_size}u' if transfer_size else 's.cpu.wide()?8u:4u' if native else 's.ctx.fpscr.SZ?8u:4u'
         wide=f'{c}.{"xd_hex" if reg&1 else "dr_hex"}({reg>>1})'
         transfer=(f'const u64 value=mem.readTransfer(address,size); if(size==4) {c}.fr_hex({reg})=u32(value); else {wide}=value;' if load else
             f'const u64 value=size==4?{c}.fr_hex({reg}):{wide};mem.writeTransfer(address,value,size);')
@@ -277,8 +277,13 @@ def region_source(region,ops,batch_counter=False,*,native=False):
     def call(p,slot=False,whole=False):
         args=f'(s,memory,{str(slot).lower()})'
         generic=f'op_{ops[p]:04x}'+args
+        if native and p==0x0c04088e and ops[p]==0x6203 and not slot:
+            return '::f355::wheel::takeCommand<op_6203>'+args
         if whole and specialise and decode(p,ops[p],host=True).kind.startswith('fmov_'):
-            return f'(Single?op_{ops[p]:04x}_single{args}:{generic})'
+            # Both bodies have already tested SZ on entry. Prefixes still
+            # share the dynamic operation and FSCHG blocks never specialise.
+            other=f'op_{ops[p]:04x}_wide{args}' if native else generic
+            return f'(Single?op_{ops[p]:04x}_single{args}:{other})'
         return generic
     def plan(size, name='block', table='plan', codes='timingOps'):
         issue=',ctx.issue' if native else ''
@@ -504,6 +509,8 @@ def poll_source(text):
 def driving_unit(group,ops,onchip,vram,poll,batched_counters,*,native=False):
     """Use the same lowering for retained files and regrouped host entries."""
     lines=unit_header(group,ops,native=native)
+    if native and any(0x0c04088e in r['linear'] for r in group):
+        lines.insert(0,'#include "../input/wheel_command.h"')
     onchip_ops={ops[p] for r in group if r['entry'] in onchip
         for p in r['linear']+([r['slot']] if r['slot'] else []) if decode(p,ops[p],host=True).kind not in BRANCHES}
     if onchip_ops:
@@ -521,7 +528,9 @@ def driving_unit(group,ops,onchip,vram,poll,batched_counters,*,native=False):
     single_ops={ops[p] for r in group if single_transfers(r,ops)
         for p in r['linear']+([r['slot']] if r['slot'] else []) if decode(p,ops[p],host=True).kind.startswith('fmov_')}
     for op in sorted(single_ops):
-        lines.append(operation(op,native=native,single=True).replace(f'op_{op:04x}(',f'op_{op:04x}_single('))
+        lines.append(operation(op,native=native,transfer_size=4).replace(f'op_{op:04x}(',f'op_{op:04x}_single('))
+        if native:
+            lines.append(operation(op,native=True,transfer_size=8).replace(f'op_{op:04x}(',f'op_{op:04x}_wide('))
     for r in group:
         body=region_source(r,ops,batch_counter=r['entry'] in batched_counters,native=native)
         transform=onchip_source if r['entry'] in onchip else vram_source if r['entry'] in vram else poll_source if r['entry'] in poll else lambda s:s

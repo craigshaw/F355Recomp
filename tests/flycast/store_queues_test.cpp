@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../../src/runtime/cpu/store_queues.h"
+#include "../../src/runtime/cpu/fast_region.h"
 #include <algorithm>
 #include <array>
 #include <stdexcept>
@@ -20,6 +21,48 @@ struct Context {
     Line sq_buffer[2];
     float xf[2];
 };
+
+void fastTransfers() {
+    namespace cpu = f355::cpu;
+    std::vector<std::uint8_t> ram(cpu::mainRamSize);
+    std::uint8_t queues[64]{};
+    float fr[16]{}, xf[16]{};
+    std::uint32_t r[16]{}, scratch{};
+    int cycles = 0;
+    cpu::region::Pipeline pipeline{};
+    cpu::onChip::Storage local{};
+    cpu::fast::Context machine{
+        {r, scratch, scratch, scratch, cycles, pipeline, ram.data()},
+        {{scratch, scratch}, r, scratch, scratch, scratch, scratch, scratch, scratch,
+         scratch, scratch, scratch, scratch, fr, xf},
+        {local}, queues
+    };
+    cpu::fast::Memory mem(machine, 0x0c000010, 0x0c000016);
+    constexpr std::uint64_t bits = 0xffc1234587654321ull;
+    for (unsigned size : {4u, 8u}) {
+        for (unsigned base : {0x0c000000u, 0x8c000000u, 0xac000000u, 0x0cffffe0u,
+                              0xe0000000u, 0xe3ffffc0u}) {
+            for (unsigned offset = 0; offset < 64; ++offset) {
+                const auto address = base + offset;
+                const bool queue = contains(address);
+                const bool allowed = queue ? !(address & 3) :
+                    mem.Ram::allowed(address, 4) && (size == 4 || mem.Ram::allowed(address+4, 4));
+                check(mem.allowedTransfer(address, size) == allowed);
+                if (!allowed) continue;
+                mem.writeTransfer(address, bits, size);
+                const auto expected = size == 4 ? std::uint32_t(bits) : bits;
+                check(mem.readTransfer(address, size) == expected);
+                check(mem.read(address, 4) == std::uint32_t(bits));
+                if (size == 8) {
+                    const auto high = queue && offset == 60
+                        ? std::uint32_t(cpu::fast::FloatBits<std::uint32_t>{xf})
+                        : mem.read(address+4, 4);
+                    check(high == bits >> 32);
+                }
+            }
+        }
+    }
+}
 
 void fillMirrors() {
     for (unsigned page = 0; page < 256; ++page) {
@@ -103,6 +146,7 @@ void flushMirrors() {
 } // namespace
 
 int main() {
+    fastTransfers();
     fillMirrors();
     fillThenFlush();
     selectDestination();

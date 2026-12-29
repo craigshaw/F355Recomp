@@ -4,6 +4,8 @@
 #include "types.h"
 #include "../../app/desktop.h"
 #include "../../presentation/view.h"
+#include "../../presentation/force_meter.h"
+#include <cstdio>
 #include "ui/imgui_driver.h"
 #include "ui/mainui.h"
 #include "wsi/context.h"
@@ -183,11 +185,92 @@ void gui_updateStyle() {
     io.FontGlobalScale = std::max(1.f, settings.display.dpi / 96.f);
 }
 
+static void drawForceMeter(const f355::presentation::ForceMeter& m, const ImVec2& display) {
+    if (!m.visible) return;
+    const auto draw = ImGui::GetForegroundDrawList();
+    const float h = std::min(display.x/49.f, std::clamp(display.y/72.f,14.f,24.f));
+    const float centre = display.x*.5f-4.5f*h, half = (m.feedback ? 18.5f : 7.f)*h, y = h*.8f;
+    const float pedals = centre+half+h;
+    const auto background = IM_COL32(14,17,23,224);
+    draw->AddRectFilled({pedals,y-.35f*h},{pedals+8.5f*h,y+3.15f*h},background,h*.28f);
+    auto pedal = [&](float x, const char* label, unsigned input, ImU32 colour) {
+        const float base = y+2.8f*h, top = base-2.8f*h*input/65535.f;
+        draw->AddRectFilled({x,y},{x+.72f*h,base},IM_COL32(76,84,96,255));
+        if (input) draw->AddRectFilled({x,top},{x+.72f*h,base},colour);
+        for (int i=1;i<4;++i) {
+            const float mark = y+i*.7f*h;
+            draw->AddLine({x,mark},{x+.72f*h,mark},background);
+        }
+        char value[8];
+        // Make a light pedal touch visible. Reserve 100% for full travel.
+        const unsigned percent = input*100u/65535u;
+        std::snprintf(value,sizeof(value),"%u%%",percent);
+        draw->AddText(ImGui::GetFont(),h,{x+1.f*h,y+.25f*h},colour,label);
+        draw->AddText(ImGui::GetFont(),h,{x+1.f*h,y+1.45f*h},IM_COL32_WHITE,input && !percent ? "<1%" : value);
+    };
+    pedal(pedals+.55f*h,"BRK",m.brake,IM_COL32(255,108,97,255));
+    pedal(pedals+4.6f*h,"THR",m.throttle,IM_COL32(80,221,156,255));
+    const auto teal = IM_COL32(78,227,190,255), red = IM_COL32(255,93,88,255);
+    const auto gold = IM_COL32(255,201,86,255);
+    const auto colour = m.clipped ? red : m.active ? teal : gold;
+    draw->AddRectFilled({centre-half-h*.6f,y-h*.35f},{centre+half+h*.6f,y+3.15f*h},
+                        background,h*.28f);
+    char text[36];
+    if (m.feedback) {
+        std::snprintf(text,sizeof(text),"%s %3d%%",m.clipped ? "CLIP" : "FFB",
+                      (std::abs(m.command)+50)/100);
+        if (m.limit<100 && !m.clipped && m.active)
+            std::snprintf(text,sizeof(text),"CAP %d%%",m.limit);
+        auto label = [&](float offset, ImU32 tint) {
+            draw->AddText(ImGui::GetFont(),h,{centre-half+offset*h,y},tint,text);
+        };
+        label(0,colour);
+        constexpr const char* names[] = {"GAIN","ROAD","KERB","IMPACT","DAMP"};
+        // Leave room for "CLIP 100%" and the longer "IMPACT 100%" label.
+        constexpr float columns[] = {5.9f,12.f,18.1f,24.2f,31.4f};
+        for (int i=0;i<5;++i) {
+            std::snprintf(text,sizeof(text),"%s %d%%",names[i],m.percent[i]);
+            const float offset = columns[i];
+            label(offset,IM_COL32_WHITE);
+            if (i==2 && m.kerb) {
+                const float x = centre-half+offset*h;
+                draw->AddLine({x,y+1.03f*h},{x+4.6f*h,y+1.03f*h},teal,2.f);
+            }
+        }
+    }
+
+    // Force fills from centre. The steering pointer sits below the
+    // same scale, so it stays visible even when the two coincide.
+    const float bar = y+(m.feedback ? 1.25f : 1.62f)*h, bottom = bar+.23f*h;
+    const auto silver = IM_COL32(191,200,213,255);
+    draw->AddRectFilled({centre-half,bar},{centre+half,bottom},IM_COL32(86,95,109,255));
+    if (m.feedback && m.command) {
+        const float end = centre + half*m.command/10000.f;
+        draw->AddRectFilled({std::min(centre,end),bar},{std::max(centre,end),bottom},colour);
+    }
+    for (int i : {-1,1}) {
+        const float x = centre+half*i*.5f;
+        draw->AddLine({x,bar},{x,bottom},silver);
+    }
+    draw->AddLine({centre,bar-.1f*h},{centre,bottom+.1f*h},IM_COL32_WHITE,2.f);
+    const float x = centre+half*m.steeringFraction();
+    draw->AddTriangleFilled({x,bottom},{x-.35f*h,bottom+.46f*h},{x+.35f*h,bottom+.46f*h},gold);
+    const int percent = m.steeringPercent();
+    std::snprintf(text,sizeof(text),"STEER %3d%%%s",std::abs(percent),percent<0 ? " L" : percent>0 ? " R" : "  ");
+    auto font = ImGui::GetFont();
+    const float size = .92f*h, width = font->CalcTextSizeA(size,1000.f,0.f,text).x;
+    const float row = y+(m.feedback ? 1.98f : .32f)*h;
+    draw->AddText(font,size,{centre-width*.5f,row},gold,text);
+    draw->AddText(font,size,{centre-half,row},silver,"L");
+    draw->AddText(font,size,{centre+half-.5f*h,row},silver,"R");
+}
+
 void gui_display_osd() {
     imguiDriver->newFrame();
     auto& io = ImGui::GetIO();
     io.DisplaySize = ImVec2(float(settings.display.width), float(settings.display.height));
     ImGui::NewFrame();
+    drawForceMeter(f355::presentation::forceMeter,io.DisplaySize);
     {
         if (const auto notice = f355::desktop::currentNotice(); !notice.empty()) {
             const auto text = notice.c_str();

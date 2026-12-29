@@ -13,6 +13,7 @@
 #endif
 #ifdef F355_STANDALONE
 #include "../../maple/transport.h"
+#include "../../input/wheel_command.h"
 int f355MapleReport(FILE*);
 #else
 #ifndef F355_MACHINE
@@ -38,6 +39,10 @@ struct Session {
     Source source;
     State sample;
     FILE* audit = nullptr;
+    FILE* vibrationLog = nullptr;
+#ifdef F355_STANDALONE
+    f355::maple::VibrationProbe pack;
+#endif
     u64 polls = 0, replies = 0, metadata = 0, livePolls = 0, hostPolls = 0;
     u64 firstLive = 0;
 
@@ -49,7 +54,10 @@ struct Session {
             if (!audit) throw f355::Error("Cannot open input audit");
         }
     }
-    ~Session() { if (audit) fclose(audit); }
+    ~Session() {
+        if (audit) fclose(audit);
+        if (vibrationLog) fclose(vibrationLog);
+    }
 };
 std::unique_ptr<Session> session;
 
@@ -73,13 +81,16 @@ struct Controller final : maple_device {
         if (!session) throw f355::Error("Missing F355 input sample");
         auto& s = *session;
         if (bytes < 4) throw f355::Error("Truncated F355 controller request");
+#ifdef F355_STANDALONE
+        const auto port = f355::maple::wheelProbe();
+#endif
         const u32 command = request[0] & 255;
         if (command != MDCF_GetCondition) {
             if (command < MDC_DeviceRequest || command > MDC_DeviceKill)
                 throw f355::Error("Unexpected F355 controller command");
             ++s.metadata;
 #ifdef F355_STANDALONE
-            return f355::maple::identify(request[0], bytes, reply);
+            return f355::maple::identify(request[0], bytes, reply, port);
 #else
             return original->RawDma(request, bytes, reply);
 #endif
@@ -88,11 +99,11 @@ struct Controller final : maple_device {
         Packet expected;
         try {
 #ifdef F355_STANDALONE
-            const auto attached = f355::maple::attachments;
+            expected = condition(s.sample, request[0], request[1], f355::maple::attachments(port),
+                                 f355::maple::racing(port));
 #else
-            const auto attached = maple_GetAttachedDevices(0);
+            expected = condition(s.sample, request[0], request[1], maple_GetAttachedDevices(0));
 #endif
-            expected = condition(s.sample, request[0], request[1], attached);
         } catch (const std::exception& e) {
             throw f355::Error(e.what());
         }
@@ -104,6 +115,10 @@ struct Controller final : maple_device {
         } else
 #endif
             std::memcpy(reply, expected.data(), sizeof(expected));
+#ifdef F355_MACHINE
+        if (f355::wheel::mode == f355::wheel::Mode::precision)
+            f355::wheel::steering.queue(s.sample.steering);
+#endif
         ++s.replies;
         if (s.audit)
             fprintf(s.audit, "C,%llu,%llu,%u,%u,%u,%u,%u,%u\n", s.polls, sh4_sched_now64(),
@@ -180,6 +195,12 @@ void poll(f355::PadSample* states, uint64_t frame, const f355menu::Action* scrip
 void finish() {
     if (!session) return;
     auto& s = *session;
+    if (s.vibrationLog) {
+        const bool bad = ferror(s.vibrationLog) != 0;
+        const int status = fclose(s.vibrationLog);
+        s.vibrationLog = nullptr;
+        if (bad || status) throw f355::Error("Incomplete vibration audit");
+    }
     if (s.audit) {
         const bool bad = ferror(s.audit) != 0;
         const int status = fclose(s.audit);
@@ -191,6 +212,12 @@ void finish() {
     bool ok = fputc('{', out) != EOF;
 #ifdef F355_STANDALONE
     ok = ok && f355MapleReport(out) >= 0;
+    const auto port = f355::maple::wheelProbe();
+    if (port != f355::maple::PortA::standard)
+        ok = ok && fprintf(out, "\"wheel_probe\":\"%s\",",
+                          port == f355::maple::PortA::padVib ? "pad-vib" :
+                          port == f355::maple::PortA::wheelA1 ? "wheel-a1" :
+                          f355::wheel::mode == f355::wheel::Mode::precision ? "wheel-fine" : "wheel") >= 0;
 #endif
     const int n = fprintf(out,
         "\"mode\":\"%s\",\"polls\":%llu,\"live_polls\":%llu,\"first_live_frame\":%llu,"
@@ -200,3 +227,44 @@ void finish() {
     if (fclose(out) || !ok || n < 0) throw f355::Error("Incomplete F355 input report");
 }
 } // namespace f355pad
+
+#ifdef F355_STANDALONE
+f355::maple::PortA f355::maple::wheelProbe() {
+    // Keep the guest identity fixed from discovery through the final poll.
+    static const PortA port = [] {
+#ifdef F355_MACHINE
+        if (wheel::live) return PortA::wheel;
+        if (env("F355_INPUT_AUDIT") == "1") {
+            const auto name = env("F355_WHEEL_PROBE");
+            if (name == "wheel" || name == "wheel-fine") return PortA::wheel;
+            if (name == "wheel-a1") return PortA::wheelA1;
+            if (name == "pad-vib") return PortA::padVib;
+            if (!name.empty() && name != "pad") throw f355::Error("Unknown F355_WHEEL_PROBE");
+        }
+#endif
+        return PortA::standard;
+    }();
+    return port;
+}
+
+f355::maple::Word f355::maple::vibration(const Word* request, Word bytes, Word* reply) {
+    if (!session || !session->audit || wheelProbe() != PortA::padVib)
+        throw f355::Error("Vibration probe requires a check");
+    auto& s = *session;
+    if (!s.vibrationLog) {
+        s.vibrationLog = nowide::fopen((s.directory + "/vibration-events.csv").c_str(), "wbx");
+        if (!s.vibrationLog) throw f355::Error("Cannot open vibration audit");
+        fputs("poll,cycles,request,reply\n", s.vibrationLog);
+    }
+    auto words = [&](const Word* data, Word size) {
+        for (Word i = 0; i < size / 4; ++i)
+            fprintf(s.vibrationLog, "%c%08x", i ? ' ' : ',', data[i]);
+    };
+    fprintf(s.vibrationLog, "%llu,%llu", s.polls, sh4_sched_now64());
+    words(request, bytes);
+    const auto result = s.pack.transfer(request, bytes, reply);
+    words(reply, result);
+    fputc('\n', s.vibrationLog);
+    return result;
+}
+#endif

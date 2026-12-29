@@ -4,6 +4,8 @@
 #include "settings.h"
 #include "controls.h"
 #include "gamepad_art.h"
+#include "wheel_view.h"
+#include "source_view.h"
 #include <functional>
 
 namespace f355::app::ui {
@@ -52,9 +54,13 @@ struct DisplayArea {
 };
 
 struct SettingsView {
-    enum class Section { display, controls, audio, launcher };
+    enum class Section { display, controls, wheel, audio, launcher, count };
+    static constexpr int sections = int(Section::count);
     enum class Command { section, camera, window, resolution, limit, vsync, fps, bind, reset,
                          inputPage, open, choose, test, deadZone, sensitivity, throttleDead, brakeDead,
+                         wheelPage, browseWheel, useWheel, enableForce, wheelGain, road, kerb, impact,
+                         damping, wheelOverlay, resetWheel, editAxis, captureRange, cancelRange,
+                         resetAxis, invertAxis, innerZone, outerZone, rimAction, sourceAction,
                          volume, mute, full, skip, record, cancel, save };
     static constexpr ARGB background = 0xff17191d, rail = 0xff0b0e10, chip = charcoal;
     static constexpr int left = 307, right = 1082, span = right-left;
@@ -109,7 +115,7 @@ struct SettingsView {
         c.g.TranslateTransform(x,y);
         Pen p(color,2);
         p.SetLineJoin(LineJoinRound);
-        if (i == 0 || i == 3) {
+        if (i == 0 || i == int(Section::launcher)) {
             c.outline({-12,-9,24,17},color);
             if (i == 0) {
                 c.line(0,8,0,12,color); c.line(-5,12,5,12,color);
@@ -130,6 +136,11 @@ struct SettingsView {
             c.g.DrawPath(&p,&pad);
             c.line(-8,-1,-2,-1,color); c.line(-5,-4,-5,2,color);
             c.circle(4,0,1.4f,color); c.circle(8,-3,1.4f,color);
+        } else if (i == int(Section::wheel)) {
+            c.g.DrawEllipse(&p,-12,-12,24,24);
+            c.g.DrawEllipse(&p,-3,-2,6,6);
+            c.line(-11,-3,-3,0,color); c.line(11,-3,3,0,color);
+            c.line(0,4,0,12,color);
         } else {
             Point speaker[]{{-11,-4},{-6,-4},{0,-10},{0,10},{-6,4},{-11,4}};
             c.g.DrawPolygon(&p,speaker,6);
@@ -139,10 +150,20 @@ struct SettingsView {
         c.g.Restore(state);
     }
     void sidebar() {
-        const wchar_t* names[]{L"Display",L"Controls",L"Audio",L"Launcher"};
-        for (int i=0; i<4; ++i) {
+        const wchar_t* names[]{L"Display",L"Controls",L"Steering wheel",L"Audio",L"Launcher"};
+        for (int i=0; i<sections; ++i) {
             float y = 155.f+i*76;
             RectF r{0,y,267,69};
+            if (Section(i)==Section::wheel && !controls.wheelPanel.available()) {
+                constexpr ARGB muted = 0xff9299a4;
+                icon(i,46,y+34,muted);
+                c.label(names[i],{75,y+5,170,31},19,muted,true);
+                const auto& panel = controls.wheelPanel;
+                const auto detail = playing ? L"Inactive this session" : panel.devices.failed ? L"Detection failed" :
+                    !panel.scanned ? L"Searching..." : draft.wheelChoice.id.empty() ? L"Connect a wheel" : L"Disconnected";
+                c.label(detail,{75,y+34,181,24},15,muted);
+                continue;
+            }
             const bool active = Section(i) == section, hot = add(r,Command::section,i);
             auto color = active ? yellow : hot ? white : silver;
             if (hot || active) c.fill(r,hot ? chip : 0xff1c1e21);
@@ -152,7 +173,7 @@ struct SettingsView {
                 c.line(241,y+35,234,y+42,yellow);
             }
             icon(i,46,y+34,color);
-            c.label(names[i],{75,y,150,69},21,color,true);
+            c.label(names[i],{75,y,158,69},i==int(Section::wheel) ? 19.f : 21.f,color,true);
         }
     }
     void segment(RectF r, Command cmd, int value, const Text& name, bool selected, float size = 18) {
@@ -443,6 +464,247 @@ struct SettingsView {
             if (map) mapping(); else tuning();
         }
     }
+    void wheelDevice(const wheel::Device& device, bool active, bool feedback) {
+        const auto& devices = controls.wheelPanel.devices.list;
+        const int count = int(devices.size());
+        const auto index = int(&device-devices.data());
+        c.label(count>1 ? L"Choose a wheel base" : L"Connected wheel base",{left-3,106,330,28},17,silver,true);
+        if (count>1) {
+            c.label(L"Device "+std::to_wstring(index+1)+L" of "+std::to_wstring(count),
+                    {806,106,276,28},16,silver,false,StringAlignmentFar);
+            for (int step : {-1,1}) {
+                const float x = step<0 ? left : right-54;
+                RectF r{x,141,54,54};
+                bool hot = add(r,Command::browseWheel,step);
+                c.fill(r,hot ? 0xff41454b : chip);
+                auto tint = hot ? white : yellow;
+                c.line(x+27-4*step,160,x+27+4*step,168,tint);
+                c.line(x+27+4*step,168,x+27-4*step,176,tint);
+            }
+        }
+        const float margin = count>1 ? 63.f : 0.f;
+        c.fill({left+margin,141,span-2*margin,54},chip);
+        c.circle(left+margin+23,168,5,device.usable ? 0xff64d9b2 : yellow);
+        const bool duplicate = std::count_if(devices.begin(),devices.end(),[&](const auto& other) {
+            return other.name==device.name;
+        })>1;
+        c.label(device.name,{left+margin+39,141,span-2*margin-(duplicate?162:52),54},21,white,true);
+        if (duplicate) c.label(device.id.substr(0,8),{right-margin-125,141,110,54},16,silver,true,StringAlignmentFar);
+        if (!device.usable) {
+            c.label(L"This device has no matching wheel profile",{left-3,225,span,40},22,white,true);
+            c.label(count>1 ? L"Choose another device above for steering, throttle and brake."
+                            : L"Connect a wheel base with a readable steering axis.",
+                    {left-3,269,span,30},17,silver);
+            return;
+        }
+        if (!playing) {
+            const auto help = active ? L"Switch off to drive with a gamepad or keyboard." :
+                L"Use this base and its pedals when the game starts.";
+            toggle({left,214,span,61},Command::useWheel,L"Use steering wheel",help,active);
+        } else {
+            c.label(L"Active wheel",{left-3,214,span,33},20,white,true);
+            c.label(L"Choose a different controller in the launcher before starting the game.",
+                    {left-3,246,span,26},16,silver);
+        }
+        c.line(left,290,right,290,divider,1);
+        const auto& p = device.mapping;
+        const wchar_t* axes[]{L"X",L"Y",L"Z",L"Rx",L"Ry",L"Rz",L"S0",L"S1"};
+        const auto& sources=draft.steeringWheel.sources;
+        const bool assign=active && !playing;
+        wheel::SourcePlan plan;
+        const bool incomplete=active && !plan.resolve(device,controls.wheelPanel.devices,sources);
+        if (assign) axisButton({897,309,185,51},Command::sourceAction,SourceEditor::overview,L"Assign inputs");
+        if (incomplete) {
+            c.label(L"Check input assignments",{left-3,302,578,34},20,yellow,true);
+            c.label(L"One or more driving inputs are missing. Reconnect or reassign them.",
+                    {left-3,335,586,28},16,silver);
+        } else if (device.dd1() && !device.legacy) {
+            c.label(L"Precision steering, pedals and paddle shifts",{left-3,302,580,34},20,white,true);
+            c.label(L"Set SEN to 240° in the Fanatec app to match the cockpit wheel.",
+                    {left-3,335,580,28},16,silver);
+        } else {
+            const Text layout = device.legacy ? L"Custom" : L"Standard";
+            c.label(layout+(device.mode==wheel::Mode::precision ? L"   /   Precision" : L"   /   Original"),
+                    {left-3,302,575,34},20,white,true);
+            const auto src=active ? sources : wheel::Sources{};
+            c.label(Text(L"Steering   ")+axes[src.get(p,0).axis]+L"          Throttle   "+axes[src.get(p,1).axis]+
+                    L"          Brake   "+axes[src.get(p,2).axis],{left-3,335,580,28},16,silver);
+        }
+        c.line(left,377,right,377,divider,1);
+        if (active && device.supportsFeedback() && !sources.originalSteering(p)) {
+            c.label(L"Force feedback requires the original steering axis and direction.",{left-3,393,span,61},17,yellow);
+        } else if (active && device.supportsFeedback()) {
+            const int gain = draft.steeringWheel.gain;
+            const Text help = !feedback ? L"Turn on to feel steering forces while driving." :
+                !gain ? L"Gain is zero. Increase it in the Force feedback tab." :
+                L"Starts automatically at " + std::to_wstring(gain) + L"% gain when you drive. Pauses in menus and settings.";
+            toggle({left,393,span,61},Command::enableForce,L"Force feedback",help,feedback);
+        } else {
+            const auto help = !active ? L"Turn on this wheel to use its saved settings." :
+                L"Input only. This setup has no supported force feedback profile.";
+            c.label(feedback ? L"Force feedback enabled" : L"Force feedback off",
+                    {left-3,393,span,31},20,silver,true);
+            c.label(help,{left-3,425,span,26},16,silver);
+        }
+        if (active)
+            toggle({left,472,span,60},Command::wheelOverlay,L"Wheel overlay",
+                   L"Show steering, pedals and force feedback. Press F5 to toggle while driving.",
+                   draft.steeringWheel.overlay);
+        c.line(left,546,right,546,divider,1);
+        const auto note = playing ? L"Save & resume applies these settings. Cancel keeps your previous settings." :
+            !active && !controls.wheelPanel.devices.selected(draft.wheelChoice) ?
+            L"Gamepad and keyboard will be used until a wheel is selected and connected." :
+            L"The game remembers each base separately. Keyboard menu controls stay available.";
+        c.label(note,{left-3,560,span,46},16,silver);
+    }
+    void axisButton(RectF r, Command cmd, int value, const Text& label, bool enabled = true) {
+        const bool hot = add(r,cmd,value) && enabled;
+        c.fill(r,hot ? yellow : chip);
+        c.center(label,r,17,hot ? rail : enabled ? yellow : silver);
+    }
+
+    void calibrate(WheelView& view) {
+        using Step = wheel::RangeCapture::Step;
+        const auto& panel = controls.wheelPanel;
+        const int i = panel.editing;
+        const auto& axis = view.calibration.axes[i];
+        const auto& range = panel.range;
+        const bool steering = i==0;
+        const wchar_t* titles[]{L"Steering calibration",L"Throttle calibration",L"Brake calibration"};
+        c.label(titles[i],{left-3,105,422,48},26,white,true);
+        view.calibrationMeter(i,range);
+
+        const bool leftLock = range.step==Step::left;
+        const auto action = !range.active() ? (steering ? L"Set centre" : L"Set rest") :
+                            leftLock ? L"Next" : L"Use range";
+        const auto title = !range.active() ? (panel.rangeSet ? L"Range set" : L"Set the range") :
+            range.ready() ? (leftLock ? L"Left lock recorded" : L"Range recorded") :
+            !steering ? L"Press fully, then release" : leftLock ? L"Turn fully left, then centre" : L"Turn fully right, then centre";
+        const auto help = !range.active() ? (panel.rangeSet ? L"Check the live input above, then save your changes." :
+            steering ? L"Hold the wheel straight, then select Set centre." :
+                       L"Release the pedal, then select Set rest.") :
+            range.ready() ? (leftLock ? L"Select Next to record right lock." : L"Select Use range to preview your calibration.") :
+            steering ? L"Pause briefly at full lock and again at centre." :
+                       L"Hold your normal maximum pressure briefly before releasing.";
+        c.label(title,{left-3,259,546,34},21,white,true);
+        c.label(help,{left-3,296,560,26},16,silver);
+        axisButton({897,267,185,48},Command::captureRange,0,action,range.ready());
+        c.line(left,348,right,348,divider,1);
+        if (range.active()) {
+            axisButton({897,107,185,44},Command::cancelRange,0,L"Cancel range");
+            return view.rangeProgress(range);
+        }
+        axisButton({768,107,153,44},Command::resetAxis,0,L"Reset axis");
+        axisButton({937,107,145,44},Command::editAxis,-1,L"Done");
+        auto zone = [&](float y, Command command, const Text& name, const Text& help, int value) {
+            c.label(name,{left-3,y,320,29},20,white,true);
+            c.label(help,{left-3,y+28,345,26},15.5f,silver);
+            slider({656,y,347,52},command,value,wheel::AxisCalibration::maxZone,8);
+            c.label(std::to_wstring(value)+L"%",{1007,y,75,52},21,yellow,true,StringAlignmentFar);
+        };
+        zone(369,Command::innerZone,steering ? L"Centre dead zone" : L"Rest dead zone",
+             steering ? L"Ignore small movements near centre." : L"Ignore light pressure at rest.",axis.inner);
+        zone(449,Command::outerZone,L"Outer dead zone",
+             steering ? L"Reach full lock earlier." : L"Reach 100% input earlier.",axis.outer);
+        c.line(left,524,right,524,divider,1);
+        toggle({left,546,span,60},Command::invertAxis,L"Invert axis",
+               steering ? L"Swap left and right." : L"Swap released and fully pressed.",view.inverted(i));
+    }
+
+    void steeringWheel() {
+        const auto& panel = controls.wheelPanel;
+        const auto* device = panel.shown(draft.wheelChoice);
+        if (!device) {
+            c.label(L"Wheel disconnected",{left-3,54,span,45},26,white,true);
+            c.label(L"Reconnect the wheel to edit its settings. Your saved profile is still available.",
+                    {left-3,113,span,35},17,silver);
+            return;
+        }
+        const bool active = playing || panel.devices.selected(draft.wheelChoice)==device;
+        const bool canTune = active && device->supportsFeedback() && draft.steeringWheel.sources.originalSteering(device->mapping);
+        const bool feedback = playing ? draft.wheelChoice.feedback : active && device->feedbackEnabled(draft.wheelChoice);
+        const bool inspect = device->usable && wheel::validDeviceId(device->id);
+        const auto tab = (panel.monitoring() && !inspect) || (panel.tab==WheelTab::feedback && !canTune)
+            ? WheelTab::device : panel.tab;
+        constexpr const wchar_t* names[]{L"Wheel & pedals",L"Steering",L"Pedals",L"Buttons",L"Force feedback"};
+        constexpr float x[]{left,490,626,748,888,right};
+        c.line(left,88,right,88,divider,1);
+        for (int i=0;i<5;++i) {
+            RectF r{x[i],44,x[i+1]-x[i],44};
+            const bool enabled = i==0 || (i==4 ? canTune : inspect);
+            const bool hot = enabled && add(r,Command::wheelPage,i);
+            const bool selected = tab==WheelTab(i);
+            if (selected) c.fill({r.X,85,r.Width,4},yellow);
+            c.center(names[i],r,19,selected ? yellow : hot ? white : enabled ? silver : 0xff9299a4);
+        }
+        if (active && !playing && panel.source.active())
+            return SourceView{c,panel,*device,draft.steeringWheel.sources,
+                [&](RectF r,int op){return add(r,Command::sourceAction,op);}}.draw();
+        if (tab==WheelTab::device) return wheelDevice(*device,active,feedback);
+        if (tab!=WheelTab::feedback) {
+            const auto calibration = active ? draft.steeringWheel.calibration : wheel::Calibration{};
+            auto frame = panel.frame;
+            frame.mapped = calibration.apply(frame.mapped);
+            const auto sources=active ? draft.steeringWheel.sources : wheel::Sources{};
+            const auto base=SourceEditor::defaults(*device,sources);
+            const auto buttonDevice=SourceEditor::name(panel.devices,*device,sources.buttons);
+            const auto& rims = draft.steeringWheel.rims;
+            const auto layout = active ? rims.buttons(base) : base;
+            WheelView view{c,*device,frame,calibration,active,layout,sources,panel.devices};
+            const bool edit = active && frame.status==wheel::MonitorFrame::Status::live;
+            if (edit && tab==WheelTab::buttons) {
+                if (panel.rim.mode!=RimEditor::test)
+                    return RimView{c,panel.rim,rims,frame,layout,buttonDevice,
+                        [&](RectF r,int op){return add(r,Command::rimAction,op);}}.draw();
+                axisButton({900,566,182,44},Command::rimAction,RimEditor::cancel,L"Back to mapping");
+            }
+            if (edit && panel.editing>=0) return calibrate(view);
+            view.draw(tab);
+            if (active && !playing && !edit)
+                axisButton({left,335,201,48},Command::sourceAction,SourceEditor::overview,L"Assign inputs");
+            if (edit && tab==WheelTab::steering)
+                axisButton({921,188,161,43},Command::editAxis,0,L"Calibrate");
+            if (edit && tab==WheelTab::pedals) {
+                axisButton({611,178,167,43},Command::editAxis,1,L"Calibrate");
+                axisButton({611,375,167,43},Command::editAxis,2,L"Calibrate");
+            }
+            if (edit && !playing && tab==WheelTab::steering)
+                axisButton({921,405,161,43},Command::sourceAction,0,L"Reassign");
+            if (edit && !playing && tab==WheelTab::pedals) {
+                axisButton({786,178,154,43},Command::sourceAction,1,L"Reassign");
+                axisButton({786,375,154,43},Command::sourceAction,2,L"Reassign");
+            }
+            return;
+        }
+        const auto& wheel = draft.steeringWheel;
+        const auto reset = add({902,548,180,43},Command::resetWheel,0) ? yellow : silver;
+        c.label(L"Reset defaults",{922,548,160,43},17,reset,true,StringAlignmentFar);
+        Pen pen(reset,2);
+        c.g.DrawArc(&pen,929,562,15,15,-160,308);
+        c.line(928,561,928,568,reset); c.line(928,568,935,568,reset);
+        auto row = [&](float y, Command cmd, const wchar_t* name, const wchar_t* detail, int value) {
+            c.label(name,{left-3,y,320,29},20,white,true);
+            c.label(detail,{left-3,y+28,323,24},15.5f,silver);
+            slider({636,y,367,52},cmd,value,100,8);
+            c.label(std::to_wstring(value)+L"%",{1007,y,75,52},21,yellow,true,StringAlignmentFar);
+        };
+        row(106,Command::wheelGain,L"Gain",L"Overall steering force",wheel.gain);
+        row(176,Command::road,L"Road",L"Fine texture as speed builds",wheel.mix.road);
+        row(246,Command::kerb,L"Kerb",L"Rumble over uneven surfaces",wheel.mix.kerb);
+        row(316,Command::impact,L"Impact",L"Wall hits and sudden speed loss",wheel.mix.impact);
+        row(386,Command::damping,L"Damping",L"Resistance to turning the wheel",wheel.mix.damping);
+        c.line(left,459,right,459,divider,1);
+        toggle({left,472,span,60},Command::wheelOverlay,L"Wheel overlay",
+               L"Show steering, pedals and force feedback. Press F5 to toggle while driving.",wheel.overlay);
+        c.line(left,546,right,546,divider,1);
+        c.label(!feedback ? L"Force feedback is off. Turn it on under Wheel & pedals." :
+                !wheel.gain ? L"Gain is zero. Increase it to feel force feedback." :
+                L"Force feedback starts automatically when you drive.",
+                {left-3,557,587,30},17,white,true);
+        c.label(playing ? L"Save & resume applies these settings. Cancel keeps your previous settings."
+                        : L"Press F10 while driving to pause and adjust these settings.",
+                {left-3,588,span,26},16,silver);
+    }
     void sound() {
         c.label(L"Master volume",{left-4,321,456,48},25,white,true);
         c.label(std::to_wstring(draft.volume)+L"%",{800,318,282,52},36,yellow,false,StringAlignmentFar,L"Arial Black");
@@ -456,7 +718,7 @@ struct SettingsView {
         c.label(L"Mute",{left-2,481,77,35},17,mute,true);
         slider({375,426,592,59},Command::volume,draft.volume,100,28);
         const auto full = add({969,427,113,96},Command::full,0) ? yellow : silver;
-        icon(2,1058,455,full);
+        icon(int(Section::audio),1058,455,full);
         c.label(L"Full volume",{956,481,126,35},17,full,true,StringAlignmentFar);
     }
     void launcher() {
@@ -482,7 +744,10 @@ struct SettingsView {
                        {left-3,650,330,64},16,silver);
         RectF cancel{646,654,147,56};
         c.center(L"Cancel",cancel,20,add(cancel,Command::cancel,0) ? yellow : silver);
-        const auto color = add({806,654,276,56},Command::save,0) ? white : yellow;
+        const bool measuring = controls.wheelPanel.range.active();
+        const bool editingRim = controls.wheelPanel.rim.pending();
+        const bool assigning=controls.wheelPanel.source.pending();
+        const auto color = measuring || editingRim || assigning ? silver : add({806,654,276,56},Command::save,0) ? white : yellow;
         auto state = c.g.Save();
         c.g.TranslateTransform(820,654);
         Matrix skew;
@@ -494,7 +759,7 @@ struct SettingsView {
         c.g.Restore(state);
         c.line(845,682,852,689,rail,3);
         c.line(852,689,866,675,rail,3);
-        c.label(playing ? L"Save & resume" : L"Save changes",{878,654,164,56},20,rail,true);
+        c.label(assigning ? L"Assigning" : measuring ? L"Calibrating" : editingRim ? L"Editing rim" : playing ? L"Save & resume" : L"Save changes",{878,654,164,56},20,rail,true);
     }
     void draw(Bitmap& backdrop) {
         c.g.DrawImage(&backdrop,RectF(0,0,width,height));
@@ -505,8 +770,13 @@ struct SettingsView {
             c.fill({270,0,width-270,631},background);
             controlsPage();
             break;
+        case Section::wheel:
+            c.fill({270,0,width-270,631},background);
+            steeringWheel();
+            break;
         case Section::audio: sound(); break;
         case Section::launcher: launcher(); break;
+        case Section::count: break;
         }
         footerBar();
         if (controls.dropdown >= 0) dropdown();

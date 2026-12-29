@@ -3,12 +3,13 @@ from collections import defaultdict
 
 import graph
 from graph_split import delay_slot_pairs, slot_source
-from native_graph import operation, slots
+from native_graph import operation, slots, wheel_transfer
+from standalone_fast import GUARDED_CALL as CALL_SITE
 from native_unit import batches, publish
 from sh4 import decode
 
 # The guarded translation only constrains this one profiled indirect call.
-CALL_SITE, CALL_TARGET = 0x0c021a32, 0x0c021ae0
+CALL_TARGET = 0x0c021ae0
 HEADER = '#include "guarded.h"\nnamespace f355::cpu::guarded {\n'
 
 
@@ -94,7 +95,7 @@ def generate(output, ops, alternate, identity, hooks, poll):
         name = f'cpu-units-{number:03}.cpp'
         prefix = definitions(ops[p] for i in indices for p in groups[i])
         lines = (line for i in indices for line in unit(i, groups[i], ops, hooks, poll))
-        publish(output / name, prefix + '\n'.join(lines) + '\n}\n')
+        publish(output / name, wheel_transfer(prefix + '\n'.join(lines) + '\n}\n'))
         names.append(name)
     delay = delay_slot_pairs(pairs)
     prefix = definitions(op for pc, op in delay if decode(pc, op, host=True).flow == 'linear')

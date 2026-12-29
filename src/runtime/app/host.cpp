@@ -4,6 +4,7 @@
 #include "quick.h"
 #ifdef F355_MACHINE
 #include "settings.h"
+#include "../input/wheel_windows.h"
 #include "../av/display.h"
 #include "../av/graphics.h"
 #include "../av/sound.h"
@@ -11,6 +12,7 @@
 #include <chrono>
 #include <cstdio>
 #include <future>
+#include <fstream>
 namespace {
 bool checking, showCounter, settingsRequested, screenshotRequested;
 void displayCounter(bool enabled) {
@@ -86,8 +88,16 @@ extern "C" int SDLCALL f355Event(SDL_Event* e) {
     if (!e) return SDL_PollEvent(nullptr);
     f355::quick::pump();
     while (SDL_PollEvent(e)) {
+#ifdef F355_MACHINE
+        if (f355::wheel::live && e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+            f355::wheel::reset();
+        if (e->type == SDL_QUIT) f355::wheel::suspendFeedback();
+#endif
         if (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) {
             if (!checking && e->type == SDL_KEYDOWN && !e->key.repeat && e->key.keysym.sym == SDLK_ESCAPE) {
+#ifdef F355_MACHINE
+                f355::wheel::suspendFeedback();
+#endif
                 e->type = SDL_QUIT;
                 return 1;
             }
@@ -95,8 +105,16 @@ extern "C" int SDLCALL f355Event(SDL_Event* e) {
                 !(e->key.keysym.mod & (KMOD_ALT | KMOD_CTRL | KMOD_SHIFT | KMOD_GUI))) {
                 if (e->key.keysym.sym == SDLK_f) displayCounter(!showCounter);
 #ifdef F355_MACHINE
+                if (e->key.keysym.sym == SDLK_F5 && f355::wheel::live) f355::wheel::toggleOverlay();
                 if (e->key.keysym.sym == SDLK_F9) screenshotRequested = true;
-                if (e->key.keysym.sym == SDLK_F10) settingsRequested = true;
+                if (e->key.keysym.sym == SDLK_F10) {
+                    f355::wheel::suspendFeedback(true);
+                    settingsRequested = true;
+                }
+                if (f355::wheel::live && (e->key.keysym.sym == SDLK_F11 || e->key.keysym.sym == SDLK_F12)) {
+                    f355::graphics::notify("Quick slots unavailable with a steering wheel", 3000);
+                    continue;
+                }
 #endif
                 if (e->key.keysym.sym == SDLK_F11) f355::quick::request(false);
                 if (e->key.keysym.sym == SDLK_F12) f355::quick::request(true);
@@ -160,10 +178,11 @@ static void pumpScreenshot(std::future<void>& writing) {
 
 static void pauseForSettings(Settings& preferences) {
     session.stop();
-    // F and Alt+Enter are session shortcuts. Reflect their current values
-    // when editing, but persist them only on explicit save.
+    // Prefill session shortcuts and live wheel tuning. Only an explicit
+    // Save & resume persists these values or applies any further edits.
     preferences.showFPS = showCounter;
     preferences.fullscreen = display::fullscreen();
+    if (wheel::live) wheel::readPreferences(preferences.steeringWheel,preferences.wheelChoice);
     const int cursor = SDL_ShowCursor(SDL_ENABLE);
     bool changed = false;
     try {
@@ -176,6 +195,7 @@ static void pauseForSettings(Settings& preferences) {
     SDL_ResetKeyboard();
     SDL_ShowCursor(cursor);
     if (changed) {
+        if (wheel::live) wheel::applyPreferences(preferences.steeringWheel,preferences.wheelChoice.feedback);
         if (presentation::requestedView != preferences.view) {
             presentation::requestedView = preferences.view;
             quick::waitForScanout();
@@ -186,6 +206,7 @@ static void pauseForSettings(Settings& preferences) {
         showCounter = live.showFPS;
     }
     input::resumeWindows(preferences.bindings);
+    if (wheel::live) wheel::resumeFeedback();
     displayCounter(showCounter);
     session.start();
 }
@@ -205,10 +226,15 @@ void runDesktop(const Desktop& options, const SessionPaths& paths, const Setting
     try {
         display::begin();
         sound::configure(display::nativeWindow(), options.volume);
+        if (player && wheel::live) wheel::start(display::nativeWindow(), paths.run);
         session.loadGame(paths.index.u8string().c_str());
         session.start();
         std::future<void> screenshot;
         while (!f355trace::stopRequested() && display::pump()) {
+            if (player && wheel::live) {
+                int durationMs;
+                if (auto message = wheel::notice(durationMs)) graphics::notify(message, durationMs);
+            }
             if (screenshotRequested || screenshot.valid()) pumpScreenshot(screenshot);
             if (settingsRequested && player) {
                 settingsRequested = false;
@@ -222,10 +248,23 @@ void runDesktop(const Desktop& options, const SessionPaths& paths, const Setting
     }
     // Join the CPU before releasing the renderer. VRAM protection must
     // remain available until the PVR has been torn down.
+    wheel::beginShutdown();
+    std::ofstream exitLog;
+    if (player && wheel::live) exitLog.open(paths.run / "wheel-exit.txt");
+    auto mark = [&](const char* text) {
+        if (exitLog.is_open()) exitLog << SDL_GetTicks() << " " << text << std::endl;
+    };
+    mark("wheel stop requested, stopping CPU");
     cleanup([] { session.stop(); });
+    mark("CPU stop returned, joining input");
+    if (wheel::live) cleanup(wheel::stop);
+    mark("input stop returned, ending display");
     cleanup(display::end);
+    mark("ending session");
     cleanup([] { session.term(); });
+    mark("closing window");
     cleanup(display::close);
+    mark("window closed");
     if (failure) std::rethrow_exception(failure);
 }
 } // namespace f355::app

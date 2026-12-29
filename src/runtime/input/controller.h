@@ -173,17 +173,24 @@ State readWindows();
 // axes stay centred, just as they do in the input plan.
 using Packet = std::array<std::uint32_t, 4>;
 inline Packet condition(State state, std::uint32_t header, std::uint32_t function,
-                        std::uint32_t attachments) {
+                        std::uint32_t attachments, bool racing = false) {
     if ((header & 0xff00ffffu) != 0x01002009u || function != 0x01000000u || attachments > 31)
         throw std::runtime_error("Unexpected port A controller request");
     if (state.steering < -32768 || state.steering > 32767 || state.throttle > 65535
         || state.brake > 65535 || state.buttons > 65535)
         throw std::runtime_error("Invalid controller sample");
     auto pressed = state.buttons & 0x06feu;
+    const auto x = std::uint32_t(state.steering + 32768) >> 8;
+    if (racing) {
+        // Pinned maple_racing_controller uses the transmitted steering byte
+        // to assert D-pad directions before opposing inputs cancel.
+        pressed &= ~(X | Y);
+        if (x < 0x40) pressed |= Left;
+        if (x > 0xbe) pressed |= Right;
+    }
     if ((pressed & (Up | Down)) == (Up | Down)) pressed &= ~(Up | Down);
     if ((pressed & (Left | Right)) == (Left | Right)) pressed &= ~(Left | Right);
     const auto sender = (header >> 16) & 255;
-    const auto x = std::uint32_t(state.steering + 32768) >> 8;
     return {0x03200008u | (attachments << 16) | (sender << 8), function,
             (pressed ^ 0xffffu) | ((state.throttle >> 8) << 16) | ((state.brake >> 8) << 24),
             0x80808000u | x};

@@ -4,7 +4,9 @@ from functools import lru_cache
 import json
 from pathlib import Path
 import re
+import tomllib
 from native_core import complete
+from standalone_fast import PROFILE, emit_reentries, reentries
 
 from live_pilot import emit_static
 from live import emit_control
@@ -67,6 +69,17 @@ def definitions(source, fp):
               f'namespace {NEW}{suffix} {{\n')
     code = "".join(operation(op) + "\n" for op in ops)
     return prefix + (code.replace(extra, "") if base_bios else code), body[len(expected):]
+
+
+def wheel_transfer(text):
+    """Specialise only the steering result move, keeping its fetch and timing guards."""
+    if 'Lc04088e:' not in text:
+        return text
+    pattern = r'(Lc04088e:[^:]*?b\.step<)op_6203(>\(0x6203u\))'
+    text, changes = re.subn(pattern, r'\1::f355::wheel::takeCommand<op_6203,State,Memory>\2', text)
+    if changes != 1:
+        raise ValueError('Unexpected USA steering transfer')
+    return '#include "../input/wheel_command.h"\n' + text
 
 
 def shard(body):
@@ -141,6 +154,7 @@ def migrate(source, output, plan):
     fp = set()
     units = 0
     sites = set()
+    words = {}
     guarded = []
     for item in files:
         name = Path(item["path"]).name
@@ -159,6 +173,10 @@ def migrate(source, output, plan):
             if len(set(labels)) != len(labels) or sites.intersection(labels):
                 raise ValueError(f"Duplicate dispatch address in {name}")
             sites.update(labels)
+            # Use the verified step and branch guards as the selection for
+            # the retained build. The disc build already has these words.
+            words.update((int(pc, 16), int(op, 16)) for pc, op in re.findall(
+                r"^L([0-9a-f]+): .*?if\(!b\.(?:step|branch)<[^>]+>\(0x([0-9a-f]{4})u\)", body, re.M))
         elif name == "slots.cpp":
             body = slots(body)
         elif name == "expansion-variants.cpp":
@@ -166,7 +184,7 @@ def migrate(source, output, plan):
             body = variants(body)
         else:
             body = dispatch(body, name.startswith("expansion-"))
-        text = prefix + body
+        text = wheel_transfer(prefix + body)
         if re.search(r"Direct|Linked|Sh4Context|f355static|f355fast|dream::|SH4Thrown|f355fp", text):
             raise ValueError(f"Unconverted graph operation in {name}")
         publish(output / ("cpu-" + name), text)
@@ -179,10 +197,12 @@ def migrate(source, output, plan):
         kind, n, m = descriptor(op)
         kernels.append(f"F355_KERNEL({op:04x}, {kind}, {n}, {m})\n")
     publish(output / "guarded_kernels.inc", "".join(kernels))
+    with PROFILE.open("rb") as stream:
+        extra = reentries(tomllib.load(stream).get("reentry", {}), words)
     plan = dict(plan, originals=plan["originals"] + guarded,
-                cpu=plan["cpu"] + ["cpu-" + name for name in guarded],
+                cpu=plan["cpu"] + ["cpu-" + name for name in guarded] + emit_reentries(output, extra, words),
                 guarded=dict(units=units, locations=len(sites), sources=len(guarded), kernels=len(fp)))
-    return complete(source, output, plan)
+    return complete(source, output, plan, [r["entry"] for r in extra])
 
 
 if __name__ == "__main__":

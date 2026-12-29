@@ -3,6 +3,8 @@
 #include "installation.h"
 #ifdef F355_MACHINE
 #include "../media/import.h"
+#include "../maple/transport.h"
+#include "../input/wheel_windows.h"
 #endif
 #include "recording.h"
 #include "quick.h"
@@ -125,6 +127,10 @@ bool Session::options(int argc, char** argv) {
     if (!test) {
         if ((mode == Startup::launcher || needsImport(home)) && !launch(home, settings)) return false;
         if (!fs::exists(ini)) settings.save(ini);
+#ifdef F355_MACHINE
+        wheel::configure(home / "wheel.ini", settings.steeringWheel, settings.wheelChoice);
+        if (wheel::live) settings.recordGameplay = false; // pad recordings lack wheel identity
+#endif
         input::configureWindows(settings.bindings);
         if (settings.recordGameplay) input::liveReplay.start(false, 0, settings.view);
         name = settings.profile;
@@ -197,6 +203,10 @@ bool Session::options(int argc, char** argv) {
         }
         require(fs::create_directory(run), "Choose a fresh check name");
     }
+#ifdef F355_MACHINE
+    // This first wheel profile has no compatible pad quick-state layout.
+    if (!test && wheel::live) return true;
+#endif
     if (!test || (argc == 8 && !presentation::cameraCheckHeight)) {
         require(!profile.empty(), "A quick slot requires a profile");
         std::string action = test ? argv[7] : "";
@@ -223,6 +233,7 @@ void Session::prepare() {
         fs::create_directories(run);
         for (const auto* file : {"static-report.json", "save-report.json", "save-events.csv",
                 "input-report.json", "file-report.json", "recording.json", "menu-events.jsonl", "flycast.log", "metrics.json",
+                "virtual-force.csv", "force-commands.csv", "wheel-exit.txt",
                 "cards/MK-0100_vmu_save_A1.bin", "cards/vmu_save_A2.bin"})
             fs::remove(run / file);
         fs::remove(run / "cards");
@@ -254,6 +265,14 @@ void Session::prepare() {
         write(runtime / "data" / names[i], std::string((const char*)image.data(), image.size()));
     }
     const bool audit = test && !playback;
+#ifdef F355_MACHINE
+    // Experimental Maple layouts are only for cold, fully scripted checks
+    // on disposable card seeds. Never select one for play or a saved profile.
+    if (!audit || plan.empty() || !profile.empty()) nowide::unsetenv("F355_WHEEL_PROBE");
+    else if (const char* probe = nowide::getenv("F355_WHEEL_PROBE")) {
+        if (std::string(probe) == "wheel-fine") wheel::mode = wheel::Mode::precision;
+    }
+#endif
     if (test) {
         if (!name.empty())
             record(run / "profile.json", {{"name", name}, {"initial", initial}, {"files", meta},
@@ -441,6 +460,15 @@ void Session::finish() {
     Json final = Json::array();
     for (unsigned i = 0; i < 2; ++i) {
         final.push_back(digest((*cards)[i]));
+#ifdef F355_MACHINE
+        if (i == 1 && test && !playback && profile.empty() && !plan.empty()
+                && !maple::hasSecondCard(maple::wheelProbe())) {
+            require(initial[i] == final[i] && !transactions[i].reads && !transactions[i].phases
+                    && status.at("reads").at(i) == 0 && status.at("writes").at(i) == 0
+                    && status.at("blocks").at(i) == 0, "Unexpected access to detached A2");
+            continue;
+        }
+#endif
         require(transactions[i].complete(status.at("reads").at(i), status.at("writes").at(i),
                 status.at("blocks").at(i), quick::resumed()) && (initial[i] == final[i] || transactions[i].phases > 0),
                 "Unfinished save. The previous profile is unchanged.");

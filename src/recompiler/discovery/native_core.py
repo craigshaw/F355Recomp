@@ -52,7 +52,7 @@ def native_blocks(body, chain):
     return body
 
 
-def direct_table(body):
+def direct_table(body, extra=()):
     # The retained generation maps 4 KiB pages to halfword indices. Resolve
     # those indices once, keeping the null entries and the exact handler order.
     head, lookup, tail = body.partition(
@@ -67,11 +67,21 @@ def direct_table(body):
         raise ValueError("Unexpected driving pages")
     # Static storage keeps this off the thread stack. The unmapped tail of
     # main RAM needs no table, and the executable only stores sparse inputs.
-    return head + tail + handler_table(used[-1] + 1)
+    if extra:
+        existing = {int(s, 16) for s in re.findall(r'(?:block|region)_([0-9a-f]+)\b', body)}
+        if existing.intersection(extra):
+            raise ValueError("Re-entry shadows an existing handler")
+    return head + tail + handler_table(used[-1] + 1, extra)
 
 
-def handler_table(page_count):
-    return """namespace {
+def handler_table(page_count, extra=()):
+    declarations, bindings = [], []
+    for pc in extra:
+        if pc & 1 or not 0x0c000000 <= pc < 0x0c000000 + page_count * 4096:
+            raise ValueError(f"Re-entry outside dispatch table at {pc:#x}")
+        declarations.append(f"u32 region_{pc:x}(Context&,u32,u64);\n")
+        bindings.append(f"        entries[{(pc-0x0c000000)//2}]=region_{pc:x};\n")
+    return "".join(declarations) + """namespace {
 struct DirectHandlers {
     Handler entries[PAGE_COUNT * 2048]{};
     DirectHandlers() {
@@ -80,14 +90,14 @@ struct DirectHandlers {
             for (unsigned i=0; i<2048; ++i)
                 entries[p*2048+i]=handlers[pages[p][i]];
         }
-    }
+BINDINGS    }
 };
 const DirectHandlers direct;
 }
-""".replace("PAGE_COUNT", str(page_count))
+""".replace("PAGE_COUNT", str(page_count)).replace("BINDINGS", "".join(bindings))
 
 
-def dispatch(text, chain):
+def dispatch(text, chain, extra=()):
     # The trace takes priority at one entry, then falls through to the
     # normal driving implementation.
     body, suffix = text.split("u32 drivingGenerated(", 1)
@@ -102,7 +112,7 @@ def dispatch(text, chain):
             .replace(f"u32 chain_{chain}(Context&,u32,u64);", "")
             .replace("chain_" + chain, "region_" + chain)
             .replace(",block_", ",retained::block_"))
-    return direct_table(body) + dispatch_loop(chain)
+    return direct_table(body, extra) + dispatch_loop(chain)
 
 
 def dispatch_loop(chain):
@@ -138,7 +148,7 @@ def dispatch_loop(chain):
 """.replace("region_CHAIN", "region_" + chain)
 
 
-def complete(source, output, plan):
+def complete(source, output, plan, extra=()):
     hashes = {Path(f["path"]).name: f["sha256"] for f in read(source / "sources.json")["files"]}
     rest = [RETAINED, DISPATCH, EXTRA]
     if set(hashes) - set(plan["originals"]) != set(rest) or plan["host"]:
@@ -150,7 +160,7 @@ def complete(source, output, plan):
     if digest(base) != read(LIVE / "fp.json")["generated_sha256"]:
         raise ValueError("Changed original FP source")
     blocks, chain = retained((source / RETAINED).read_text())
-    files = {"cpu-fast.cpp": blocks, "cpu-fast-dispatch.cpp": dispatch((source / DISPATCH).read_text(), chain),
+    files = {"cpu-fast.cpp": blocks, "cpu-fast-dispatch.cpp": dispatch((source / DISPATCH).read_text(), chain, extra),
              "cpu-extra.cpp": kernels((source / EXTRA).read_text()), "cpu-kernels.cpp": kernels(base.read_text())}
     for name, code in files.items():
         if re.search(r'(#include "debug/|Sh4Context|Sh4Cycles|mem_b|f355fast|f355static|cycles\.)', code):

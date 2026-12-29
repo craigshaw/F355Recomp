@@ -71,7 +71,7 @@ set(machine_sources
     system_bus timers trace transfers video_memory)
 list(TRANSFORM machine_sources PREPEND "${bridge}/f355_")
 list(TRANSFORM machine_sources APPEND ".cpp")
-add_library(game_machine OBJECT ${machine_sources} app/application.cpp app/host.cpp app/launcher.cpp app/quick.cpp input/windows.cpp)
+add_library(game_machine OBJECT ${machine_sources} app/application.cpp app/host.cpp app/launcher.cpp app/quick.cpp input/windows.cpp input/wheel_windows.cpp)
 target_compile_features(game_machine PRIVATE cxx_std_17)
 target_include_directories(game_machine PRIVATE flycast "${generated}" "${deps}/stb"
     "${deps}/json" "${zstd}/lib")
@@ -97,7 +97,7 @@ target_compile_options(game_machine PRIVATE /bigobj /utf-8)
 # independent contract test. The latter keeps even uncalled code live.
 function(f355_program target)
     target_link_libraries(${target} PRIVATE game_machine game_cpu SDL2-static game_hash
-        game_media chdr-static nowide libzstd_static bcrypt crypt32 gdiplus shlwapi xinput9_1_0 comdlg32)
+        game_media chdr-static nowide libzstd_static bcrypt crypt32 gdiplus shlwapi xinput9_1_0 dinput8 comdlg32)
     set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Release")
 endfunction()
 

@@ -12,7 +12,29 @@ template<class F> static void reject(F fn) {
     throw std::runtime_error("Invalid Maple DMA accepted");
 }
 
+static void testVibrationProbe() {
+    VibrationProbe pack;
+    Word data[maxWords]{};
+    auto send = [&](std::initializer_list<Word> request) {
+        return pack.transfer(request.begin(), Word(request.size() * 4), data);
+    };
+    check(!racing(PortA::padVib) && attachments(PortA::padVib) == 3);
+    check(send({0x201}) == 116 && data[0] == 0x1c020005 && data[1] == 0x10000 && data[2] == 0x101);
+    check(send({0x202}) == 196 && data[0] == 0x30020006 && data[28] == 0x064000c8);
+    check(send({0x0100020a,0x10000}) == 12 && data[2] == 0x3b07e010);
+    check(send({0x01000209,0x10000}) == 12 && data[2] == 0);
+    check(send({0x0200020e,0x10000,0x12345678}) == 4 && data[0] == 0x20007);
+    check(send({0x01000209,0x10000}) == 12 && data[2] == 0x12345678);
+    check(send({0x0200020b,0x10000,0}) == 16 && data[3] == 0x130002);
+    check(send({0x0300020c,0x10000,0,0x70002}) == 4);
+    check(send({0x0200020b,0x10000,0}) == 16 && data[3] == 0x70002);
+    reject([&] { send({0x101}); });
+    reject([&] { send({0x0100020e,0x10000}); });
+    reject([&] { send({0x01000209,0x02000000}); });
+}
+
 int main() {
+    testVibrationProbe();
     constexpr Word table = ramBase + 0x1000, dest = ramBase + 0x4000;
     std::vector<Byte> ram(ramSize, 0xcc);
     Queue pending;
@@ -45,6 +67,32 @@ int main() {
     check(word(dest+4) == 0x01000000 && word(dest+8) == 0xfe060f00 && word(dest+112) == 0x01f401ae);
     check(std::memcmp(&ram[0x4016], "Dreamcast Controller", 20) == 0);
     check(word(dest+116) == 0xcccccccc && word(dest+128) == 0xffffffff && word(dest+192) == 0xffffffff);
+
+    // Holding both cards fixed avoids changing bus timing in the wheel
+    // comparison. In the single-slot case A2 must act like an empty socket.
+    for (auto port : {PortA::wheel, PortA::wheelA1}) {
+        Traffic wheel;
+        const bool two = port == PortA::wheel;
+        const Word address = two ? 0x00230000 : 0x00210000;
+        auto query = [port](Word slot, const Word* data, Word bytes, Word* out) -> Word {
+            if (slot == pad) return identify(data[0], bytes, out, port);
+            check(slot == 0 || (slot == 1 && port == PortA::wheel));
+            out[0] = slot == 0 ? 0x00010007 : 0x00020007;
+            return 4;
+        };
+        load({0, dest, 0x2001, 0, dest+128, 0x0104, 0x80000000, dest+160, 0x0204});
+        const auto elapsed = submit(ram.data(), table, pending, wheel, query, port);
+        const Word extra = two ? 14 : 7;
+        check(elapsed == duration(7 + extra, 119 + extra));
+        check(wheel.controllers == 1 && wheel.cards == (two ? 2 : 1) && wheel.missing == (two ? 0 : 1));
+        complete(ram.data(), pending, true, wheel);
+        check(word(dest) == (0x1c000005 | address) && word(dest+4) == 0x01000000);
+        check(word(dest+8) == 0xfe000700 && word(dest+112) == 0x022601b8);
+        check(std::memcmp(&ram[0x4016], "Racing Controller             ", 30) == 0);
+        check(word(dest+128) == 0x00010007 && word(dest+160) == (two ? 0x00020007 : 0xffffffff));
+        Word ack;
+        check(identify(0x2003, 4, &ack, port) == 4 && ack == (address | 7));
+    }
 
     // Condition followed by a card read with padding in the command list.
     auto exchange = [](Word slot, const Word* data, Word bytes, Word* out) -> Word {

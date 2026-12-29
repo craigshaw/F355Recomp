@@ -42,6 +42,129 @@ screen limit, fullscreen, VSync, frame counter, volume and controls immediately.
 **Skip launcher** and **Record sessions for diagnostics** take effect on the
 next launch. Press **F10** again or choose **Cancel** to discard changes.
 
+### Steering wheel
+
+Connect the wheel and open **Settings → Steering wheel** in the normal
+`F355.exe` launcher. If you skip the launcher, hold **Shift** while
+starting the game. The section lights up when a wheel is detected.
+Use the arrows to browse connected bases. Turn on **Use steering wheel**
+for the one you want, then **Save changes**. Switch it off to use your
+gamepad or keyboard. If the saved wheel is missing at startup, the game
+uses those controls for that session and remembers your choice.
+
+The [DD1 setup](wheel-support.md#launcher-device-selection) supports the
+tested Porsche rim and V3 pedals connected to the base. Use PC mode
+and set SEN to 240° for the cockpit animation. The launcher shows one
+entry for the base and its pedals. No wiring or settings change is
+needed for a working setup.
+
+For separate USB pedals, a USB rim or unusual axes, open **Wheel & pedals
+→ Assign inputs** in the launcher. The selected base supplies steering
+and is the only possible force feedback target.
+
+1. Choose **Reassign** beside Steering, Throttle or Brake. Start at rest.
+   When prompted, turn right and return to centre, or press and release
+   one pedal. Check the detected device, axis and live reading.
+2. If detection is unclear, use **Select manually** or the arrows to pick
+   the device and axis. Click **Normal** or **Inverted** to change direction.
+   Choose **Use axis** to confirm. **Swap axes** exchanges two assignments.
+   Only choose **Use combined pedals** for a legacy device where throttle
+   and brake travel in opposite directions on the same axis. That setup
+   cannot read both pedals together.
+3. For a separate USB rim, reassign **Rim buttons**, select the controller,
+   press a button to check it, then choose **Use device**. All named rims
+   for this base use that button source. Check the button numbers again.
+4. Choose **Done**, check each live preview, then **Save changes**.
+   Device assignments take effect on launch. F10 keeps the same devices.
+
+Reassigning an axis resets its calibration only if the mapping changes.
+Changing the base steering axis or its direction disables force feedback.
+If a required input is missing at startup, gamepad and keyboard remain
+available. Reconnect or reassign the device in the launcher.
+
+Check the inputs before saving a wheel or while paused in **F10**.
+
+* **Steering** shows the direction, percentage of travel and raw value.
+  The wheel graphic uses the cockpit's 240° sweep.
+* **Pedals** shows throttle and brake independently. Press both together
+  to check overlap on independent axes. Release both to check for zero.
+* **Buttons** shows the current rim's Dreamcast assignments.
+  **Test inputs** shows the numbered buttons and D-pads. Press **Esc**
+  to return to the assignments. Use the mouse or keyboard on these pages.
+
+If those readings already match your wheel, leave calibration alone.
+To adjust an input, select **Calibrate** on the active wheel's **Steering**
+or **Pedals** tab. Each axis has its own settings.
+
+* For steering, hold the wheel straight and choose **Set centre**. Turn
+  fully left, pause briefly, then centre the wheel. Choose **Next** and
+  repeat on the right. The two sides can have different travel.
+* For a pedal, release it and choose **Set rest**. Hold the pressure you
+  want to count as 100% briefly, then release. The game detects direction.
+* Choose **Use range** to preview the result. **Cancel range** drops an
+  unfinished measurement. **Reset axis** restores that input's defaults.
+
+Leave both dead zones at 0% for the most direct response. Increase the
+centre or rest dead zone if the input drifts. Increase the outer dead zone
+to reach full input sooner. Use **Invert axis** if movement is backwards.
+**Done** returns to the monitor. Check the live readings, then choose
+**Save changes** or **Save & resume** to keep them for that wheel.
+
+#### Button mapping and rim profiles
+
+Open **Buttons** on the selected wheel. Choose **Rename** to name the
+first layout after your rim. **New** copies the current assignments so
+you only need to change the differences. Use the arrows beside the name
+to select a profile when you swap rims. Selection is manual. Profiles on
+the same base share steering, pedal and feedback settings.
+
+1. Select a **Primary** or **Secondary** slot for a control. Press a
+   rim button or one D-pad direction. **Unassign** clears that slot.
+   **Esc** cancels. Reusing a button prompts you to confirm a swap or move.
+2. Bind **D-pad Up** and **D-pad Down** for menu navigation. Bind
+   **Shift up** and **Shift down** separately for driving. A paddle
+   mapped to a shift won't move the menu cursor, and pressing D-pad Up
+   or Down won't change gear. Either slot works for the assigned action.
+3. Check the highlighted inputs and choose **Save changes** or, in
+   **F10**, **Save & resume**. **Cancel** drops the draft. **Reset layout**
+   restores the preset buttons on the selected rim only.
+
+The function hints assume **Options → Device Settings → Type A** in F355.
+A confirms in menus and toggles the selected assist on track. B goes
+back in menus and moves the assist cursor on track. Start also pauses.
+Available assists and shifting depend on the game mode. PC shortcuts
+stay on the keyboard.
+
+#### Feedback and driving overlay
+
+On supported setups, turn on **Force feedback** in **Wheel & pedals**.
+Check the gain shown there before driving. Use the **Force feedback**
+tab for gain, road, kerb, impact and damping. Start low. Each wheel has
+its own saved settings. At startup, centre the wheel and release the
+pedals and paddles briefly. Feedback starts automatically
+as you drive. It stops in menus and while paused.
+
+Press **F10** to pause and change feedback for the current wheel.
+**Save & resume** applies your changes and keeps them for next time.
+**Cancel** keeps your previous settings. Returning from F10 uses the
+current steering and pedal positions on the same connected wheel.
+If the connection changes, focus moves to another app or the wheel
+takes too long to respond, centre the wheel and briefly release the
+pedals and buttons to resume. Change devices in the launcher.
+
+If the wheel disconnects at track selection, reconnect the same wheel
+and let the controls return to neutral before starting the race.
+Feedback can then start normally. A disconnect on track (even while
+paused) or a force feedback driver fault requires a game restart for
+feedback. Steering and pedals can still recover after reconnecting.
+
+Press **F5** while driving to toggle the overlay. The amber pointer
+shows steering input as a percentage of travel from centre to full lock.
+The teal bar shows the direction and strength of the feedback command.
+Red **BRK** and green **THR** show both pedals, including overlap.
+Steering and pedals remain visible with feedback off. To keep your
+overlay choice, use **Save & resume** in **F10**.
+
 Use **Settings → Controls** to remap inputs. **Gamepad** shows live readings
 and lets you adjust steering sensitivity and dead zones. **Alt+Enter** toggles
 fullscreen and **F** toggles the frame counter. **Esc** backs out of Settings.
