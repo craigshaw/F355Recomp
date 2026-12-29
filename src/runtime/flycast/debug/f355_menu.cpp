@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Frame-indexed inputs and evidence, plus the temporary native intro skip.
+// Frame-indexed inputs, evidence and opening sequence.
 #include "f355_types.h"
 #ifdef F355_MACHINE
 #include "../../machine/clock.h"
+#include "../../input/controller.h"
 #include "../../input/wheel_windows.h"
 #include "../../input/force_trace.h"
 #include "../../av/graphics.h"
+#include "../../av/pacing.h"
+#include "../../presentation/opening.h"
 #include <chrono>
 #endif
 #include "f355_device.h"
@@ -92,18 +95,70 @@ unsigned version=1;
 size_t lastPolledAction=0;
 u64 polls=0;
 bool enabled=false,closed=false,automaticSkip=false,waiting=false;
+#ifdef F355_MACHINE
+bool opening=false, acceptingSkip=false;
+
+void finishOpening() {
+    opening=false;
+    f355::av::paceOutput=true;
+}
+
+void updateOpening(u32 number) {
+    using namespace f355::presentation;
+    // The original movie skip stays in place if the player just watches.
+    if (number>=1800 && next==0) return finishOpening();
+    if (number>=2180) return finishOpening();
+    auto* ram=f355::device::ram();
+    const auto scene=openingScene(ram,RAM_SIZE);
+    if (automaticSkip && !skipFrame) {
+        if (number==1) f355::av::paceOutput=false;
+        // Keep sampling through the short gaps between the load message
+        // and the logos. A tap there should work just like a tap on a logo.
+        if (!acceptingSkip) {
+            if (scene!=Opening::loaded && scene!=Opening::logos) return;
+            acceptingSkip=true;
+            f355::av::paceOutput=true;
+        }
+        const u32 buttons=interactiveOpening ? f355::input::readWindows().buttons
+            : (number==testPress ? f355::input::Start : 0u);
+        if (!f355::input::openingButtons.press(buttons)) return;
+        skipFrame=number;
+    }
+    if (!skipFrame || number<skipFrame) return;
+    if (scene==Opening::logos) exitLogos(ram);
+    // Replays already carry the actual Start pulses in their plan.
+    if (!automaticSkip) {
+        if (scene==Opening::logos || scene==Opening::movie) finishOpening();
+        return;
+    }
+    if (number==skipFrame) {
+        f355::av::paceOutput=false;
+        actions.push_back({2180,f355::input::Start,0});
+        actions.push_back({2188,0,0});
+        fprintf(out,"{\"type\":\"skip\",\"frame\":%u,\"actions\":%zu}\n",number,actions.size());
+        fflush(out);
+    }
+    if ((next==0 && scene==Opening::movie) || (next==2 && scene==Opening::title)) {
+        actions[next]={number,f355::input::Start,0};
+        actions[next+1]={number+8,0,0};
+        if (scene==Opening::title) finishOpening();
+    }
+}
+#endif
 void init() {
     std::call_once(once,[] {
         const char* path=nowide::getenv("F355_MENU_PLAN");
         const std::string plan=path?path:""; // getenv reuses its conversion buffer.
+#ifdef F355_MACHINE
+        opening=f355::presentation::interactiveOpening || f355::presentation::testPress
+            || f355::presentation::skipFrame;
+#endif
         if (plan.empty()) {
             const char* mode=nowide::getenv("F355_STATIC_MODE");
             if (!mode || (strcmp(mode,"host") && strcmp(mode,"ram"))) return;
             const char* allow=nowide::getenv("F355_ALLOW_INTRO");
             if (allow && !strcmp(allow,"1")) return;
-            // Same press/release as config/menu-goal.json. Own startup input
-            // until release so an early physical press cannot move this pulse
-            // onto a later screen. Then return all controls to the player.
+            // Use the validated config/menu-goal.json timings as a fallback.
             actions={{1800,8,0},{1808,0,0}};
             automaticSkip=true;
         }
@@ -192,6 +247,9 @@ void capture(u32 requested) {
 }
 }
 u64 frameNumber() { return currentFrame.load(); }
+bool startupComplete() {
+    return automaticSkip ? next == actions.size() : frameNumber() > 1808;
+}
 #ifdef F355_MACHINE
 void mapleDelivery(u64 list) {
     if (!wheelOut) return;
@@ -205,6 +263,9 @@ void mapleDelivery(u64 list) {
 void awaitSnapshot() { waiting = true; }
 
 void resumeInput() {
+#ifdef F355_MACHINE
+    finishOpening();
+#endif
     if (automaticSkip) next = actions.size();
     if (waiting) {
         waiting = false;
@@ -221,6 +282,7 @@ void frame(u64 number) {
 #endif
     if (!enabled || closed) return;
 #ifdef F355_MACHINE
+    if (opening) updateOpening(static_cast<u32>(number));
     if (wheelOut) wheelFrame(number);
     if (automaticSkip && f355::wheel::live) {
         // The overlay also works on input-only wheels. The track camera
@@ -276,8 +338,8 @@ void input(f355::PadSample* states) {
     init();
     if (!enabled || closed) return;
     const bool scripted=!(automaticSkip && next==actions.size()) && (!handoffFrame || currentFrame.load()<handoffFrame);
-    // Explicit plans own all input. The automatic startup pulse relinquishes
-    // control immediately after its release action, without further presses.
+    // Explicit plans own all input. Automatic startup gives control to the
+    // player after the last release, without further presses.
 #ifdef F355_NATIVE_INPUT
     f355pad::poll(states, currentFrame.load(), scripted ? &current : nullptr);
 #else

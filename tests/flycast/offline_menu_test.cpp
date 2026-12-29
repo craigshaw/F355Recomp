@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../../src/runtime/presentation/offline_menu.h"
+#include "../../src/runtime/presentation/opening.h"
 #include "../../src/runtime/presentation/wide_menu.h"
 #include <stdexcept>
 #include <vector>
@@ -64,4 +65,64 @@ int main() {
     check(ram == expected);
     check(setWideRowLocked(ram.data(), ram.size(), false));
     check(ram == unlocked && !setWideRowLocked(ram.data(), ram.size(), false));
+
+    // Only select the exit on the first logo scene after the card load.
+    ram.resize(0x300000, 0xa5);
+    store(0x2ba30, 0x0c2bc20d);
+    store(0x2ba48, 0x0c02c240);
+    store(0x2c270, 0x0c2bc1f4);
+    auto opening = [&] { return openingScene(ram.data(), ram.size()); };
+    store(0x2bc1f0, 1);
+    store(0x2bc1f4, 1);
+    ram[0x2bc20d] = 0;
+    store(0x2bc210, 120);
+    check(opening() == Opening::loading);
+    ram[0x2bc20d] = 1;
+    check(opening() == Opening::loaded);
+    ram[0x2bc20d] = 3;
+    check(opening() == Opening::loading);
+    store(0x2bc1f0, 2);
+    store(0x2bc1f4, 2);
+    store(0x2bc21c, 1);
+    store(0x2bc218, 0);
+    ram[0x2bc20d] = 0;
+    store(0x2bc210, 0);
+    expected = ram;
+    check(openingScene(ram.data(), 0x2bc21f) == Opening::loading);
+    for (unsigned offset : {0x2ba30, 0x2ba48, 0x2c270, 0x2bc1f0, 0x2bc1f4, 0x2bc21c, 0x2bc218}) {
+        ram[offset] ^= 1;
+        check(opening() == Opening::loading);
+        ram[offset] ^= 1;
+        check(ram == expected);
+    }
+    check(opening() == Opening::logos && ram == expected);
+    exitLogos(ram.data());
+    expected[0x2bc20d] = 5;
+    check(ram == expected && opening() == Opening::loading);
+
+    for (unsigned char phase = 0; phase <= 4; ++phase) {
+        store(0x2bc1f4, 2);
+        ram[0x2bc20d] = phase;
+        store(0x2bc210, 85);
+        expected = ram;
+        check(opening() == Opening::logos && ram == expected);
+        exitLogos(ram.data());
+        expected[0x2bc1f4] = 4;
+        check(ram == expected && opening() == Opening::loading);
+    }
+    store(0x2bc210, 0);
+    for (auto scene : {4, 9}) {
+        store(0x2bc1f0, scene);
+        store(0x2bc1f4, scene);
+        store(0x2bc21c, scene == 4 ? 2 : 4);
+        ram[0x2bc20d] = scene == 4 ? 1 : 0;
+        check(opening() == Opening::loading);
+        store(0x2bc210, scene == 4 ? 2270 : 602);
+        check(opening() == Opening::loading);
+        store(0x2bc210, scene == 4 ? 2268 : 589);
+        check(opening() == (scene == 4 ? Opening::movie : Opening::title));
+        store(0x2bc1f4, scene + 1);
+        check(opening() == Opening::loading);
+        store(0x2bc210, 0);
+    }
 }

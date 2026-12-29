@@ -169,6 +169,26 @@ struct Gamepads {
 
 State readWindows();
 
+// Begin sampling only when the driver has loaded. A button held from
+// Play must be released first, and a skip must never also select Arcade.
+struct OpeningButtons {
+    static constexpr std::uint32_t mask = Start | A | B | X | Y;
+    std::uint32_t previous = mask, consumed = 0;
+
+    bool press(std::uint32_t buttons) {
+        const auto down = buttons & mask;
+        const bool fresh = (down & ~previous) != 0;
+        previous = down;
+        if (fresh) consumed = down;
+        return fresh;
+    }
+    void filter(State& state) {
+        consumed &= state.buttons;
+        state.buttons &= ~consumed;
+    }
+};
+inline OpeningButtons openingButtons;
+
 // The recorded control scheme uses one stick axis. Vertical and unused
 // axes stay centred, just as they do in the input plan.
 using Packet = std::array<std::uint32_t, 4>;

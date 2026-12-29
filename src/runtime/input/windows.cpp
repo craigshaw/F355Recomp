@@ -37,7 +37,7 @@ void resumeWindows(const Bindings& bindings) {
     resumed.suppress(current,keyDown,pads.pad);
 }
 
-State readWindows() {
+static State readDevices() {
     DWORD owner = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &owner);
     if (owner != GetCurrentProcessId()) return {};
@@ -53,5 +53,11 @@ State readWindows() {
 #endif
     pads.pollWindows(current.gamepad.slot,false);
     return resumed.sample(current,keyDown,pads.pad);
+}
+
+State readWindows() {
+    auto state = readDevices();
+    openingButtons.filter(state);
+    return state;
 }
 } // namespace f355::input

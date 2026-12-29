@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "display.h"
+#include "pacing.h"
 #include "overlay.h"
 #include "hw/pvr/Renderer_if.h"
 #include "ui/imgui_driver.h"
@@ -53,6 +54,7 @@ bool pump() {
 }
 void present() {
     ++MainFrameCount;
+    settings.input.fastForwardMode = !av::paceOutput;
     if (imguiDriver) {
         try { imguiDriver->present(); }
         catch (const FlycastException&) { resetRenderer = true; }

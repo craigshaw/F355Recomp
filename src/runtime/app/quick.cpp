@@ -255,7 +255,7 @@ void pump() {
     std::string message;
     const auto frame = f355menu::frameNumber();
     try {
-        require(load || loaded || frame > 1808, "Wait for the title screen to quick save");
+        require(load || loaded || f355menu::startupComplete(), "Wait for startup to finish before saving");
         transfer(load, safe);
         message = load ? "Quick save resumed" : "Quick save complete";
         passed = true;

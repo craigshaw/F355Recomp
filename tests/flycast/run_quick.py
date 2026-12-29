@@ -42,11 +42,15 @@ def check_stop(trace, cpu, frames):
 
 def play(home, key, plan, frames, action, *, damaged=False, changed=False):
     checks = home / "checks"
-    (checks / (key + ".bin")).write_bytes(plan)
+    if isinstance(plan, str):
+        route = plan
+    else:
+        (checks / (key + ".bin")).write_bytes(plan)
+        route = key
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = subprocess.SW_HIDE
-    proc = subprocess.run([home / "F355.exe", "--check", key, key, str(frames), "quick", "wide", action],
+    proc = subprocess.run([home / "F355.exe", "--check", key, route, str(frames), "quick", "wide", action],
                           cwd=home, startupinfo=startup, timeout=60 + frames / 30)
     trace = checks / ("run-" + key)
     lines = (trace / "quick-result.txt").read_text().splitlines()
@@ -115,12 +119,47 @@ def verify(home):
     return dict(save=saved, resume=loaded, bytes=slot.stat().st_size, damaged_rejected=True)
 
 
-def run(exe=EXE, package=GAME):
+def verify_startup(home):
+    checks = home / "checks"
+    checks.mkdir()
+    # A tap during the card read must leave only the original movie skip.
+    play(home, "early", "skip@100", 1930, "save@1875")
+    early = checks / "run-early"
+    events = [json.loads(line) for line in (early / "menu-events.jsonl").read_text().splitlines()]
+    require(not any(e["type"] == "skip" for e in events) and
+            [(e["frame"], e["buttons"]) for e in events if e["type"] == "action"] == [(1800, 8), (1808, 0)],
+            "Skipped before the driver loaded")
+
+    # Press during the SEGA logo. Restore the new slot in another process
+    # so a plan can exercise the menu after handoff.
+    saved = play(home, "boot", "skip@600", 1220, "save@1160")
+    boot = checks / "run-boot"
+    events = [json.loads(line) for line in (boot / "menu-events.jsonl").read_text().splitlines()]
+    require([e["frame"] for e in events if e["type"] == "skip"] == [600], "Missed the splash button press")
+    first = load(boot / "input-report.json")["first_live_frame"]
+    require(600 < first < 1160, "Unexpected startup handoff")
+    actions = {f: [0, 2, 0, 0, 0] for f in (220, 320)}
+    actions[250] = [32, 0, 0, 0, 0]
+    actions[258] = [0]*5
+    loaded = play(home, "navigate", encode(actions), 335, "load@100")
+    require((saved["pc"], saved["cycles"]) == (loaded["pc"], loaded["cycles"]), "Different CPU or clock")
+    # The highlighted text pulses. Check the scene, active menu task and
+    # its cursor directly so an extra scanout during restore is harmless.
+    for frame, row in ((220, 0), (320, 1)):
+        ram = (checks / "run-navigate" / f"menu-{frame}.ram.bin").read_bytes()
+        def word(offset):
+            return int.from_bytes(ram[offset:offset+4], "little")
+        require(word(0x2bc1f0) == 10 and word(0x1bd038) == 0x0c03a120 and word(0x1bd05c) == row,
+                f"Unexpected main menu selection at frame {frame}")
+    return dict(first_live_frame=first, save=saved, resume=loaded)
+
+
+def run(exe=EXE, package=GAME, startup=False):
     with tempfile.TemporaryDirectory(prefix="quick-", dir=PRIVATE) as temp:
         home = Path(temp)
         stage(home, package, exe)
         try:
-            return verify(home)
+            return verify_startup(home) if startup else verify(home)
         except Exception:
             failed = Path(tempfile.mkdtemp(prefix="failed-quick-", dir=PRIVATE))
             shutil.move(home / "checks", failed / "checks")
@@ -130,9 +169,10 @@ def run(exe=EXE, package=GAME):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--startup", action="store_true", help="Check splash skip and main menu navigation")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--exe", type=Path, default=EXE)
     source.add_argument("--install", type=Path, help="Use the executable and game files from this installation")
     args = parser.parse_args()
     exe = args.install / "F355.exe" if args.install else args.exe
-    print(json.dumps(run(exe.resolve(strict=True), args.install or GAME), indent=2))
+    print(json.dumps(run(exe.resolve(strict=True), args.install or GAME, args.startup), indent=2))

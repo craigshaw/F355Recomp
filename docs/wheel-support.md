@@ -168,8 +168,9 @@ keeps the standard pad path active.
 * **Precision** uses the full signed steering sample. **Original** uses
   the unmodified 8-bit Racing Controller response for comparison. Both
   modes retain the two virtual cards, the game's pedal response, assists,
-  steering limits and the original intro skip. Use the keyboard to enter
-  the game, confirm and back out of menus. F10 edits pad, keyboard and
+  steering limits and the original intro movie skip. After the driver loads,
+  press **Enter** during the logos to go straight to the main menu. Use the
+  keyboard to navigate, confirm and back out. F10 edits pad, keyboard and
   wheel settings. Session recording and quick slots are disabled in wheel mode
   until their formats carry device identity and pending inputs.
 * The [Windows reader](../src/runtime/input/wheel_windows.cpp) matches

@@ -5,6 +5,7 @@
 // registry, per-game overrides, serialization or filesystem access.
 #include "types.h"
 #include "hw/maple/maple_cfg.h"
+#include "../../../av/pacing.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -27,7 +28,8 @@ struct Volume {
 inline Volume AudioVolume;
 inline constexpr char AudioBackend[] = "auto";
 inline constexpr int AudioBufferSize = 2822;
-inline constexpr bool DSPEnabled = false, LimitFPS = true, VmuSound = false, GGPOEnable = false;
+inline const auto& LimitFPS = f355::av::paceOutput;
+inline constexpr bool DSPEnabled = false, VmuSound = false, GGPOEnable = false;
 
 inline constexpr bool ThreadedRendering = true, DelayFrameSwapping = true;
 inline constexpr int AutoSkipFrame = 0, SkipFrame = 0, ScreenStretching = 100;

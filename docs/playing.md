@@ -15,7 +15,15 @@ If the launcher asks for game files, select your own **USA Dreamcast disc
 
 Choose **Install game files**. The launcher verifies 467 files. After that
 you can put the disc image away. Create a driver or use the default, then
-choose **Play now**. The game skips the intro automatically.
+choose **Play now**.
+
+Once the driver's save has loaded, press **Start** or any face button
+during the confirmation or opening logos to go straight to the main menu.
+On the keyboard, try **Enter** or **X**. Release the button you used to
+launch the game before pressing again.
+
+To watch the logos, leave the controls alone. The game skips the intro
+movie automatically and waits at the title screen for **Start**.
 
 ## Driving
 

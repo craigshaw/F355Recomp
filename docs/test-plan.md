@@ -282,7 +282,7 @@ are outside the current port's scope.
 
 | ID | Scenario and expected result | Tested | Evidence or notes |
 | --- | --- | --- | --- |
-| M01 | Boot → automatic intro skip → title → Start → main menu | ✓ | `3b790197` · [`menu`](../tests/flycast/check_series.py) |
+| M01 | Watch the logos to reach Press Start, or press once after the driver loads to open the main menu | ✓ | `29d9fa34` · [`run_quick.py --startup`](../tests/flycast/run_quick.py) · An early tap was ignored. Simulated presses at the load confirmation, SEGA and Ferrari opened Arcade. Down moved to Championship. With no input, the title appeared and all 2,040 frames replayed correctly. |
 | M02 | Leave the title idle until the demo shows the Start prompt | ✓ | `46370232` · [`idle`](../tests/flycast/check_modes.py) |
 | M03 | Interrupt the demo with Start and enter the main menu |  |  |
 | M04 | Let the demo return to the title and start a second cycle |  |  |

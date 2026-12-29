@@ -4,6 +4,7 @@
 #ifdef F355_MACHINE
 #include "../media/import.h"
 #include "../maple/transport.h"
+#include "../presentation/opening.h"
 #include "../input/wheel_windows.h"
 #endif
 #include "recording.h"
@@ -163,6 +164,12 @@ bool Session::options(int argc, char** argv) {
                 settings.view = View::superwide;
             }
             presentation::localMenus = info.value("local_menus", false);
+#ifdef F355_MACHINE
+            if (recording.snapshot.empty()) {
+                // The first fast-start build always skipped at logo entry.
+                presentation::skipFrame = info.value("skip_frame", info.value("fast_start", false) ? 1u : 0u);
+            }
+#endif
             plan = run / "input-plan.bin";
             require(fs::create_directories(run), "Choose a fresh replay name");
             write(plan, recording.plan);
@@ -176,7 +183,18 @@ bool Session::options(int argc, char** argv) {
         }
         const bool camera = std::string(argv[1]) == "--check-camera";
         presentation::localMenus = std::string(argv[1]) == "--check";
-        if (std::string(argv[3]) != "-") plan = base / (token(argv[3]) + ".bin");
+        std::string route = argv[3];
+#ifdef F355_MACHINE
+        if (presentation::localMenus && route.rfind("skip@", 0) == 0) {
+            const auto frame = route.substr(5);
+            require(!frame.empty() && frame.find_first_not_of("0123456789") == std::string::npos,
+                    "Expected skip@frame");
+            presentation::testPress = std::stoul(frame);
+            require(presentation::testPress && presentation::testPress < 1800, "Invalid skip frame");
+            route = "-";
+        }
+#endif
+        if (route != "-") plan = base / (token(route) + ".bin");
         size_t n = 0;
         frames = std::stoul(argv[4], &n);
         require(n == std::strlen(argv[4]) && frames && frames <= input::maxFrames, "Invalid check length");
@@ -220,6 +238,9 @@ bool Session::options(int argc, char** argv) {
 }
 
 void Session::prepare() {
+#ifdef F355_MACHINE
+    presentation::interactiveOpening = !test;
+#endif
     presentation::appliedView = presentation::requestedView = settings.view;
     presentation::lockWideMenu = settings.wide() && (playback
         ? recording.info.value("wide_menu_locked", false) : presentation::localMenus);
@@ -338,6 +359,9 @@ void Session::completeRecording() {
         {"flash_seed_sha256", flashHash}, {"rtc_seed", rtcSeed}, {"kernel_sha256", F355_KERNEL_SHA256},
         {"executable_sha256", fileDigest(exe)}};
     if (capture.initialView == presentation::View::superwide) recording.info["superwide"] = true;
+#ifdef F355_MACHINE
+    if (recording.snapshot.empty() && presentation::skipFrame) recording.info["skip_frame"] = presentation::skipFrame;
+#endif
     if (!capture.views.empty()) recording.info["views"] = capture.views;
     if (!recording.snapshot.empty()) {
         recording.info["profile"] = name;

@@ -629,6 +629,22 @@ static void testSettingsResume() {
     check(report(input.sample(bindings,enter,held)) == report({A|B|Start,32767,65535,65535}));
 }
 
+static void testOpeningButtons() {
+    for (auto button : {Start, A, B, X, Y}) {
+        OpeningButtons skip;
+        check(!skip.press(button) && !skip.press(button)); // Held from the launcher
+        check(!skip.press(0) && !skip.press(Down | Left));
+        check(skip.press(button) && !skip.press(button));
+        State held{button | Up, 1234, 2345, 3456};
+        skip.filter(held);
+        check(held.buttons == Up && held.steering == 1234 && held.throttle == 2345 && held.brake == 3456);
+        skip.filter(held);
+        held.buttons = button;
+        skip.filter(held);
+        check(held.buttons == button);
+    }
+}
+
 static void testHandoff() {
     Source source;
     unsigned reads = 0;
@@ -651,5 +667,6 @@ int main() {
     testGamepad();
     testDevices();
     testSettingsResume();
+    testOpeningButtons();
     testHandoff();
 }
