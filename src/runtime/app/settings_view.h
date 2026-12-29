@@ -58,7 +58,8 @@ struct SettingsView {
     enum class Command { section, camera, window, resolution, limit, vsync, fps, bind, reset,
                          inputPage, open, choose, test, deadZone, sensitivity, throttleDead, brakeDead,
                          wheelPage, browseWheel, useWheel, enableForce, wheelGain, road, kerb, impact,
-                         damping, wheelOverlay, resetWheel,
+                         damping, wheelOverlay, resetWheel, editAxis, captureRange, cancelRange,
+                         resetAxis, invertAxis, innerZone, outerZone,
                          volume, mute, full, skip, record, cancel, save };
     static constexpr ARGB background = 0xff17191d, rail = 0xff0b0e10, chip = charcoal;
     static constexpr int left = 307, right = 1082, span = right-left;
@@ -543,6 +544,60 @@ struct SettingsView {
             L"The game remembers each base separately. Keyboard menu controls stay available.";
         c.label(note,{left-3,560,span,46},16,silver);
     }
+    void axisButton(RectF r, Command cmd, int value, const Text& label, bool enabled = true) {
+        const bool hot = add(r,cmd,value) && enabled;
+        c.fill(r,hot ? yellow : chip);
+        c.center(label,r,17,hot ? rail : enabled ? yellow : silver);
+    }
+
+    void calibrate(WheelView& view) {
+        using Step = wheel::RangeCapture::Step;
+        const auto& panel = controls.wheelPanel;
+        const int i = panel.editing;
+        const auto& axis = view.calibration.axes[i];
+        const auto& range = panel.range;
+        const bool steering = i==0;
+        const wchar_t* titles[]{L"Steering calibration",L"Throttle calibration",L"Brake calibration"};
+        c.label(titles[i],{left-3,105,422,48},26,white,true);
+        view.calibrationMeter(i,range);
+
+        const bool leftLock = range.step==Step::left;
+        const auto action = !range.active() ? (steering ? L"Set centre" : L"Set rest") :
+                            leftLock ? L"Next" : L"Use range";
+        const auto title = !range.active() ? (panel.rangeSet ? L"Range set" : L"Set the range") :
+            range.ready() ? (leftLock ? L"Left lock recorded" : L"Range recorded") :
+            !steering ? L"Press fully, then release" : leftLock ? L"Turn fully left, then centre" : L"Turn fully right, then centre";
+        const auto help = !range.active() ? (panel.rangeSet ? L"Check the live input above, then save your changes." :
+            steering ? L"Hold the wheel straight, then select Set centre." :
+                       L"Release the pedal, then select Set rest.") :
+            range.ready() ? (leftLock ? L"Select Next to record right lock." : L"Select Use range to preview your calibration.") :
+            steering ? L"Pause briefly at full lock and again at centre." :
+                       L"Hold your normal maximum pressure briefly before releasing.";
+        c.label(title,{left-3,259,546,34},21,white,true);
+        c.label(help,{left-3,296,560,26},16,silver);
+        axisButton({897,267,185,48},Command::captureRange,0,action,range.ready());
+        c.line(left,348,right,348,divider,1);
+        if (range.active()) {
+            axisButton({897,107,185,44},Command::cancelRange,0,L"Cancel range");
+            return view.rangeProgress(range);
+        }
+        axisButton({768,107,153,44},Command::resetAxis,0,L"Reset axis");
+        axisButton({937,107,145,44},Command::editAxis,-1,L"Done");
+        auto zone = [&](float y, Command command, const Text& name, const Text& help, int value) {
+            c.label(name,{left-3,y,320,29},20,white,true);
+            c.label(help,{left-3,y+28,345,26},15.5f,silver);
+            slider({656,y,347,52},command,value,wheel::AxisCalibration::maxZone,8);
+            c.label(std::to_wstring(value)+L"%",{1007,y,75,52},21,yellow,true,StringAlignmentFar);
+        };
+        zone(369,Command::innerZone,steering ? L"Centre dead zone" : L"Rest dead zone",
+             steering ? L"Ignore small movements near centre." : L"Ignore light pressure at rest.",axis.inner);
+        zone(449,Command::outerZone,L"Outer dead zone",
+             steering ? L"Reach full lock earlier." : L"Reach 100% input earlier.",axis.outer);
+        c.line(left,524,right,524,divider,1);
+        toggle({left,546,span,60},Command::invertAxis,L"Invert axis",
+               steering ? L"Swap left and right." : L"Swap released and fully pressed.",view.inverted(i));
+    }
+
     void steeringWheel() {
         const auto& panel = controls.wheelPanel;
         const auto* device = panel.shown(draft.wheelChoice);
@@ -570,7 +625,22 @@ struct SettingsView {
             c.center(names[i],r,19,selected ? yellow : hot ? white : enabled ? silver : 0xff9299a4);
         }
         if (tab==WheelTab::device) return wheelDevice(*device,active,feedback);
-        if (tab!=WheelTab::feedback) return WheelView{c,*device,panel.frame}.draw(tab);
+        if (tab!=WheelTab::feedback) {
+            const auto calibration = active ? draft.steeringWheel.calibration : wheel::Calibration{};
+            auto frame = panel.frame;
+            frame.mapped = calibration.apply(frame.mapped);
+            WheelView view{c,*device,frame,calibration,active};
+            const bool edit = active && frame.status==wheel::MonitorFrame::Status::live;
+            if (edit && panel.editing>=0) return calibrate(view);
+            view.draw(tab);
+            if (edit && tab==WheelTab::steering)
+                axisButton({921,188,161,43},Command::editAxis,0,L"Calibrate");
+            if (edit && tab==WheelTab::pedals) {
+                axisButton({611,178,167,43},Command::editAxis,1,L"Calibrate");
+                axisButton({611,375,167,43},Command::editAxis,2,L"Calibrate");
+            }
+            return;
+        }
         const auto& wheel = draft.steeringWheel;
         const auto reset = add({902,548,180,43},Command::resetWheel,0) ? yellow : silver;
         c.label(L"Reset defaults",{922,548,160,43},17,reset,true,StringAlignmentFar);
@@ -639,7 +709,8 @@ struct SettingsView {
                        {left-3,650,330,64},16,silver);
         RectF cancel{646,654,147,56};
         c.center(L"Cancel",cancel,20,add(cancel,Command::cancel,0) ? yellow : silver);
-        const auto color = add({806,654,276,56},Command::save,0) ? white : yellow;
+        const bool measuring = controls.wheelPanel.range.active();
+        const auto color = measuring ? silver : add({806,654,276,56},Command::save,0) ? white : yellow;
         auto state = c.g.Save();
         c.g.TranslateTransform(820,654);
         Matrix skew;
@@ -651,7 +722,7 @@ struct SettingsView {
         c.g.Restore(state);
         c.line(845,682,852,689,rail,3);
         c.line(852,689,866,675,rail,3);
-        c.label(playing ? L"Save & resume" : L"Save changes",{878,654,164,56},20,rail,true);
+        c.label(measuring ? L"Calibrating" : playing ? L"Save & resume" : L"Save changes",{878,654,164,56},20,rail,true);
     }
     void draw(Bitmap& backdrop) {
         c.g.DrawImage(&backdrop,RectF(0,0,width,height));

@@ -52,6 +52,88 @@ static void testRacingController() {
     }
 }
 
+static void testCalibration() {
+    using namespace f355::wheel;
+    Calibration calibration;
+    for (unsigned x=0;x<=65535;++x) {
+        const auto s = calibration.apply({A,int(x)-32768,x,65535-x});
+        check(s.steering==int(x)-32768 && s.throttle==x && s.brake==65535-x && s.buttons==A);
+    }
+    auto& rim = calibration.axes[0];
+    rim = {1000,31000,56000,5,10,false};
+    check(rim.steer(0)==-32768 && rim.steer(31000)==0 && rim.steer(65535)==32767);
+    check(rim.steer(29500)==0 && rim.steer(32250)==0);
+    check(rim.steer(4000)==-32768 && rim.steer(53500)==32767);
+    check(rim.steer(16750)==-16384 && rim.steer(42875)==16384);
+    rim.reverse = true;
+    check(rim.steer(0)==32767 && rim.steer(31000)==0 && rim.steer(65535)==-32768);
+    calibration.axes[1] = {2000,32768,52000,4,6,true};
+    calibration.axes[2] = {1000,32768,61000,0,0,false};
+    const auto s = calibration.apply({Up,0,27500,61000});
+    check(s.buttons==Up && s.throttle==32768 && s.brake==65535);
+    check(calibration.axes[1].pedal(50000)==0 && calibration.axes[1].pedal(5000)==65535);
+
+    Feed feed;
+    Calibration half;
+    half.axes[1].low = half.axes[2].low = 32768;
+    for (int t=10;t<300;t+=10) feed.update({0,0,32768,32768},t,half);
+    check(!feed.ready && !feed.resume({0,0,32768,32768},310,half));
+    const State neutral{0,31000-32768,52000,1000};
+    for (int t=320;t<550;t+=10) feed.update(neutral,t,calibration);
+    check(feed.ready && !feed.last.steering && !feed.last.throttle && !feed.last.brake);
+    feed.clear();
+    check(feed.resume({Down,31000-32768,27500,61000},580,calibration));
+    check(feed.last.throttle==32768 && feed.last.brake==65535 && !feed.last.buttons);
+
+    RangeCapture range;
+    unsigned now=0;
+    auto step = [&](int x) { range.sample(x,now+=40); };
+    auto hold = [&](int x) { for (int i=0;i<6;++i) step(x); };
+    AxisCalibration learned;
+    learned.inner = 3;
+    // Settle inside the noise band. The initial reading is only a
+    // stability reference, not the centre the player confirms.
+    step(29380);
+    check(!range.advance(true,learned,now));
+    hold(29100);
+    check(range.advance(true,learned,now) && range.origin==29100);
+    step(30000);
+    step(65535); // One spurious reading must not count as a lock.
+    hold(29100);
+    check(!range.advance(true,learned,now));
+    step(64100);
+    step(64100);
+    check(!range.advance(true,learned,now));
+    hold(29100);
+    check(range.advance(true,learned,now));
+    step(60000);
+    step(60000); // Same direction cannot become the other lock.
+    hold(29100);
+    check(!range.advance(true,learned,now) && learned.low==0 && learned.high==65535);
+    step(1100);
+    step(1100);
+    hold(29100);
+    check(range.advance(true,learned,now));
+    check(learned==AxisCalibration{1100,29100,64100,3,0,true});
+    AxisCalibration pedal;
+    hold(59000);
+    check(range.advance(false,pedal,now));
+    step(3000);
+    step(3000);
+    hold(59000);
+    check(!range.advance(false,pedal,now+200));
+    now+=200;
+    step(58750);
+    check(!range.active() && pedal==AxisCalibration{});
+    hold(59000);
+    check(range.advance(false,pedal,now));
+    step(3000);
+    step(3000);
+    hold(59000);
+    check(range.advance(false,pedal,now));
+    check(pedal.high==59000 && pedal.pedal(59000)==0 && pedal.pedal(3000)==65535 && pedal.reverse);
+}
+
 static void testWheel() {
     using namespace f355::wheel;
     Mapping map;
@@ -313,6 +395,7 @@ static void testHandoff() {
 int main() {
     testWire();
     testRacingController();
+    testCalibration();
     testWheel();
     testBindings();
     testGamepad();

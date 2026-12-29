@@ -41,8 +41,9 @@ reader before opening Settings. It keeps the active profile selected.
 * Other driving devices can try an input-only layout with steering X,
   inverted throttle Y and inverted brake Z. All three axes must be on the
   same device. This layout assumes no paddle numbers or motor polarity.
-  Existing custom profiles can supply other mappings. Guided calibration,
-  separate USB pedals and per-rim button layouts belong to Phase 4B.
+  Existing custom profiles can supply other mappings. Each selected
+  device has its own calibration. Separate USB pedals and per-rim
+  button layouts are still planned.
 * Each selection is bound to the DirectInput instance GUID, VID, PID and
   button count. When the usable 108-button DD1 is present, the launcher
   hides its unusable 63-button companion unless explicitly mapped.
@@ -75,8 +76,37 @@ axis movement, so the game cannot infer the actual base rotation setting.
 The independent pedal bars show the mapped values. Raw readings retain
 the device's original range and direction. Button numbers start at one.
 The monitor shows held buttons, the most recent press and up to four
-directional hats. On the Buttons page, gamepad navigation is suppressed
-so a wheel that also reports XInput cannot activate a setting.
+directional hats. Gamepad navigation pauses on the Buttons page and
+during calibration so an XInput wheel cannot activate a setting.
+
+### Steering and pedal calibration
+
+The [launcher and F10 guide](playing.md#steering-wheel) samples the
+selected profile before any user adjustments. Repeating the guide
+replaces the previous range without compounding it. A steady reading
+for 150 ms establishes centre or rest. Each excursion needs at least
+10% of the reported axis span and two readings reaching the measured
+position. Return within 2% of the starting point and settle before
+advancing. Steering needs travel on opposite sides of centre. A stale
+monitor, disconnect or focus loss drops unfinished measurements.
+
+The [calibration code](../src/runtime/input/wheel_calibration.h) maps
+each half of steering independently and each pedal from rest to full.
+Both dead zones run from 0 to 20% of the relevant span. The remainder
+stays linear. Direction is relative to the hardware profile. Reversing
+steering also transforms the outgoing force into device coordinates.
+The profile still controls output permission, gain limits and playback
+checks. Calibration never changes the base's rotation or brake pressure.
+
+Each wheel section in `settings.ini` stores `SteeringCalibration`,
+`ThrottleCalibration` and `BrakeCalibration`. Each entry holds low,
+centre, high, inner percent, outer percent and reversal (0 or 1).
+Positions use the profile's 0–65535 scale. Pedals ignore centre.
+Invalid or absent entries fall back per axis to untrimmed profile
+values. Raw monitors show device counts. Live previews use the draft,
+and gameplay uses the saved mapping after the normal F10 handoff.
+Each acquisition logs the applied ranges, trims and direction relative
+to the profile in `wheel-input.txt`, including on return from F10.
 
 ## First playable build
 
@@ -516,24 +546,15 @@ resolution, compare its HID reports before adding another backend.
   `input::State`. Keep physical samples out of the gamepad dead zone and
   trigger conversion. No Flycast core includes or vendor runtime required.
 
-### Planned calibration and binding
+### Planned binding and layouts
 
-1. Select a rig or choose **Bind by moving**. Turn left, return to centre
-   and turn right. Capture the two spans separately. Reject noisy or
-   incomplete travel. Show the measured centre and direction.
-2. Press and release throttle and brake separately. Detect inverted axes,
-   show simultaneous input, and confirm a repeatable full-brake pressure.
-   Offer combined-axis splitting only for legacy sets and explain that
-   such a device cannot report both pedals together.
-3. Bind paddles, Start, confirm, back, navigation and assists. Verify the
-   actual in-game actions with the selected device layout. Provide a test
-   mode that consumes button presses without navigating away.
-4. Show raw readings, calibrated steering in degrees and pedal percentages,
-   plus what reaches the game in a developer view. Start linear with no
-   added smoothing, acceleration, speed curve or dead zone. Allow small
-   per-axis dead zones and saturation trims only where the meters show a
-   need. Save named rig profiles separately from driver saves. Allow
-   shared pedal calibration and separate button layouts for different rims.
+1. Bind paddles, Start, confirm, back, navigation and assists. Verify
+   in-game actions with each layout. Support named rim layouts sharing
+   the base and pedal calibration.
+2. Offer **Bind by moving** for separate USB pedals and alternate axes.
+   Detect inverted axes and check repeatable full-brake pressure. Only
+   offer combined-axis splitting on legacy sets, with an explanation
+   that they cannot report both pedals together.
 
 Follow the existing [F10 save and cancel behaviour](playing.md#driving).
 Apply calibration edits while paused. A change to the controller presented

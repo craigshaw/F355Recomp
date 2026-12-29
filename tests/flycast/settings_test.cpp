@@ -150,13 +150,32 @@ int main() {
         check(prefs.steeringWheel==s.steeringWheel && prefs.wheelChoice.feedback);
         prefs.selectWheel(testIni,b);
         check(prefs.steeringWheel.gain==17 && !prefs.wheelChoice.feedback);
+        const auto before = prefs;
+        auto& axes = prefs.steeringWheel.calibration.axes;
+        axes[0] = {100,29990,60111,0,1,true};
+        axes[1] = {10,32768,61000,1,2,false};
+        axes[2] = {33,32768,45000,2,10,true};
+        const auto expected = prefs.steeringWheel.calibration;
+        check(!before.samePreferences(prefs));
+        check(Settings::load(testIni).steeringWheel.calibration==f355::wheel::Calibration{});
         prefs.steeringWheel.gain = 33;
         prefs.selectWheel(testIni,a);
         prefs.save(testIni);
         prefs = Settings::load(testIni);
         check(prefs.steeringWheel.gain==85 && prefs.wheelChoice.feedback);
+        check(prefs.steeringWheel.calibration==f355::wheel::Calibration{});
         prefs.selectWheel(testIni,b);
         check(prefs.steeringWheel.gain==33 && !prefs.wheelChoice.feedback);
+        check(prefs.steeringWheel.calibration==expected);
+        prefs.save(testIni);
+        for (const auto* bad : {L"1,2,3",L"1,2,65000,0,0,0",L"1,32222,67000,0,0,0",
+                 L"1,32222,65000,21,0,0",L"1,32222,65000,0,-1,0",L"1,32222,65000,0,2,2",
+                 L"1,32222,65000,0,0,1,",L"1,32222,65000,0,2,1oops"}) {
+            check(WritePrivateProfileStringW((L"Wheel."+b.id).c_str(),L"SteeringCalibration",bad,testIni.c_str())!=0);
+            const auto loaded = Settings::load(testIni).steeringWheel.calibration;
+            check(loaded.axes[0]==f355::wheel::AxisCalibration{} && loaded.axes[1]==expected.axes[1]
+                  && loaded.axes[2]==expected.axes[2]);
+        }
         check(!f355::wheel::validDeviceId(L"bad]") && !f355::wheel::validDeviceId(std::wstring(45,L'1')));
         fs::remove(testIni);
     }

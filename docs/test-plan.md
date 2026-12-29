@@ -821,6 +821,32 @@ driving rows were free of clipping and playback faults. A brief gap in
 player control on the stationary grid recovered before motion. The
 window closed in 143 ms. The logs do not record the monitor displays.
 
+**Phase 4B.2 calibration.** Native checks compare every 16-bit input
+with the original defaults. They cover asymmetric and reversed steering,
+pedal inversion and overlap, independent trims, rejected spikes, stale
+samples, disconnects, F10 resume with a held pedal, per-device storage
+and corrupt entries. Launcher fixtures render the editors and check
+navigation and hit areas. Force tests check the restoring direction
+under reversed coordinates without driving a motor.
+
+**DD1 calibration run (`a915021f`).** The driver reported good results
+in the launcher and in the race. Both acquisitions used centre 33,049,
+full ranges and zero trims. The stationary F10 return restored feedback
+at 80% gain with no lockout. The input log reached both steering limits,
+full throttle and full brake with 59 paddle pulls, 301 overlapping polls,
+no stale reads and no buffer overflows. The post-pause driving segment
+averaged 59.95 frames/s at 5120 × 1440. All 13,727 command rows were
+saved. One request clipped at frame 12,554 and the rate limiter sent
+−800 of 10,000 on that frame. No playback faults occurred. The window
+closed in 257 ms.
+
+The log shows one resume with near-zero throttle and no brake trim.
+A saved nonzero trim across a restart and a reset with the throttle
+held still need a separate hardware check. After this run, a regression
+test reproduced a stale centre or rest point when the final movement
+stayed inside the 0.5% stability band. The guide now captures the latest
+settled position. That adjustment has only been tested in software.
+
 Check F10 cancel, switching feedback off and on, and the overlay in
 menus on the rig. Test launcher hotplug with the game closed,
 then restart with the wheel absent and check gamepad fallback. Keep

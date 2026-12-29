@@ -68,8 +68,23 @@ Check the inputs before saving a wheel or while paused in **F10**.
   including its assigned action. Try both paddles and the D-pad. Use the
   keyboard or mouse to leave this test.
 
-These pages only monitor inputs. They leave the bindings, calibration
-and wheel settings unchanged.
+If those readings already match your wheel, leave calibration alone.
+To adjust an input, select **Calibrate** on the active wheel's **Steering**
+or **Pedals** tab. Each axis has its own settings.
+
+* For steering, hold the wheel straight and choose **Set centre**. Turn
+  fully left, pause briefly, then centre the wheel. Choose **Next** and
+  repeat on the right. The two sides can have different travel.
+* For a pedal, release it and choose **Set rest**. Hold the pressure you
+  want to count as 100% briefly, then release. The game detects direction.
+* Choose **Use range** to preview the result. **Cancel range** drops an
+  unfinished measurement. **Reset axis** restores that input's defaults.
+
+Leave both dead zones at 0% for the most direct response. Increase the
+centre or rest dead zone if the input drifts. Increase the outer dead zone
+to reach full input sooner. Use **Invert axis** if movement is backwards.
+**Done** returns to the monitor. Check the live readings, then choose
+**Save changes** or **Save & resume** to keep them for that wheel.
 
 On supported setups, turn on **Force feedback** in **Wheel & pedals**.
 Check the gain shown there before driving. Use the **Force feedback**

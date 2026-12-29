@@ -112,6 +112,7 @@ struct Launcher {
         monitor.reset();
         monitored.clear();
 #endif
+        panel.wheelPanel.edit();
         panel.wheelPanel.frame = {};
     }
     void pollMonitor() {
@@ -129,10 +130,13 @@ struct Launcher {
             monitor = wheel::monitor(window,*d);
         }
         const auto frame = monitor->read();
-        if (!frame.sameReading(wheels.frame)) {
-            wheels.frame = frame;
-            refresh();
-        }
+        const bool changed = !frame.sameReading(wheels.frame);
+        const bool live = wheels.frame.status==wheel::MonitorFrame::Status::live;
+        const bool ready = wheels.range.ready(), capturing = wheels.range.active();
+        wheels.sample(frame,GetTickCount64());
+        if (live!=(frame.status==wheel::MonitorFrame::Status::live) || capturing!=wheels.range.active())
+            resetFocus(sections()+int(wheels.tab));
+        else if (changed || ready!=wheels.range.ready()) refresh();
 #endif
     }
     void pollWheels() {
@@ -210,6 +214,7 @@ struct Launcher {
         DestroyWindow(window);
     }
     void leaveSettings(bool apply) {
+        if (apply && panel.wheelPanel.range.active()) return;
         if (apply) {
             try {
                 // Pin a unique legacy profile only on an explicit save.
@@ -232,6 +237,13 @@ struct Launcher {
         } else change(homePage);
     }
     void back() {
+        auto& wheels = panel.wheelPanel;
+        if (page==preferences && section==Section::wheel && wheels.editing>=0) {
+            if (wheels.range.active()) wheels.range = {};
+            else wheels.edit();
+            resetFocus(sections()+int(wheels.tab));
+            return;
+        }
         if (page == preferences && section == Section::controls) {
             if (panel.dropdown >= 0) {
                 panel.dropdown = -1;
@@ -408,6 +420,7 @@ struct Launcher {
             }
             break;
         case Setting::wheelPage:
+            panel.wheelPanel.edit();
             panel.wheelPanel.tab = WheelTab(value);
             if (!panel.wheelPanel.monitoring()) stopMonitor();
             resetFocus(focus);
@@ -439,9 +452,45 @@ struct Launcher {
             break;
         }
         case Setting::wheelOverlay: draft.steeringWheel.overlay = !draft.steeringWheel.overlay; break;
-        case Setting::resetWheel: draft.steeringWheel = {}; break;
+        case Setting::resetWheel: {
+            const auto calibration = draft.steeringWheel.calibration;
+            draft.steeringWheel = {};
+            draft.steeringWheel.calibration = calibration;
+            break;
+        }
+        case Setting::editAxis: {
+            auto& wheels = panel.wheelPanel;
+            const auto* d = wheels.shown(draft.wheelChoice);
+            if (!d || (!playing && d!=wheels.devices.selected(draft.wheelChoice))) break;
+            const int parent = wheels.editing==2 ? 1 : 0;
+            wheels.edit(value);
+            resetFocus(sections()+WheelPanel::tabCount(*d,true)+(value<0 ? parent : 0));
+            break;
+        }
+        case Setting::captureRange:
+        case Setting::cancelRange:
+        case Setting::resetAxis:
+        case Setting::invertAxis: {
+            auto& wheels = panel.wheelPanel;
+            if (wheels.editing<0) break;
+            auto& axis = draft.steeringWheel.calibration.axes[wheels.editing];
+            if (command==Setting::captureRange) {
+                if (!wheels.range.advance(wheels.editing==0,axis,GetTickCount64())) break;
+                wheels.rangeSet = !wheels.range.active();
+                resetFocus(focus);
+            } else if (command==Setting::cancelRange) {
+                wheels.range = {};
+                resetFocus(focus-1);
+            } else if (command==Setting::resetAxis) {
+                axis = {};
+                wheels.rangeSet = false;
+            } else axis.reverse = !axis.reverse;
+            break;
+        }
         case Setting::mute: draft.volume = 0; break;
         case Setting::full: draft.volume = 100; break;
+        case Setting::innerZone:
+        case Setting::outerZone:
         case Setting::deadZone:
         case Setting::sensitivity:
         case Setting::throttleDead:
@@ -469,6 +518,12 @@ struct Launcher {
             auto& b = buttons.back();
             auto& pad = draft.bindings.gamepad;
             switch (command) {
+            case Setting::innerZone:
+            case Setting::outerZone: {
+                auto& axis = draft.steeringWheel.calibration.axes[panel.wheelPanel.editing];
+                b.slider = command==Setting::innerZone ? &axis.inner : &axis.outer;
+                break;
+            }
             case Setting::wheelGain: b.slider = &draft.steeringWheel.gain; break;
             case Setting::road: b.slider = &draft.steeringWheel.mix.road; break;
             case Setting::kerb: b.slider = &draft.steeringWheel.mix.kerb; break;
@@ -872,7 +927,8 @@ struct Launcher {
         }
         // Some wheels are also visible as XInput pads. A test press
         // must not navigate out of the button monitor or save settings.
-        if (page==preferences && section==Section::wheel && panel.wheelPanel.tab==WheelTab::buttons) return;
+        if (page==preferences && section==Section::wheel &&
+            (panel.wheelPanel.tab==WheelTab::buttons || panel.wheelPanel.editing>=0)) return;
         if (capture >= 0) {
             if (edge & XINPUT_GAMEPAD_B) back();
             return;

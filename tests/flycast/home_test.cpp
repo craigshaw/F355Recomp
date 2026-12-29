@@ -91,7 +91,8 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
         else if (page == Section::audio)
             expected.insert(expected.end(),{Command::mute,Command::volume,Command::full});
         else expected.insert(expected.end(),{Command::skip,Command::record});
-        expected.insert(expected.end(),{Command::cancel,Command::save});
+        expected.push_back(Command::cancel);
+        if (!wheels.range.active()) expected.push_back(Command::save);
         if (panel.dropdown >= 0)
             expected.assign(panel.options(draft.bindings.gamepad,panel.dropdown).size(),Command::choose);
         require(commands == expected, "Unexpected settings navigation order");
@@ -141,9 +142,54 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     held[4]=held[67]=0x80;
     std::uint32_t pov[]{27000,0xffffffff,0xffffffff,0xffffffff};
     wheels.frame.sample(layout,raw,held,108,pov,1,5);
+    wheelButtons.push_back(Command::editAxis);
     render(Section::wheel,L"wheel-steering.png");
+    auto editor = [&] {
+        wheelButtons.assign(5,Command::wheelPage);
+        wheelButtons.insert(wheelButtons.end(),{Command::captureRange,Command::resetAxis,
+            Command::editAxis,Command::innerZone,Command::outerZone,Command::invertAxis});
+    };
+    wheels.edit(0);
+    editor();
+    auto reading = wheels.frame;
+    reading.mapped.steering=0;
+    reading.raw[0]=32768;
+    for (int t=10;t<=210;t+=40) wheels.sample(reading,t);
+    render(Section::wheel,L"wheel-calibrate.png");
+    require(wheels.range.advance(true,draft.steeringWheel.calibration.axes[0],210),"Cannot start at centre");
+    reading.mapped.steering=-30000;
+    reading.raw[0]=2768;
+    wheels.sample(reading,250);
+    wheels.sample(reading,290);
+    wheelButtons.resize(6);
+    wheelButtons.push_back(Command::cancelRange);
+    render(Section::wheel,L"wheel-range.png",true);
+    reading.mapped.steering=0;
+    reading.raw[0]=32768;
+    for (int t=330;t<=530;t+=40) wheels.sample(reading,t);
+    require(wheels.range.ready(),"Guide missed the return to centre");
+    render(Section::wheel,L"wheel-range-next.png",true);
+    wheels.sample({f355::wheel::MonitorFrame::Status::unavailable},570);
+    require(wheels.editing<0 && !wheels.range.active(),"Capture survived monitor loss");
+    wheels.frame.sample(layout,raw,held,108,pov,1,5);
     wheels.tab = WheelTab::pedals;
+    wheelButtons.assign(5,Command::wheelPage);
+    wheelButtons.insert(wheelButtons.end(),2,Command::editAxis);
     render(Section::wheel,L"wheel-pedals.png");
+    wheels.edit(1);
+    editor();
+    wheels.sample(wheels.frame,700);
+    render(Section::wheel,L"wheel-throttle.png");
+    wheels.edit(2);
+    draft.steeringWheel.calibration.axes[2]={300,32768,57100,3,8,false};
+    render(Section::wheel,L"wheel-brake.png",true);
+    wheels.edit();
+    wheelButtons.assign(5,Command::wheelPage);
+    draft.wheelChoice.enabled = false;
+    wheelButtons.assign(4,Command::wheelPage);
+    render(Section::wheel,L"wheel-inactive-pedals.png");
+    draft.wheelChoice.enabled = true;
+    wheelButtons.assign(5,Command::wheelPage);
     wheels.tab = WheelTab::buttons;
     render(Section::wheel,L"wheel-buttons.png");
     wheels.devices.list[0].mapping.buttons = 128;

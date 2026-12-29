@@ -2,6 +2,7 @@
 #pragma once
 #include "controller.h"
 #include "wheel_command.h"
+#include "wheel_calibration.h"
 #include <algorithm>
 
 namespace f355::wheel {
@@ -75,10 +76,9 @@ struct Feed {
     }
     // Only for a previously validated device returning from our own
     // Settings dialog. Use fresh axes, never replay old values or shifts.
-    bool resume(input::State state, std::uint64_t now) {
-        if (std::abs(state.steering)<=1 && state.throttle>=32767 && state.throttle<=32768
-            && state.brake>=32767 && state.brake<=32768)
-            return false;
+    bool resume(input::State state, std::uint64_t now, const Calibration& calibration = {}) {
+        if (placeholder(state)) return false;
+        state = calibration.apply(state);
         clear();
         state.buttons = 0;
         time = now;
@@ -88,8 +88,14 @@ struct Feed {
     }
     // A device can deliver placeholder axis midpoints on acquisition.
     // Require a continuous interval of neutral readings before enabling it.
-    void update(input::State state, std::uint64_t now) {
+    static bool placeholder(const input::State& state) {
+        return std::abs(state.steering)<=1 && state.throttle>=32767 && state.throttle<=32768
+            && state.brake>=32767 && state.brake<=32768;
+    }
+    void update(input::State state, std::uint64_t now, const Calibration& calibration = {}) {
         if (now - time > staleMs) clear();
+        if (!ready && placeholder(state)) { clear(); return; }
+        state = calibration.apply(state);
         time = now;
         if (!ready) {
             const bool neutral = std::abs(state.steering) <= 3277 && state.throttle <= 655 &&

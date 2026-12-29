@@ -574,6 +574,15 @@ static void driving() {
         Signal s{10,10,.30f*sign,true,false,10};
         auto d=Demand::map(s,config);
         check(!d.clipped && d.target==-sign*10000 && d.rise==1000);
+        // Reversing coordinates on both sides preserves the physical
+        // direction of a restoring torque and the profile's output limit.
+        auto reversed = config;
+        f355::wheel::AxisCalibration rim;
+        rim.reverse = true;
+        reversed.reverse = rim.inverted(config.reverse);
+        auto opposite = s;
+        opposite.value *= -1;
+        check(Demand::map(opposite,reversed).target==d.target);
         s.value*=.5f;
         check(Demand::map(s,config).target==-sign*5000);
         auto quiet=setup("");

@@ -30,6 +30,8 @@ HWND window;
 std::thread worker;
 std::mutex lock;
 Feed feed;
+Calibration calibration;
+bool hardwareReverse = false;
 std::atomic<bool> running{false};
 std::atomic<unsigned> epoch{0};
 enum class Status { none, searching, unavailable, ambiguous, waiting, ready, failed };
@@ -358,12 +360,12 @@ struct Reader : WheelSource {
         if (feed.ready) buttons &= ~(input::Up | input::Down);
         const auto axes = mapping.sample(values.data(), buttons, raw.rgdwPOV[0]);
         if (resumePending) {
-            if (!feed.resume(axes,now)) return true;
+            if (!feed.resume(axes,now,calibration)) return true;
             resumePending = false;
-            logFile << "Settings resumed throttle " << axes.throttle << " brake " << axes.brake
+            logFile << "Settings resumed throttle " << feed.last.throttle << " brake " << feed.last.brake
                     << " feedback " << feedbackOn << " gain " << tuning.gain
                     << " locked " << link.locked << std::endl;
-        } else feed.update(axes,now);
+        } else feed.update(axes,now,calibration);
         status = feed.ready ? Status::ready : Status::waiting;
         return true;
     }
@@ -412,6 +414,21 @@ void capture() {
             else if (FAILED(reader.device->Acquire())) invalidate(Status::unavailable);
             else {
                 ++acquisitions;
+                // One snapshot per acquisition, including a return from F10.
+                // Keep formatting and file I/O outside the sampling loop.
+                Calibration applied;
+                {
+                    std::lock_guard<std::mutex> guard(lock);
+                    applied = calibration;
+                }
+                const char* names[]{"Steering","Throttle","Brake"};
+                for (int i=0;i<3;++i) {
+                    const auto& a = applied.axes[i];
+                    logFile << names[i] << " calibration " << a.low << ".." << a.high;
+                    if (!i) logFile << " centre " << a.centre;
+                    logFile << " inner " << a.inner << " outer " << a.outer
+                            << " reverse profile " << a.reverse << '\n';
+                }
                 selected = choice.id;
                 selectedOnce = true;
                 invalidate(Status::waiting);
@@ -626,6 +643,7 @@ void configure(const std::filesystem::path& ini, const Preferences& preferences,
     const auto backend = useManual ? hw.backend : L"Off";
     tuning = force::drivingSettings(mode==Mode::precision,recording,false,dd1Mapping(config),
         useDD1 ? "1" : trial,backend,hw.gain,hw.direction,hw.limit);
+    hardwareReverse = tuning.reverse;
     driving = tuning.gain!=0;
     if (diagnostic) currentDevice.force = currentDevice.manualForce = driving;
     dd1Trial = driving && (useDD1 || trial=="1");
@@ -637,6 +655,7 @@ void configure(const std::filesystem::path& ini, const Preferences& preferences,
 void readPreferences(Preferences& preferences, Selection& selection) {
     std::lock_guard<std::mutex> guard(lock);
     preferences.overlay = showMeter;
+    preferences.calibration = calibration;
     if (driving) {
         if (selection.id.empty() && validDeviceId(currentDevice.id))
             selection = {currentDevice.id,true,feedbackOn};
@@ -649,7 +668,10 @@ void readPreferences(Preferences& preferences, Selection& selection) {
 void applyPreferences(const Preferences& preferences, bool enable) {
     std::lock_guard<std::mutex> guard(lock);
     showMeter = preferences.overlay;
+    calibration = preferences.calibration;
     if (!driving) return;
+    // Transform force back to the physical axis when the player reverses steering.
+    tuning.reverse = calibration.axes[0].inverted(hardwareReverse);
     tuning.gain = preferences.gain;
     tuning.mix = preferences.mix;
     feedbackOn = enable;

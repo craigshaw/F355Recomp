@@ -122,6 +122,11 @@ struct Settings {
         if (!wheelChoice.id.empty()) {
             const auto flag = value(L"ForceFeedback");
             if (!flag.empty()) wheelChoice.feedback = flag==L"1";
+            for (int i=0;i<3;++i) {
+                wchar_t axis[64]{};
+                GetPrivateProfileStringW(section.c_str(),wheel::calibrationKeys[i],L"",axis,64,ini.c_str());
+                w.calibration.axes[i] = wheel::decodeAxis(axis,i==0);
+            }
         }
     }
 
@@ -237,7 +242,14 @@ struct Settings {
                     require(WritePrivateProfileStringW(section.c_str(),key,std::to_wstring(value).c_str(),path)!=0,
                             "Cannot save wheel preferences");
                 };
-                if (!id.empty()) number(L"ForceFeedback",feedback);
+                if (!id.empty()) {
+                    number(L"ForceFeedback",feedback);
+                    for (int i=0;i<3;++i) {
+                        const auto axis = wheel::encodeAxis(w.calibration.axes[i]);
+                        require(WritePrivateProfileStringW(section.c_str(),wheel::calibrationKeys[i],
+                                                           axis.c_str(),path)!=0,"Cannot save wheel calibration");
+                    }
+                }
                 number(L"WheelGain",w.gain);
                 number(L"WheelRoad",w.mix.road);
                 number(L"WheelKerb",w.mix.kerb);

@@ -14,6 +14,22 @@ struct WheelPanel {
     bool scanned = false;
     WheelTab tab = WheelTab::device;
     wheel::MonitorFrame frame;
+    int editing = -1;
+    wheel::RangeCapture range;
+    bool rangeSet = false;
+
+    void edit(int axis = -1) {
+        editing = axis;
+        range = {};
+        rangeSet = false;
+    }
+    void sample(const wheel::MonitorFrame& reading, std::uint64_t now) {
+        frame = reading;
+        if (frame.status!=wheel::MonitorFrame::Status::live) edit();
+        if (editing<0) return;
+        if (wheel::Feed::placeholder(frame.mapped)) range = {};
+        else range.sample(wheel::Calibration::position(frame.mapped,editing),now);
+    }
 
     bool monitoring() const {
         return tab==WheelTab::steering || tab==WheelTab::pedals || tab==WheelTab::buttons;
