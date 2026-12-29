@@ -18,6 +18,7 @@ struct Monitor {
 std::unique_ptr<Monitor> monitor(void* dialog, const Device& device);
 Devices discover(const std::filesystem::path& ini);
 const Device& activeDevice();
+const Devices& activeInputs();
 void configure(const std::filesystem::path& ini, const Preferences& preferences, const Selection& selection);
 void readPreferences(Preferences& preferences, Selection& selection);
 void applyPreferences(const Preferences& preferences, bool enable);

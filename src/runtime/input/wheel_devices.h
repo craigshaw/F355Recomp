@@ -32,6 +32,8 @@ struct Device {
     Mode mode = Mode::precision;
     bool legacy = false, manualForce = false, usable = false, force = false;
     unsigned hats = 0;
+    unsigned axes = 0; // DirectInput position objects, X through Slider 1.
+    bool has(unsigned axis) const { return axis<8 && (axes & (1u<<axis)); }
     bool dd1() const { return mode==Mode::precision && dd1Mapping(mapping); }
     bool supportsFeedback() const {
         return usable && force && mode==Mode::precision && (manualForce || dd1());
@@ -65,6 +67,17 @@ struct Device {
 struct Devices {
     std::vector<Device> list;
     bool failed = false;
+    // Auxiliary controllers never appear as wheel bases or motor targets.
+    std::vector<Device> inputs;
+
+    const Device* source(const std::wstring& id) const {
+        const Device* result=nullptr;
+        for (auto& d : inputs) if (d.id==id) {
+            if (result) return nullptr;
+            result=&d;
+        }
+        return result;
+    }
 
     // The DD1 exposes a second, 63-button DirectInput interface with the
     // same name. It has no Z axis and cannot use the generic XYZ layout.

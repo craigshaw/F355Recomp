@@ -134,6 +134,103 @@ static void testCalibration() {
     check(pedal.high==59000 && pedal.pedal(59000)==0 && pedal.pedal(3000)==65535 && pedal.reverse);
 }
 
+static void testSources() {
+    using namespace f355::wheel;
+    Device base,usb,rim;
+    base.id=std::wstring(44,L'a');
+    base.axes=0x23;
+    usb.id=std::wstring(44,L'b');
+    usb.axes=0xc0;
+    rim.id=std::wstring(44,L'c');
+    rim.mapping.buttons=14;
+    usb.name=rim.name=L"USB controller";
+    Devices devices;
+    devices.inputs={rim,usb};
+    std::array<AxisFrame,4> frames{};
+    auto& wheel=frames[0];
+    auto& pedals=frames[1];
+    wheel.present=base.axes;
+    pedals.present=usb.axes;
+    wheel.time=120;
+    pedals.time=100;
+    frames[2].time=118;
+    SourcePlan plan;
+    Sources bindings;
+    MappedAxes result;
+    Mapping original;
+    check(plan.resolve(base,devices,bindings) && plan.count==1);
+    for (int x=0;x<=65535;++x) {
+        wheel.raw[0]=x;
+        wheel.raw[1]=65535-x;
+        wheel.raw[5]=(x+4321)&65535;
+        auto expected=original.sample(wheel.raw.data(),0,0xffffffff);
+        check(plan.sample(frames,120,result));
+        check(result.state.steering==expected.steering && result.state.throttle==expected.throttle &&
+              result.state.brake==expected.brake && result.oldest==120);
+    }
+    bindings.axes[1]={usb.id,7,false};
+    bindings.axes[2]={usb.id,6,true};
+    bindings.buttons=rim.id;
+    base.axes=1; // Steering-only base and a separate two-axis pedal set.
+    check(plan.resolve(base,devices,bindings) && plan.count==3 && plan.buttons==2);
+    pedals.range[7]={-1024,1023};
+    pedals.range[6]={0,255};
+    pedals.raw[7]=1023;
+    pedals.raw[6]=0;
+    check(plan.sample(frames,120,result) && result.state.throttle==65535 && result.state.brake==65535);
+    check(result.oldest==100 && result.raw[1]==1023 && result.ranges[2].high==255);
+    check(!plan.sample(frames,201,result) && !result.state.throttle && !result.state.brake);
+    frames[2].time=0;
+    check(!plan.sample(frames,120,result));
+    frames[2].time=115;
+    pedals.present=0x40;
+    check(!plan.sample(frames,120,result));
+    pedals.present=usb.axes;
+    std::reverse(devices.inputs.begin(),devices.inputs.end());
+    check(plan.resolve(base,devices,bindings) && plan.devices[1]->id==usb.id && plan.devices[2]->id==rim.id);
+    devices.inputs.push_back(usb);
+    check(!plan.resolve(base,devices,bindings));
+    devices.inputs={rim};
+    check(!plan.resolve(base,devices,bindings));
+    devices.inputs={usb,rim};
+    bindings.axes[2]=bindings.axes[1];
+    check(!plan.resolve(base,devices,bindings));
+    bindings.axes[2].invert=true;
+    check(plan.resolve(base,devices,bindings) && plan.split);
+    check(plan.sample(frames,120,result) && !result.state.brake && result.state.throttle==65535);
+    pedals.raw[7]=-1024;
+    check(plan.sample(frames,120,result) && !result.state.throttle && result.state.brake==65535);
+    pedals.range[7]={0,65535};
+    pedals.raw[7]=32768;
+    check(plan.sample(frames,120,result) && !result.state.brake && !result.state.throttle);
+    bindings.axes[0]={usb.id,6,false};
+    check(!plan.resolve(base,devices,bindings));
+    bindings.axes[0]={{},0,true};
+    check(!bindings.originalSteering(base.mapping));
+    bindings.axes[2]={{},0,false};
+    check(!plan.resolve(base,devices,bindings));
+
+    // Stable control at rest, slight noise on throttle, inverted load cell.
+    Movement capture;
+    pedals.raw[6]=255;
+    capture.add(usb.id,pedals);
+    auto read=[&](const auto& id){return id==usb.id ? &pedals : nullptr;};
+    pedals.raw[7]+=10;
+    pedals.raw[6]=35;
+    capture.update(read,100);
+    check(capture.selected==0 && !capture.ambiguous && !capture.returned);
+    pedals.raw[6]=255;
+    capture.update(read,140);
+    capture.update(read,300);
+    check(capture.returned && capture.channels[0].peak<0);
+    capture={};
+    capture.add(usb.id,pedals);
+    pedals.raw[6]=5;
+    pedals.raw[7]=65535;
+    capture.update(read,100);
+    check(capture.ambiguous && !capture.returned);
+}
+
 static void testRimButtons() {
     using namespace f355::wheel;
     const auto base=RimButtons::defaults(Profile{},1);
@@ -547,6 +644,7 @@ int main() {
     testWire();
     testRacingController();
     testCalibration();
+    testSources();
     testRimButtons();
     testWheel();
     testBindings();

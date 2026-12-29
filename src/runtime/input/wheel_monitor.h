@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "wheel_rims.h"
+#include "wheel_sources.h"
 #include <array>
 #include <bitset>
 
@@ -12,6 +13,7 @@ struct MonitorFrame {
     enum class Status { waiting, live, unavailable, paused };
     Status status = Status::waiting;
     input::State mapped{};
+    AxisFrame axes;
     std::array<std::int32_t,3> raw{};
     std::array<Axis,3> ranges{};
     std::bitset<128> held;

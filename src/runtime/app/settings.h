@@ -123,9 +123,14 @@ struct Settings {
             wchar_t rims[2048]{};
             GetPrivateProfileStringW(section.c_str(),L"RimProfiles",L"",rims,static_cast<DWORD>(std::size(rims)),ini.c_str());
             w.rims = wheel::Rims::decode(rims);
+            wchar_t source[64]{};
+            GetPrivateProfileStringW(section.c_str(),L"ButtonSource",L"",source,64,ini.c_str());
+            w.sources.buttons=source;
             const auto flag = value(L"ForceFeedback");
             if (!flag.empty()) wheelChoice.feedback = flag==L"1";
             for (int i=0;i<3;++i) {
+                GetPrivateProfileStringW(section.c_str(),wheel::sourceKeys[i],L"",source,64,ini.c_str());
+                w.sources.axes[i]=wheel::AxisSource::decode(source);
                 wchar_t axis[64]{};
                 GetPrivateProfileStringW(section.c_str(),wheel::calibrationKeys[i],L"",axis,64,ini.c_str());
                 w.calibration.axes[i] = wheel::decodeAxis(axis,i==0);
@@ -251,7 +256,13 @@ struct Settings {
                     require(WritePrivateProfileStringW(section.c_str(),L"RimProfiles",
                                                        rims.empty() ? nullptr : rims.c_str(),path)!=0,
                             "Cannot save wheel button profiles");
+                    auto source=[&](const wchar_t* key,const std::wstring& text) {
+                        require(WritePrivateProfileStringW(section.c_str(),key,text.empty() ? nullptr : text.c_str(),path)!=0,
+                                "Cannot save wheel input source");
+                    };
+                    source(L"ButtonSource",w.sources.buttons);
                     for (int i=0;i<3;++i) {
+                        source(wheel::sourceKeys[i],w.sources.axes[i].encode());
                         const auto axis = wheel::encodeAxis(w.calibration.axes[i]);
                         require(WritePrivateProfileStringW(section.c_str(),wheel::calibrationKeys[i],
                                                            axis.c_str(),path)!=0,"Cannot save wheel calibration");

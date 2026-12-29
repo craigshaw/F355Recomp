@@ -55,15 +55,39 @@ uses those controls for that session and remembers your choice.
 The [DD1 setup](wheel-support.md#launcher-device-selection) supports the
 tested Porsche rim and V3 pedals connected to the base. Use PC mode
 and set SEN to 240° for the cockpit animation. The launcher shows one
-entry for the base and its pedals. Separate USB pedals still need binding
-support.
+entry for the base and its pedals. No wiring or settings change is
+needed for a working setup.
+
+For separate USB pedals, a USB rim or unusual axes, open **Wheel & pedals
+→ Assign inputs** in the launcher. The selected base supplies steering
+and is the only possible force feedback target.
+
+1. Choose **Reassign** beside Steering, Throttle or Brake. Start at rest.
+   When prompted, turn right and return to centre, or press and release
+   one pedal. Check the detected device, axis and live reading.
+2. If detection is unclear, use **Select manually** or the arrows to pick
+   the device and axis. Click **Normal** or **Inverted** to change direction.
+   Choose **Use axis** to confirm. **Swap axes** exchanges two assignments.
+   Only choose **Use combined pedals** for a legacy device where throttle
+   and brake travel in opposite directions on the same axis. That setup
+   cannot read both pedals together.
+3. For a separate USB rim, reassign **Rim buttons**, select the controller,
+   press a button to check it, then choose **Use device**. All named rims
+   for this base use that button source. Check the button numbers again.
+4. Choose **Done**, check each live preview, then **Save changes**.
+   Device assignments take effect on launch. F10 keeps the same devices.
+
+Reassigning an axis resets its calibration only if the mapping changes.
+Changing the base steering axis or its direction disables force feedback.
+If a required input is missing at startup, gamepad and keyboard remain
+available. Reconnect or reassign the device in the launcher.
 
 Check the inputs before saving a wheel or while paused in **F10**.
 
 * **Steering** shows the direction, percentage of travel and raw value.
   The wheel graphic uses the cockpit's 240° sweep.
 * **Pedals** shows throttle and brake independently. Press both together
-  to check overlap and release them to check that both return to zero.
+  to check overlap on independent axes. Release both to check for zero.
 * **Buttons** shows the current rim's Dreamcast assignments.
   **Test inputs** shows the numbered buttons and D-pads. Press **Esc**
   to return to the assignments. Use the mouse or keyboard on these pages.

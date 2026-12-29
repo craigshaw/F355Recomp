@@ -868,6 +868,21 @@ change and restart. Verify each rim retains its bindings with shared
 calibration and feedback. Check the applied layout and primary/secondary
 press counts in `wheel-input.txt` against play.
 
+**Phase 4B.4 independent inputs.** Native tests compare all 65,536
+positions of the original DD1 mapping with the shared source mapper.
+Synthetic sources cover a steering-only base, two USB pedal axes with
+different ranges and directions, a separate rim, device reordering,
+duplicate and missing IDs, stale readings, simultaneous pedal travel,
+combined pedals, ambiguous movement, swaps and settings round trips.
+Launcher fixtures exercise movement capture, manual selection and the
+split-device preview. These tests do not establish physical USB timing.
+
+**DD1 follow-up (`fe7a5a18`).** With the Porsche Endurance rim and
+the V3s connected through the base, the driver found assignment
+intuitive and reported that the car still felt good to drive. Input
+timing was not measured in this check. WH06 still needs a physical
+rig with independent USB pedals and a second wheel family.
+
 Check F10 cancel, switching feedback off and on, and the overlay in
 menus on the rig. Test launcher hotplug with the game closed,
 then restart with the wheel absent and check gamepad fallback. Keep

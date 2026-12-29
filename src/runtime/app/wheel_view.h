@@ -15,14 +15,15 @@ struct WheelView {
     const wheel::Calibration& calibration;
     bool active;
     wheel::RimButtons layout;
+    const wheel::Sources& sources;
+    const wheel::Devices& devices;
 
     static constexpr float left=307, right=1082, span=right-left;
     static constexpr ARGB green=0xff64d9b2, brake=0xffff786e, track=0xff414750;
     static constexpr const wchar_t* axes[]{L"X",L"Y",L"Z",L"Rx",L"Ry",L"Rz",L"S0",L"S1"};
 
     bool profileInverted(int i) const {
-        const auto& p = device.mapping;
-        return i==0 ? p.invertSteering : i==1 ? p.invertThrottle : p.invertBrake;
+        return sources.get(device.mapping,i).invert;
     }
     bool inverted(int i) const {
         return calibration.axes[i].inverted(profileInverted(i));
@@ -35,14 +36,14 @@ struct WheelView {
 
     void draw(WheelTab page) {
         using Status = wheel::MonitorFrame::Status;
-        c.label(device.name,{left-3,104,span-146,41},21,white,true);
+        c.label(page==WheelTab::buttons ? SourceEditor::name(devices,device,sources.buttons) : device.name,{left-3,104,span-146,41},21,white,true);
         if (f.status!=Status::live) {
             const bool paused = f.status==Status::paused, waiting = f.status==Status::waiting;
-            c.label(paused ? L"Input test paused" : waiting ? L"Connecting to wheel…" : L"Wheel input unavailable",
+            c.label(paused ? L"Input test paused" : waiting ? L"Connecting to wheel…" : L"Input unavailable",
                     {left-3,211,span,47},26,white,true);
             c.label(paused ? L"Return to this window to continue testing." :
                     waiting ? L"Waiting for the first reading from this device." :
-                    L"Check the connection and close any other app using the wheel. Retrying automatically.",
+                    L"Check the wheel, pedals and rim. Reconnect missing devices or review their assignments.",
                     {left-3,263,span,36},17,silver);
             return;
         }
@@ -117,7 +118,7 @@ struct WheelView {
             c.label(title,{x,477,238,25},16,silver);
             c.label(text,{x,502,252,35},21,white,true);
         };
-        value(left-3,L"Steering axis",Text(axes[device.mapping.steeringAxis])+(inverted(0) ? L"   /   Inverted" : L""));
+        value(left-3,L"Steering axis",Text(axes[sources.get(device.mapping,0).axis])+(inverted(0) ? L"   /   Inverted" : L""));
         value(571,L"Raw input",std::to_wstring(f.raw[0]));
         value(826,L"Device range",std::to_wstring(f.ranges[0].low)+L" to "+std::to_wstring(f.ranges[0].high));
         hint(active ? L"Turn both ways and return to centre. The preview matches the 240° cockpit wheel." :
@@ -136,17 +137,21 @@ struct WheelView {
                 const float x=left+j*span/20;
                 c.line(x,y+(j%5 ? 79 : 59),x,y+90,ink,j%5 ? 1.f : 2.f);
             }
-            c.label(Text(L"Axis ")+axes[axis]+(inverted ? L"   /   Inverted" : L""),
-                    {left-3,y+100,260,30},17,silver);
+            const auto source=sources.get(device.mapping,i);
+            c.label(Text(L"Axis ")+axes[axis]+(inverted ? L"   /   Inverted" : L"")+
+                    (sources.combined(device.mapping) ? L"   /   Combined" : L""),
+                    {left-3,y+100,315,30},17,silver);
+            if (!source.id.empty())
+                c.label(SourceEditor::name(devices,device,source.id),{left-3,y+129,span,25},16,silver);
             c.label(L"Raw input  "+std::to_wstring(f.raw[i])+L"     Range  "+
                     std::to_wstring(f.ranges[i].low)+L" to "+std::to_wstring(f.ranges[i].high),
                     {left+245,y+100,span-242,30},17,silver,false,StringAlignmentFar);
         };
-        const auto& p = device.mapping;
-        pedal(178,1,L"Throttle",f.mapped.throttle,p.throttleAxis,inverted(1),green);
+        pedal(178,1,L"Throttle",f.mapped.throttle,sources.get(device.mapping,1).axis,inverted(1),green);
         c.line(left,345,right,345,divider,1);
-        pedal(375,2,L"Brake",f.mapped.brake,p.brakeAxis,inverted(2),brake);
-        hint(active ? L"Press each pedal separately, then together. Both should return to 0% when released." :
+        pedal(375,2,L"Brake",f.mapped.brake,sources.get(device.mapping,2).axis,inverted(2),brake);
+        hint(sources.combined(device.mapping) ? L"These pedals share one axis. Release both pedals before pressing the other." :
+             active ? L"Press each pedal separately, then together. Both should return to 0% when released." :
              L"Turn on this wheel in Wheel & pedals to calibrate the pedals.");
     }
 
@@ -163,7 +168,9 @@ struct WheelView {
         const auto& bounds = f.ranges[i];
         const int rest = range.active() ? range.origin : i==0 ? axis.centre : axis.reverse ? axis.high : axis.low;
         const int normal = profileInverted(i) ? 65535-rest : rest;
-        const auto rawRest = bounds.low+((std::int64_t(bounds.high)-bounds.low)*normal+32767)/65535;
+        const int input=i && sources.combined(device.mapping) ?
+            (profileInverted(i) ? normal/2 : 32768+normal/2) : normal;
+        const auto rawRest = bounds.low+((std::int64_t(bounds.high)-bounds.low)*input+32767)/65535;
         c.label(L"Raw input   "+std::to_wstring(f.raw[i]),{left-3,166,269,38},18,silver);
         c.label((i ? L"Rest   " : L"Centre   ")+std::to_wstring(rawRest),{590,166,263,38},18,silver);
         c.label(std::to_wstring(percent)+L"%"+side,{right-214,162,218,42},27,colour,true,StringAlignmentFar);

@@ -59,7 +59,7 @@ struct Launcher {
     Controls panel;
     std::future<wheel::Devices> wheelScan;
 #ifdef F355_MACHINE
-    std::unique_ptr<wheel::Monitor> monitor;
+    std::map<Text,std::unique_ptr<wheel::Monitor>> monitors;
     Text monitored;
 #endif
     ULONGLONG scanAfter = 0;
@@ -95,6 +95,7 @@ struct Launcher {
             view.scanned = true;
             if (wheel::live) {
                 view.devices.list.push_back(wheel::activeDevice());
+                view.devices.inputs=wheel::activeInputs().inputs;
                 if (draft.wheelChoice.feedback && wheel::activeDevice().supportsFeedback())
                     view.tab = WheelTab::feedback;
             }
@@ -109,7 +110,8 @@ struct Launcher {
     }
     void stopMonitor() {
 #ifdef F355_MACHINE
-        monitor.reset();
+        monitors.clear();
+        panel.wheelPanel.readings.clear();
         monitored.clear();
 #endif
         panel.wheelPanel.edit();
@@ -121,22 +123,43 @@ struct Launcher {
         const auto* d = page==preferences && section==Section::wheel && wheels.monitoring()
             ? wheels.shown(draft.wheelChoice) : nullptr;
         if (!d || !d->usable || !wheel::validDeviceId(d->id) || GetForegroundWindow()!=window) {
-            if (monitor) stopMonitor();
+            if (!monitors.empty()) stopMonitor();
             return;
         }
-        if (!monitor || monitored!=d->id) {
-            stopMonitor();
-            monitored = d->id;
-            monitor = wheel::monitor(window,*d);
+        if (!monitored.empty() && monitored!=d->id) stopMonitor();
+        monitored=d->id;
+        const bool selected=playing || wheels.devices.selected(draft.wheelChoice)==d;
+        const auto bindings=selected ? draft.steeringWheel.sources : wheel::Sources{};
+        auto watch=[&](const Text& id,const wheel::Device& device) {
+            auto& reader=monitors[id];
+            if (!reader) reader=wheel::monitor(window,device);
+            if (reader) wheels.readings[id]=reader->read();
+        };
+        wheels.readings.clear();
+        watch({},*d);
+        for (const auto& input : wheels.devices.inputs) {
+            if (input.id==d->id) continue;
+            if ((wheels.source.pending() && wheels.source.row!=SourceEditor::steering) ||
+                input.id==bindings.buttons || input.id==bindings.axes[1].id || input.id==bindings.axes[2].id)
+                watch(input.id,input);
         }
-        const auto frame = monitor->read();
-        const bool changed = !frame.sameReading(wheels.frame);
+        for (auto i=monitors.begin();i!=monitors.end();) {
+            if (!wheels.readings.count(i->first)) i=monitors.erase(i);
+            else ++i;
+        }
+        const auto frame=wheels.merge(*d,bindings);
+        const bool changed=wheels.source.active() || !frame.sameReading(wheels.frame);
         const bool live = wheels.frame.status==wheel::MonitorFrame::Status::live;
         const bool ready = wheels.range.ready(), capturing = wheels.range.active();
+        const bool listening=wheels.source.listening;
         wheels.sample(frame,GetTickCount64());
+        if (listening && !wheels.source.listening) {
+            resetFocus(sections()+WheelPanel::tabCount(*d,true));
+            return;
+        }
         if (wheels.rim.mode==RimEditor::listen) {
             const int slot=wheels.rim.slot;
-            const auto base=wheel::RimButtons::defaults(d->mapping,d->hats);
+            const auto base=SourceEditor::defaults(*d,bindings);
             if (wheels.rim.capture(frame,draft.steeringWheel.rims,base)) {
                 resetFocus(sections()+WheelPanel::tabCount(*d,true)+
                            (wheels.rim.mode==RimEditor::mapping ? 5+slot : 0));
@@ -223,7 +246,8 @@ struct Launcher {
         DestroyWindow(window);
     }
     void leaveSettings(bool apply) {
-        if (apply && (panel.wheelPanel.range.active() || panel.wheelPanel.rim.pending())) return;
+        if (apply && (panel.wheelPanel.range.active() || panel.wheelPanel.rim.pending() ||
+                      panel.wheelPanel.source.pending())) return;
         if (apply) {
             try {
                 // Pin a unique legacy profile only on an explicit save.
@@ -247,6 +271,10 @@ struct Launcher {
     }
     void back() {
         auto& wheels = panel.wheelPanel;
+        if (page==preferences && section==Section::wheel && wheels.source.active()) {
+            setting(Setting::sourceAction,wheels.source.pending() ? SourceEditor::cancel : SourceEditor::close);
+            return;
+        }
         if (page==preferences && section==Section::wheel && wheels.rim.mode!=RimEditor::mapping) {
             setting(Setting::rimAction,RimEditor::cancel);
             return;
@@ -461,7 +489,7 @@ struct Launcher {
             if (command==Setting::useWheel) draft.wheelChoice.enabled = !active;
             else if (active && d->supportsFeedback()) draft.wheelChoice.feedback = !draft.wheelChoice.feedback;
             const int tabs = WheelPanel::tabCount(*d,draft.wheelChoice.enabled);
-            resetFocus(sections()+tabs+(wheels.devices.list.size()>1 ? 2 : 0)+int(command==Setting::enableForce));
+            resetFocus(sections()+tabs+(wheels.devices.list.size()>1 ? 2 : 0)+2*int(command==Setting::enableForce));
             break;
         }
         case Setting::wheelOverlay: draft.steeringWheel.overlay = !draft.steeringWheel.overlay; break;
@@ -473,6 +501,17 @@ struct Launcher {
             w.overlay = defaults.overlay;
             break;
         }
+        case Setting::sourceAction: {
+            auto& wheels=panel.wheelPanel;
+            const auto* d=wheels.devices.selected(draft.wheelChoice);
+            if (playing || !d || wheels.shown(draft.wheelChoice)!=d) break;
+            auto& editor=wheels.source;
+            if (!editor.active()) wheels.edit();
+            editor.command(value,*d,wheels.devices,wheels.readings,draft.steeringWheel);
+            if (!wheels.monitoring()) stopMonitor();
+            resetFocus(sections()+WheelPanel::tabCount(*d,true));
+            break;
+        }
         case Setting::rimAction: {
             auto& wheels=panel.wheelPanel;
             auto& editor=wheels.rim;
@@ -482,11 +521,13 @@ struct Launcher {
             auto serial=wheels.frame.presses;
 #ifdef F355_MACHINE
             // Don't bind a press delivered between the last timer tick and the click.
-            if (monitor && value<wheel::RimButtons::slots) serial=monitor->read().presses;
+            auto it=monitors.find(draft.steeringWheel.sources.buttons);
+            if (it!=monitors.end() && it->second && value<wheel::RimButtons::slots)
+                serial=it->second->read().presses;
 #endif
             const int row=editor.slot;
             editor.command(value,draft.steeringWheel.rims,
-                           wheel::RimButtons::defaults(d->mapping,d->hats),serial);
+                           SourceEditor::defaults(*d,draft.steeringWheel.sources),serial);
             int target=sections()+WheelPanel::tabCount(*d,true);
             if (editor.naming()) ++target;
             else if (editor.mode==RimEditor::mapping) {
@@ -967,7 +1008,7 @@ struct Launcher {
         // Some wheels are also visible as XInput pads. A test press
         // must not navigate out of the button monitor or save settings.
         if (page==preferences && section==Section::wheel &&
-            (panel.wheelPanel.tab==WheelTab::buttons || panel.wheelPanel.editing>=0)) return;
+            (panel.wheelPanel.source.active() || panel.wheelPanel.tab==WheelTab::buttons || panel.wheelPanel.editing>=0)) return;
         if (capture >= 0) {
             if (edge & XINPUT_GAMEPAD_B) back();
             return;

@@ -26,6 +26,8 @@ namespace {
 using Microsoft::WRL::ComPtr;
 Profile config;
 Device currentDevice;
+Devices connected;
+SourcePlan plan;
 HWND window;
 std::thread worker;
 std::mutex lock;
@@ -112,7 +114,8 @@ struct Motor {
             std::lock_guard<std::mutex> guard(lock);
             if (std::abs(value)>settings.ceiling || !commandLogOk) return false;
             if (!running || generation != epoch || GetForegroundWindow() != window
-                || suspended || !feedbackOn || !link.requested || link.generation != snapshot.generation
+                || suspended || !feedbackOn || !feed.ready || milliseconds()-feed.time>Feed::staleMs
+                || !link.requested || link.generation != snapshot.generation
                 || !snapshot.latest.fresh(milliseconds())) {
                 cancelled = true;
                 return false;
@@ -151,7 +154,7 @@ struct Motor {
         int x;
         {
             std::lock_guard<std::mutex> guard(lock);
-            if (leaving || suspended || !feedbackOn || !feed.ready || !running
+            if (leaving || suspended || !feedbackOn || !feed.ready || !running || milliseconds()-feed.time>Feed::staleMs
                 || generation != epoch || GetForegroundWindow() != window)
                 link.cancel();
             snapshot = link;
@@ -214,21 +217,31 @@ struct WheelSource {
     ComPtr<IDirectInputDevice8W> device;
     Mapping mapping;
     bool buffered = false;
+    AxisFrame sampleAxes;
+
+    static unsigned inventory(IDirectInputDevice8W* dev,Mapping& mapping) {
+        unsigned mask=0;
+        for (unsigned i=0;i<8;++i) {
+            const DWORD offset=DWORD(i*sizeof(LONG));
+            DIDEVICEOBJECTINSTANCEW object{sizeof(object)};
+            DIPROPRANGE range{{sizeof(range),sizeof(DIPROPHEADER),offset,DIPH_BYOFFSET},0,0};
+            if (FAILED(dev->GetObjectInfo(&object,offset,DIPH_BYOFFSET)) ||
+                FAILED(dev->GetProperty(DIPROP_RANGE,&range.diph)) || range.lMax<=range.lMin) continue;
+            mapping.axes[i]={range.lMin,range.lMax};
+            mask|=1u<<i;
+        }
+        return mask;
+    }
 
     bool setup(HWND owner, const Profile& profile, std::ostream* log = nullptr) {
         mapping.profile = profile;
         if (FAILED(device->SetDataFormat(&c_dfDIJoystick2)) ||
             FAILED(device->SetCooperativeLevel(owner, DISCL_FOREGROUND | DISCL_NONEXCLUSIVE))) return false;
-        for (auto index : {profile.steeringAxis, profile.throttleAxis, profile.brakeAxis}) {
-            const DWORD offset = DWORD(index * sizeof(LONG));
-            DIDEVICEOBJECTINSTANCEW object{sizeof(object)};
-            DIPROPRANGE range{{sizeof(range),sizeof(DIPROPHEADER),offset,DIPH_BYOFFSET},0,0};
-            if (FAILED(device->GetObjectInfo(&object,offset,DIPH_BYOFFSET)) ||
-                FAILED(device->GetProperty(DIPROP_RANGE,&range.diph)) || range.lMax <= range.lMin)
-                return false;
-            mapping.axes[index] = {range.lMin,range.lMax};
-            if (log) *log << "axis " << index << " usage " << object.wUsage << " range "
-                    << range.lMin << ".." << range.lMax << '\n';
+        sampleAxes.present=inventory(device.Get(),mapping);
+        for (unsigned i=0;i<8;++i) if (sampleAxes.has(i)) {
+            sampleAxes.range[i]=mapping.axes[i];
+            if (log) *log << "axis " << i << " range " << mapping.axes[i].low
+                          << ".." << mapping.axes[i].high << '\n';
         }
         DIPROPDWORD buffer{{sizeof(buffer),sizeof(DIPROPHEADER),0,DIPH_DEVICE},512};
         buffered = SUCCEEDED(device->SetProperty(DIPROP_BUFFERSIZE,&buffer.diph));
@@ -237,21 +250,26 @@ struct WheelSource {
     }
 };
 
-// The foreground settings window owns this short-lived reader. It never
-// opens a motor, changes calibration or feeds events to the game.
+// Non-exclusive reader for launcher previews and auxiliary game inputs.
+// Keep ordered USB rim events until the base consumes the latest axes.
+struct ButtonEvents {
+    DIDEVICEOBJECTDATA data[512];
+    DWORD count=0;
+};
 class LiveMonitor final : public Monitor {
     HWND owner;
     Device selected;
     std::atomic<bool> closing{false};
     std::mutex mutex;
     MonitorFrame latest;
-    std::uint64_t updated = 0;
+    const bool inGame, collectButtons;
+    ButtonEvents pending;
+    unsigned reads=0;
     std::thread thread;
 
     void publish(const MonitorFrame& frame) {
         std::lock_guard<std::mutex> guard(mutex);
         latest = frame;
-        updated = milliseconds();
     }
 
     void watch(IDirectInput8W* input) {
@@ -268,10 +286,12 @@ class LiveMonitor final : public Monitor {
         bool hatHeld[4]{};
         while (!closing && GetForegroundWindow()==owner && SUCCEEDED(dev->Poll())) {
             unsigned lastPress = 0;
+            DIDEVICEOBJECTDATA events[512];
+            DWORD count=0;
             if (source.buffered) {
-                DIDEVICEOBJECTDATA events[128];
-                DWORD count = 128;
-                if (FAILED(dev->GetDeviceData(sizeof(events[0]),events,&count,0))) break;
+                count=512;
+                const HRESULT result=dev->GetDeviceData(sizeof(events[0]),events,&count,0);
+                if (FAILED(result) || (collectButtons && result==DI_BUFFEROVERFLOW)) break;
                 for (DWORD i=0;i<count;++i) {
                     const auto& e = events[i];
                     if (e.dwOfs>=DIJOFS_BUTTON(0) && e.dwOfs<DIJOFS_BUTTON(128) && (e.dwData&0x80))
@@ -288,9 +308,24 @@ class LiveMonitor final : public Monitor {
             const std::uint32_t hats[]{raw.rgdwPOV[0],raw.rgdwPOV[1],raw.rgdwPOV[2],raw.rgdwPOV[3]};
             frame.sample(source.mapping,rawAxes(raw).data(),raw.rgbButtons,caps.dwButtons,hats,caps.dwPOVs,lastPress);
             for (unsigned i=0;i<frame.hatCount;++i) hatHeld[i]=frame.hats[i]!=0;
-            publish(frame);
-            Sleep(8);
+            frame.axes=source.sampleAxes;
+            frame.axes.raw=rawAxes(raw);
+            frame.axes.time=milliseconds();
+            {
+                std::lock_guard<std::mutex> guard(mutex);
+                if (collectButtons) for (DWORD i=0;i<count;++i) {
+                    const auto offset=events[i].dwOfs;
+                    if (offset<DIJOFS_POV(0) || offset>=DIJOFS_BUTTON(128)) continue;
+                    if (pending.count==512) { latest.status=MonitorFrame::Status::unavailable; return; }
+                    pending.data[pending.count++]=events[i];
+                }
+                latest=frame;
+                ++reads;
+            }
+            Sleep(inGame ? 2 : 8);
         }
+        // Stop publishing the previous sample before a potentially slow driver release.
+        publish({MonitorFrame::Status::unavailable});
         dev->Unacquire();
     }
 
@@ -304,21 +339,34 @@ class LiveMonitor final : public Monitor {
         while (!closing && GetForegroundWindow()==owner) {
             watch(input.Get());
             publish({MonitorFrame::Status::unavailable});
+            if (inGame) break;
             for (int i=0;i<25 && !closing;++i) Sleep(10);
         }
     }
 
 public:
-    LiveMonitor(HWND hwnd, const Device& device) : owner(hwnd), selected(device), thread([this] {
+    LiveMonitor(HWND hwnd, const Device& device,bool game=false,bool buttons=false)
+        : owner(hwnd), selected(device), inGame(game), collectButtons(buttons), thread([this] {
         try { run(); } catch (...) { publish({MonitorFrame::Status::unavailable}); }
     }) {}
     ~LiveMonitor() override {
         closing = true;
         joinReader(thread);
     }
+    bool take(MonitorFrame& frame,ButtonEvents* events,unsigned& total) {
+        std::lock_guard<std::mutex> guard(mutex);
+        frame=latest;
+        total=reads;
+        if (events) {
+            events->count=pending.count;
+            std::copy_n(pending.data,pending.count,events->data);
+            pending.count=0;
+        }
+        return frame.status==MonitorFrame::Status::live;
+    }
     MonitorFrame read() override {
         std::lock_guard<std::mutex> guard(mutex);
-        if (latest.status==MonitorFrame::Status::live && milliseconds()-updated>Feed::staleMs)
+        if (latest.status==MonitorFrame::Status::live && !latest.axes.fresh(milliseconds()))
             return {MonitorFrame::Status::unavailable};
         return latest;
     }
@@ -326,6 +374,29 @@ public:
 
 struct Reader : WheelSource {
     RimInput rim;
+    std::array<std::unique_ptr<LiveMonitor>,4> aux;
+    std::array<AxisFrame,4> frames{};
+    unsigned samples[4]{},maxAge[4]{};
+    bool openInputs() {
+        for (unsigned i=0;i<3;++i) {
+            if (plan.from[i]==0 && !sampleAxes.has(plan.axes[i].axis)) return false;
+            logFile << "Input " << i << " device " << plan.from[i] << " axis " << plan.axes[i].axis
+                    << " inverted " << plan.axes[i].invert << '\n';
+        }
+        logFile << "Rim device " << plan.buttons << " combined pedals " << plan.split << '\n';
+        for (unsigned i=1;i<plan.count;++i) {
+            logFile << "Auxiliary " << i << " id ";
+            for (auto ch : plan.devices[i]->id) logFile << char(ch);
+            logFile << '\n';
+            try { aux[i]=std::make_unique<LiveMonitor>(window,*plan.devices[i],true,plan.buttons==i); }
+            catch (...) { return false; }
+        }
+        return true;
+    }
+    void report() const {
+        for (unsigned i=0;i<plan.count;++i)
+            logFile << "Input device " << i << " samples " << samples[i] << " maximum age ms " << maxAge[i] << '\n';
+    }
     void button(unsigned index, bool down) {
         if (rim.change(index+1,down,buttonsForRim,feed)) ++pulls;
     }
@@ -334,9 +405,11 @@ struct Reader : WheelSource {
     }
     bool sample(unsigned generation) {
         if (FAILED(device->Poll())) return false;
-        DIDEVICEOBJECTDATA events[512];
-        DWORD count = 512;
-        bool sync = !buffered;
+        ButtonEvents queue;
+        auto& events=queue.data;
+        auto& count=queue.count;
+        count=512;
+        bool sync = !buffered && !plan.buttons;
         if (buffered) {
             const auto result = device->GetDeviceData(sizeof(events[0]),events,&count,0);
             if (FAILED(result)) return false;
@@ -344,8 +417,28 @@ struct Reader : WheelSource {
         }
         DIJOYSTATE2 raw{};
         if (FAILED(device->GetDeviceState(sizeof(raw),&raw))) return false;
-        const auto values = rawAxes(raw);
+        frames[0]=sampleAxes;
+        frames[0].raw=rawAxes(raw);
+        frames[0].time=milliseconds();
+        ++samples[0];
+        MonitorFrame buttons;
+        for (unsigned i=1;i<plan.count;++i) {
+            MonitorFrame latest;
+            if (!aux[i]->take(latest,plan.buttons==i ? &queue : nullptr,samples[i])) {
+                if (latest.status==MonitorFrame::Status::waiting && !frames[i].time) return true;
+                logFile << "Input device " << i << " unavailable\n";
+                return false;
+            }
+            frames[i]=latest.axes;
+            if (plan.buttons==i) buttons=latest;
+        }
         const auto now = milliseconds();
+        MappedAxes merged;
+        if (!plan.sample(frames,now,merged)) {
+            logFile << "Required input missing or stale\n";
+            return false;
+        }
+        for (unsigned i=0;i<plan.count;++i) maxAge[i]=std::max(maxAge[i],unsigned(now-frames[i].time));
         std::lock_guard<std::mutex> guard(lock);
         if (suspended || generation != epoch || GetForegroundWindow() != window) return false;
         ++reads;
@@ -360,19 +453,25 @@ struct Reader : WheelSource {
                     hat((e.dwOfs-DIJOFS_POV(0))/sizeof(DWORD),e.dwData);
             }
         }
-        if (sync)
-            for (unsigned i=0;i<128;++i) button(i,(raw.rgbButtons[i]&0x80)!=0);
-        for (unsigned i=0;i<currentDevice.hats;++i) hat(i,raw.rgdwPOV[i]);
-        // The selected layout has already mapped the hats.
-        const auto axes = mapping.sample(values.data(),rim.buttons(buttonsForRim,feed.ready),0xffffffff);
+        if (plan.buttons) {
+            for (unsigned i=0;i<128;++i) button(i,buttons.held[i]);
+            for (unsigned i=0;i<buttons.hatCount;++i)
+                hat(i,buttons.hats[i] ? (buttons.hats[i]-1)*4500 : 0xffffffff);
+        } else {
+            if (sync)
+                for (unsigned i=0;i<128;++i) button(i,(raw.rgbButtons[i]&0x80)!=0);
+            for (unsigned i=0;i<currentDevice.hats;++i) hat(i,raw.rgdwPOV[i]);
+        }
+        auto axes=merged.state;
+        axes.buttons=rim.buttons(buttonsForRim,feed.ready);
         if (resumePending) {
             rim.blocked=rim.held;
-            if (!feed.resume(axes,now,calibration)) return true;
+            if (!feed.resume(axes,merged.oldest,calibration)) return true;
             resumePending = false;
             logFile << "Settings resumed throttle " << feed.last.throttle << " brake " << feed.last.brake
                     << " feedback " << feedbackOn << " gain " << tuning.gain
                     << " locked " << link.locked << std::endl;
-        } else feed.update(axes,now,calibration);
+        } else feed.update(axes,merged.oldest,calibration);
         status = feed.ready ? Status::ready : Status::waiting;
         return true;
     }
@@ -403,10 +502,11 @@ void capture() {
             Reader reader;
             reader.device = choice.device;
             Motor motor{{reader.device.Get(),window,config.steeringAxis,logFile},{},generation};
-            const bool setup = reader.setup(window,config,&logFile);
+            const bool setup = reader.setup(window,config,&logFile) && reader.openInputs();
             if (setup && dd1Trial) {
-                for (auto i : {config.steeringAxis,config.throttleAxis,config.brakeAxis}) {
-                    const auto& range = reader.mapping.axes[i];
+                for (unsigned i=0;i<3;++i) {
+                    if (plan.from[i]) continue;
+                    const auto& range = reader.mapping.axes[plan.axes[i].axis];
                     if (range.low!=0 || range.high!=65535) {
                         stopFeedback(true);
                         forceNotice = "Feedback unavailable - unexpected DD1 axis range";
@@ -454,9 +554,10 @@ void capture() {
                         // A foreground transfer is expected for Settings.
                         // Latch genuine in-play loss only on the same reader.
                         if (running && !suspended && epoch==generation && GetForegroundWindow()==window) {
-                            logFile << "Wheel read failed in foreground" << std::endl;
                             resumePending = false;
+                            invalidate(Status::unavailable);
                             stopFeedback(true);
+                            logFile << "Wheel read failed in foreground" << std::endl;
                         }
                         break;
                     }
@@ -475,6 +576,7 @@ void capture() {
                     logFile << "Wheel input released " << released << std::endl;
                     if (!released) stopFeedback(true);
                 }
+                reader.report();
                 logFile << "Rim presses";
                 for (int i=0;i<RimButtons::count;++i)
                     logFile << ' ' << RimButtons::labels[i] << '=' << reader.rim.presses[2*i]
@@ -569,8 +671,13 @@ BOOL CALLBACK scanDevice(const DIDEVICEINSTANCEW* info, void* context) {
         FAILED(input->GetCapabilities(&caps))) return DIENUM_CONTINUE;
     const auto vid = LOWORD(product.dwData), pid = HIWORD(product.dwData);
     Device d;
-    if (!d.identify(vid,pid,caps.dwButtons,GET_DIDEVICE_TYPE(info->dwDevType)==DI8DEVTYPE_DRIVING,
-                    hw.mode,hw.mapping)) return DIENUM_CONTINUE;
+    const bool base=d.identify(vid,pid,caps.dwButtons,GET_DIDEVICE_TYPE(info->dwDevType)==DI8DEVTYPE_DRIVING,
+                               hw.mode,hw.mapping);
+    if (!base) {
+        d.mapping.vendor=vid;
+        d.mapping.product=pid;
+        d.mapping.buttons=caps.dwButtons;
+    }
     d.hats = std::min(4u,unsigned(caps.dwPOVs));
     d.id = deviceId(info->guidInstance,product.dwData,caps.dwButtons);
     d.name = info->tszProductName;
@@ -578,20 +685,21 @@ BOOL CALLBACK scanDevice(const DIDEVICEINSTANCEW* info, void* context) {
     const auto& p = d.mapping;
     d.manualForce = d.legacy && hw.backend==L"DirectInput" && hw.gain!=L"0";
     if (SUCCEEDED(input->SetDataFormat(&c_dfDIJoystick2))) {
-        d.usable = true;
-        for (auto axis : {p.steeringAxis,p.throttleAxis,p.brakeAxis}) {
-            DIPROPRANGE range{{sizeof(range),sizeof(DIPROPHEADER),DWORD(axis*sizeof(LONG)),DIPH_BYOFFSET},0,0};
-            if (FAILED(input->GetProperty(DIPROP_RANGE,&range.diph)) || range.lMax<=range.lMin)
-                d.usable = false;
-        }
-        if (d.usable && (d.manualForce || (d.dd1() && (!d.legacy || hw.backend.empty())))) {
+        Mapping probe;
+        d.axes=WheelSource::inventory(input.Get(),probe);
+        const bool companion=!d.legacy && vid==0x0eb7 && pid==6 && caps.dwButtons==63;
+        d.usable=!companion && (d.axes || d.hats || caps.dwButtons);
+        if (d.usable) scan.devices.inputs.push_back(d);
+        if (!base) return DIENUM_CONTINUE;
+        d.usable=d.axes!=0 && !companion;
+        if (d.usable && d.has(p.steeringAxis) && (d.manualForce || (d.dd1() && (!d.legacy || hw.backend.empty())))) {
             // Inspect only. No acquisition, exclusive mode or test effect.
             std::ostringstream details;
             force::DirectForce<> driver(input.Get(),nullptr,p.steeringAxis,details);
             d.force = driver.inspect();
         }
     }
-    scan.devices.list.push_back(std::move(d));
+    if (base) scan.devices.list.push_back(std::move(d));
     return DIENUM_CONTINUE;
 }
 
@@ -619,6 +727,7 @@ Devices discover(const std::filesystem::path& ini) {
 }
 
 const Device& activeDevice() { return currentDevice; }
+const Devices& activeInputs() { return connected; }
 
 void configure(const std::filesystem::path& ini, const Preferences& preferences, const Selection& selection) {
     // The recording launcher always wins, even on a configured rig.
@@ -646,6 +755,8 @@ void configure(const std::filesystem::path& ini, const Preferences& preferences,
         currentDevice.name = L"Wheel test profile";
         currentDevice.mapping = config;
         currentDevice.hats = 1;
+        currentDevice.axes = 255;
+        if (!plan.resolve(currentDevice,connected,{})) return;
         currentDevice.mode = mode;
         currentDevice.usable = currentDevice.legacy = true;
         useManual = true;
@@ -659,7 +770,13 @@ void configure(const std::filesystem::path& ini, const Preferences& preferences,
         mode = device->mode;
         config = device->mapping;
         currentDevice = *device;
-        if (device->supportsFeedback()) {
+        connected.inputs=devices.inputs;
+        if (!plan.resolve(currentDevice,connected,preferences.sources)) {
+            mode=Mode::off;
+            return;
+        }
+        if (!preferences.sources.originalSteering(config)) currentDevice.force=false;
+        if (currentDevice.supportsFeedback()) {
             useManual = device->manualForce;
             useDD1 = !useManual && device->dd1();
         }
@@ -693,7 +810,9 @@ void applyPreferences(const Preferences& preferences, bool enable) {
     std::lock_guard<std::mutex> guard(lock);
     showMeter = preferences.overlay;
     calibration = preferences.calibration;
-    buttonsForRim = preferences.rims.buttons(RimButtons::defaults(config,currentDevice.hats));
+    auto defaults=RimButtons::defaults(config,currentDevice.hats);
+    if (plan.buttons) defaults={};
+    buttonsForRim = preferences.rims.buttons(defaults);
     rimName = preferences.rims.list.empty() ? L"" : preferences.rims.name();
     if (!driving) return;
     // Transform force back to the physical axis when the player reverses steering.
@@ -871,7 +990,7 @@ const char* notice(int& durationMs) {
     if (current == shown) return nullptr;
     shown = current;
     switch (current) {
-    case Status::unavailable: return "Wheel unavailable - check connection and PC mode";
+    case Status::unavailable: return "Wheel input unavailable - check the wheel, pedals and rim";
     case Status::ambiguous: return "Multiple matching wheels - check wheel.ini";
     case Status::failed: return "Check wheel axes and DirectInput driver";
     default: return nullptr;

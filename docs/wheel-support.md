@@ -39,11 +39,12 @@ reader before opening Settings. It keeps the active profile selected.
   section disabled. The DD1 preset uses X, inverted Y and inverted Rz
   plus buttons 6 and 5 for down and up. It needs no extra files.
 * Other driving devices can try an input-only layout with steering X,
-  inverted throttle Y and inverted brake Z. All three axes must be on the
-  same device. This layout assumes no paddle numbers or motor polarity.
-  Existing custom profiles can supply other mappings. Each selected
-  device has its own calibration and named button layouts. Binding
-  pedals on a separate USB device is still planned.
+  inverted throttle Y and inverted brake Z. A wheel with only a steering
+  axis can take pedals from another controller. The launcher supports
+  [independent input assignments](#independent-input-assignments).
+  Generic layouts assume no paddle numbers or motor polarity. Custom
+  profiles can supply other presets. Each selected base has its own
+  assignments, calibration and named button layouts.
 * Each selection is bound to the DirectInput instance GUID, VID, PID and
   button count. When the usable 108-button DD1 is present, the launcher
   hides its unusable 63-button companion unless explicitly mapped.
@@ -64,10 +65,10 @@ reader before opening Settings. It keeps the active profile selected.
 ### Live input monitors
 
 **Steering**, **Pedals** and **Buttons** read the displayed device even
-before it is selected for driving. Only these tabs open a nonexclusive
-foreground reader. It matches the exact device ID and uses the same
-axis ranges and inversion as the driving reader. It never creates a
-force effect or sends input to the game. Closing Settings releases the
+before it is selected for driving. These tabs and the input assignment
+page use nonexclusive foreground readers. Each matches the exact device
+ID and uses the same axis ranges and inversion as the driving reader.
+Settings never creates a force effect or sends input to the game. Closing Settings releases the
 monitor before the game reader resumes. Focus loss and stale data clear
 the live display.
 
@@ -594,13 +595,38 @@ resolution, compare its HID reports before adding another backend.
   `input::State`. Keep physical samples out of the gamepad dead zone and
   trigger conversion. No Flycast core includes or vendor runtime required.
 
-### Planned axis binding
+### Independent input assignments
 
-Offer **Bind by moving** for separate USB pedals and alternate axes.
-Detect inverted axes and check repeatable full-brake pressure. Only
-offer combined-axis splitting on legacy sets, with an explanation
-that they cannot report both pedals together. Leave clutch, H-pattern
-selection and pedal vibration for later evidence of suitable game signals.
+The [launcher](playing.md#steering-wheel) stores `SteeringSource`,
+`ThrottleSource`, `BrakeSource` and `ButtonSource` with the selected
+base. Each axis uses a DirectInput position index (0–7), a direction
+(`+` or `-`) and an optional 44-character auxiliary identity. An empty
+identity means the selected base. A missing key inherits its existing
+preset. All rim layouts share one button source. Only the original
+steering axis and direction qualify for the base's feedback backend.
+
+[Source resolution](../src/runtime/input/wheel_sources.h) requires a
+unique device match for each explicit assignment, groups shared devices
+and checks axis availability before play. It rejects steering on another
+device. Legacy combined pedals share opposite halves of one axis around
+its reported midpoint. Independent pedals preserve overlap. Assignment
+changes reset the affected calibration. A swap or a change between
+combined and independent pedals resets both affected ranges.
+
+The movement guide waits 250 ms for acquisition, then looks for a single
+axis moving through at least 10% of its normalised span. The axis must
+return within 2% of its starting value for 150 ms. Multiple moving axes
+require a retry or manual selection. Only confirmation changes the draft.
+
+The base reader polls as before. Each auxiliary controller has its own
+nonexclusive reader. The base takes the most recent available readings
+without waiting for the next USB report, preserving buffered rim events.
+The [shared mapper](../src/runtime/input/wheel_sources.h) timestamps
+the assembled input with the oldest required reading. Missing or stale
+readings invalidate the entire sample. The existing neutral gate applies
+after reconnect. A foreground read fault disables feedback until restart.
+`wheel-input.txt` identifies device slots, axes, directions and button
+source, then reports sample counts and maximum observed age on release.
 
 ## First drive on the DD1
 

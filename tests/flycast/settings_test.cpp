@@ -195,6 +195,14 @@ int main() {
         check(Rims::decode(L"1|Bad,1,2,0,0,0,0,0,0,0,0,0,0").list.empty());
         check(Rims::decode(L"0|Bad,145,0,0,0,0,0,0,0,0,0,0,0").list.empty());
         check(Settings::load(testIni).steeringWheel.rims.list.empty());
+        f355::wheel::Sources sources;
+        check(prefs.steeringWheel.sources==sources);
+        sources.axes[1]={std::wstring(44,L'c'),6,true};
+        sources.axes[2]={std::wstring(44,L'c'),7,false};
+        sources.buttons=std::wstring(44,L'd');
+        prefs.steeringWheel.sources=sources;
+        check(f355::wheel::AxisSource::decode(L"8+").axis==9);
+        check(f355::wheel::AxisSource::decode(L"2-fake").axis==9);
         prefs.steeringWheel.gain = 33;
         prefs.selectWheel(testIni,a);
         prefs.save(testIni);
@@ -203,6 +211,7 @@ int main() {
         check(prefs.steeringWheel.rims.list.empty());
         check(prefs.steeringWheel.calibration==f355::wheel::Calibration{});
         prefs.selectWheel(testIni,b);
+        check(prefs.steeringWheel.sources==sources);
         check(prefs.steeringWheel.gain==33 && !prefs.wheelChoice.feedback);
         check(prefs.steeringWheel.calibration==expected && prefs.steeringWheel.rims==profiles);
         check(prefs.steeringWheel.rims.name()==L"Formula v2.5");
