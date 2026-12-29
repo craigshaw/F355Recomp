@@ -58,6 +58,10 @@ struct Launcher {
     Section section = Section::display;
     Controls panel;
     std::future<wheel::Devices> wheelScan;
+#ifdef F355_MACHINE
+    std::unique_ptr<wheel::Monitor> monitor;
+    Text monitored;
+#endif
     ULONGLONG scanAfter = 0;
     DisplayArea screen{};
     std::unique_ptr<Bitmap> settingsArt;
@@ -85,13 +89,14 @@ struct Launcher {
             previousPad = 0xffff;
             keyboard = true;
 #ifdef F355_MACHINE
-            // F10 edits the active tune only. Do not open another DirectInput
-            // connection while the game's reader owns the wheel.
+            // F10 keeps the same base. The game reader is suspended until
+            // this dialog and its nonexclusive monitor have closed.
             auto& view = panel.wheelPanel;
             view.scanned = true;
             if (wheel::live) {
                 view.devices.list.push_back(wheel::activeDevice());
-                view.tuning = draft.wheelChoice.feedback;
+                if (draft.wheelChoice.feedback && wheel::activeDevice().supportsFeedback())
+                    view.tab = WheelTab::feedback;
             }
 #endif
         } else if (needsImport(home)) page = firstRun;
@@ -102,16 +107,50 @@ struct Launcher {
     int sections() const {
         return SettingsView::sections - (panel.wheelPanel.available() ? 0 : 1);
     }
+    void stopMonitor() {
+#ifdef F355_MACHINE
+        monitor.reset();
+        monitored.clear();
+#endif
+        panel.wheelPanel.frame = {};
+    }
+    void pollMonitor() {
+#ifdef F355_MACHINE
+        auto& wheels = panel.wheelPanel;
+        const auto* d = page==preferences && section==Section::wheel && wheels.monitoring()
+            ? wheels.shown(draft.wheelChoice) : nullptr;
+        if (!d || !d->usable || !wheel::validDeviceId(d->id) || GetForegroundWindow()!=window) {
+            if (monitor) stopMonitor();
+            return;
+        }
+        if (!monitor || monitored!=d->id) {
+            stopMonitor();
+            monitored = d->id;
+            monitor = wheel::monitor(window,*d);
+        }
+        const auto frame = monitor->read();
+        if (!frame.sameReading(wheels.frame)) {
+            wheels.frame = frame;
+            refresh();
+        }
+#endif
+    }
     void pollWheels() {
 #ifdef F355_MACHINE
         if (playing) return;
         if (wheelScan.valid()) {
             if (wheelScan.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
             auto& wheels = panel.wheelPanel;
+            const auto* before = wheels.shown(draft.wheelChoice);
+            const Text previous = before ? before->id : L"";
+            stopMonitor();
             try { wheels.devices = wheelScan.get(); }
             catch (const std::exception&) { wheels.devices = {{},true}; }
             wheels.scanned = true;
             if (!wheels.devices.find(wheels.preview)) wheels.preview.clear();
+            const auto* after = wheels.shown(draft.wheelChoice);
+            if (!after || after->id!=previous || !after->usable ||
+                (wheels.tab==WheelTab::feedback && !after->supportsFeedback())) wheels.tab = WheelTab::device;
             if (page==preferences && panel.dropdown<0) {
                 // A hotplug can change the number of buttons before the
                 // current page. Never deliver a pending click to a new row.
@@ -146,6 +185,7 @@ struct Launcher {
         drivers.assign(names.begin(), names.end());
     }
     void change(Page next) {
+        if (page==preferences) stopMonitor();
         if (page == firstRun || next == firstRun) background.reset();
         page = next;
         menu = HomeMenu{};
@@ -303,7 +343,7 @@ struct Launcher {
         case HomeCommand::settings:
             draft = saved;
             panel.wheelPanel.preview.clear();
-            panel.wheelPanel.tuning = false;
+            panel.wheelPanel.tab = WheelTab::device;
             scanAfter = 0;
             section = Section::display;
             panel.page = Controls::gamepad;
@@ -327,7 +367,11 @@ struct Launcher {
         auto& pad = draft.bindings.gamepad;
         if (command != Setting::test) panel.testing = false;
         switch (command) {
-        case Setting::section: section = Section(value); resetFocus(focus); break;
+        case Setting::section:
+            if (Section(value)!=Section::wheel) stopMonitor();
+            section = Section(value);
+            resetFocus(focus);
+            break;
         case Setting::camera: draft.view = presentation::View(value); break;
         case Setting::window: draft.fullscreen = value != 0; break;
         case Setting::resolution: draft.scale = value; break;
@@ -364,15 +408,16 @@ struct Launcher {
             }
             break;
         case Setting::wheelPage:
-            panel.wheelPanel.tuning = value!=0;
+            panel.wheelPanel.tab = WheelTab(value);
+            if (!panel.wheelPanel.monitoring()) stopMonitor();
             resetFocus(focus);
             break;
         case Setting::browseWheel: {
             auto& wheels = panel.wheelPanel;
             wheels.browse(draft.wheelChoice,value);
             const auto* d = wheels.shown(draft.wheelChoice);
-            const bool tab = d && d==wheels.devices.selected(draft.wheelChoice) && d->supportsFeedback();
-            resetFocus(sections()+1+int(tab)+int(value>0));
+            const int tabs = d ? WheelPanel::tabCount(*d,d==wheels.devices.selected(draft.wheelChoice)) : 1;
+            resetFocus(sections()+tabs+int(value>0));
             break;
         }
         case Setting::useWheel:
@@ -389,7 +434,7 @@ struct Launcher {
             draft.selectWheel(home/"settings.ini",*d);
             if (command==Setting::useWheel) draft.wheelChoice.enabled = !active;
             else if (active && d->supportsFeedback()) draft.wheelChoice.feedback = !draft.wheelChoice.feedback;
-            const int tabs = draft.wheelChoice.enabled && d->supportsFeedback() ? 2 : 1;
+            const int tabs = WheelPanel::tabCount(*d,draft.wheelChoice.enabled);
             resetFocus(sections()+tabs+(wheels.devices.list.size()>1 ? 2 : 0)+int(command==Setting::enableForce));
             break;
         }
@@ -775,6 +820,7 @@ struct Launcher {
 
     void tick() {
         pollWheels();
+        pollMonitor();
         if (checkingImage && (progress.percent != displayed || progress.copied != copied)) {
             displayed = progress.percent;
             copied = progress.copied;
@@ -824,6 +870,9 @@ struct Launcher {
                 return;
             }
         }
+        // Some wheels are also visible as XInput pads. A test press
+        // must not navigate out of the button monitor or save settings.
+        if (page==preferences && section==Section::wheel && panel.wheelPanel.tab==WheelTab::buttons) return;
         if (capture >= 0) {
             if (edge & XINPUT_GAMEPAD_B) back();
             return;
@@ -842,6 +891,8 @@ struct Launcher {
             scanAfter = GetTickCount64()+350;
             break;
         case WM_KILLFOCUS:
+            stopMonitor();
+            panel.wheelPanel.frame.status = wheel::MonitorFrame::Status::paused;
             dismissKey = 0;
             panel.testing = false;
             panel.devices.pad = {};
@@ -873,6 +924,7 @@ struct Launcher {
         }
         case WM_CLOSE: close(); return 0;
         case WM_DESTROY:
+            stopMonitor();
             progress.cancel = true;
             // A synchronous WM_CLOSE can arrive inside GetMessage. Wake it
             // without leaving a quit event for the game.

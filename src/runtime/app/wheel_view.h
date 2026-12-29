@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include "canvas.h"
+#include "controls.h"
+#include "../presentation/force_meter.h"
+
+namespace f355::app::ui {
+
+// Read-only instrument pages. All values in a paint come from one sample.
+struct WheelView {
+    Canvas& c;
+    const wheel::Device& device;
+    const wheel::MonitorFrame& f;
+    static constexpr float left=307, right=1082, span=right-left;
+    static constexpr ARGB green=0xff64d9b2, brake=0xffff786e, track=0xff414750;
+    static constexpr const wchar_t* axes[]{L"X",L"Y",L"Z",L"Rx",L"Ry",L"Rz",L"S0",L"S1"};
+
+    void hint(const Text& text) {
+        c.line(left,552,right,552,divider,1);
+        c.label(text,{left-3,561,span+3,50},17,silver);
+    }
+
+    void draw(WheelTab page) {
+        using Status = wheel::MonitorFrame::Status;
+        c.label(device.name,{left-3,104,span-146,41},21,white,true);
+        if (f.status!=Status::live) {
+            const bool paused = f.status==Status::paused, waiting = f.status==Status::waiting;
+            c.label(paused ? L"Input test paused" : waiting ? L"Connecting to wheel…" : L"Wheel input unavailable",
+                    {left-3,211,span,47},26,white,true);
+            c.label(paused ? L"Return to this window to continue testing." :
+                    waiting ? L"Waiting for the first reading from this device." :
+                    L"Check the connection and close any other app using the wheel. Retrying automatically.",
+                    {left-3,263,span,36},17,silver);
+            return;
+        }
+        c.circle(right-95,125,5,green);
+        c.label(L"Live input",{right-85,104,88,41},17,green,true);
+        if (page==WheelTab::steering) steering();
+        else if (page==WheelTab::pedals) pedals();
+        else buttons();
+    }
+
+    // Match the cockpit's 240 degree sweep. The driver reports an axis,
+    // not the physical lock setting of the base.
+    void rim(float fraction) {
+        const float angle=120.f*fraction;
+        auto outer = c.g.Save();
+        c.g.TranslateTransform(465,310);
+        Pen sweep(track,4), marker(yellow,4);
+        c.g.DrawArc(&sweep,-132,-132,264,264,-210,240);
+        if (angle) c.g.DrawArc(&marker,-132.f,-132.f,264.f,264.f,-90.f,angle);
+        for (int i=-12;i<=12;++i) {
+            auto tick = c.g.Save();
+            c.g.RotateTransform(10.f*i);
+            c.line(0,-139,0,i%3 ? -144.f : -150.f,i ? silver : yellow,i%3 ? 1.f : 2.5f);
+            c.g.Restore(tick);
+        }
+        c.g.RotateTransform(angle);
+        c.circle(0,0,114,0xff69707a);
+        c.circle(0,0,112,0xff30353c);
+        c.circle(0,0,94,ink);
+        c.circle(0,0,91,0xff17191d);
+        for (int i : {-1,1}) {
+            PointF spoke[]{{0,-19},{i*96.f,-6},{i*96.f,18},{0,32}};
+            SolidBrush metal(0xff525963);
+            c.g.FillPolygon(&metal,spoke,4);
+            c.line(i*51.f,5,i*77.f,7,ink,6);
+        }
+        PointF spoke[]{{-25,20},{25,20},{13,100},{-13,100}};
+        SolidBrush metal(0xff525963);
+        c.g.FillPolygon(&metal,spoke,4);
+        c.line(0,49,0,79,ink,6);
+        c.circle(0,0,39,0xff636b76);
+        c.circle(0,0,36,charcoal);
+        c.circle(0,0,23,ink);
+        for (int i=0;i<6;++i) {
+            c.circle(0,29,2.4f,silver);
+            c.g.RotateTransform(60);
+        }
+        c.fill({-5,-114,10,21},yellow);
+        c.g.Restore(outer);
+    }
+
+    void steering() {
+        presentation::ForceMeter meter;
+        meter.steering = f.mapped.steering;
+        const float fraction = meter.steeringFraction();
+        const int percent = meter.steeringPercent();
+        rim(fraction);
+        c.label(L"Steering input",{657,192,420,36},21,silver,true);
+        c.label(std::to_wstring(std::abs(percent))+L"%"+(percent<0 ? L" left" : percent>0 ? L" right" : L""),
+                {653,226,432,84},52,yellow,true);
+        constexpr float start=660, centre=(start+right)/2;
+        const float x = centre + fraction*(centre-start);
+        c.fill({start,339,right-start,10},track);
+        c.fill({std::min(centre,x),339,std::abs(x-centre),10},yellow);
+        c.line(centre,329,centre,359,white,2);
+        c.circle(x,344,8,yellow);
+        c.label(L"Left",{start-3,366,100,26},16,silver);
+        c.center(L"Centre",{centre-60,366,120,26},16,silver,false);
+        c.label(L"Right",{right-100,366,103,26},16,silver,false,StringAlignmentFar);
+        c.line(left,465,right,465,divider,1);
+        auto value=[&](float x,const Text& title,const Text& text) {
+            c.label(title,{x,477,238,25},16,silver);
+            c.label(text,{x,502,252,35},21,white,true);
+        };
+        value(left-3,L"Steering axis",axes[device.mapping.steeringAxis]);
+        value(571,L"Raw input",std::to_wstring(f.raw[0]));
+        value(826,L"Device range",std::to_wstring(f.ranges[0].low)+L" to "+std::to_wstring(f.ranges[0].high));
+        hint(L"Turn both ways and return to centre. The preview matches the 240° cockpit wheel.");
+    }
+
+    void pedals() {
+        auto pedal=[&](float y,int i,const Text& name,unsigned input,unsigned axis,bool inverted,ARGB colour) {
+            const unsigned percent=input*100/65535;
+            c.label(name,{left-3,y,255,45},26,white,true);
+            c.label(input && !percent ? L"<1%" : std::to_wstring(percent)+L"%",
+                    {right-150,y-6,154,53},33,colour,true,StringAlignmentFar);
+            c.fill({left,y+59,span,31},track);
+            if (input) c.fill({left,y+59,span*input/65535.f,31},colour);
+            for (int j=1;j<20;++j) {
+                const float x=left+j*span/20;
+                c.line(x,y+(j%5 ? 79 : 59),x,y+90,ink,j%5 ? 1.f : 2.f);
+            }
+            c.label(Text(L"Axis ")+axes[axis]+(inverted ? L"   /   Inverted" : L""),
+                    {left-3,y+100,260,30},17,silver);
+            c.label(L"Raw input  "+std::to_wstring(f.raw[i])+L"     Range  "+
+                    std::to_wstring(f.ranges[i].low)+L" to "+std::to_wstring(f.ranges[i].high),
+                    {left+245,y+100,span-242,30},17,silver,false,StringAlignmentFar);
+        };
+        const auto& p = device.mapping;
+        pedal(178,1,L"Throttle",f.mapped.throttle,p.throttleAxis,p.invertThrottle,green);
+        c.line(left,345,right,345,divider,1);
+        pedal(375,2,L"Brake",f.mapped.brake,p.brakeAxis,p.invertBrake,brake);
+        hint(L"Press each pedal separately, then together. Both should return to 0% when released.");
+    }
+
+    void buttons() {
+        const auto& p=device.mapping;
+        const unsigned n=f.lastButton;
+        const wchar_t* action = !n ? L"" : n==p.up ? L"Shift up" : n==p.down ? L"Shift down" :
+            n==p.start ? L"Start" : n==p.confirm ? L"Confirm" : n==p.back ? L"Back" : L"Unassigned";
+        c.label(L"Last press",{left-3,158,320,27},16,silver);
+        c.label(n ? L"Button "+std::to_wstring(n)+L"   /   "+action : L"Press a button",
+                {left-3,183,480,44},24,white,true);
+        c.label(std::to_wstring(f.held.count())+L" held",{right-168,183,171,44},19,
+                f.held.any() ? yellow : silver,true,StringAlignmentFar);
+        const unsigned count=std::min(p.buttons,128u);
+        for (unsigned i=0;i<count;++i) {
+            RectF r{left+float(i%16)*49,239+float(i/16)*32,40,27};
+            c.fill(r,f.held[i] ? yellow : charcoal);
+            if (!f.held[i] && i+1==n) c.outline(r,yellow,1.5f);
+            c.center(std::to_wstring(i+1),r,15,f.held[i] ? ink : white,f.held[i]);
+        }
+        if (!count) c.label(L"No numbered buttons reported.",{left-3,245,span,38},18,silver);
+        constexpr const wchar_t* directions[]{L"Centre",L"Up",L"Up right",L"Right",L"Down right",
+                                              L"Down",L"Down left",L"Left",L"Up left"};
+        for (unsigned i=0;i<f.hatCount;++i) {
+            const float x=left-3+i*196;
+            c.label(i ? L"Hat "+std::to_wstring(i+1) : L"D-pad",{x,501,81,35},17,silver);
+            c.label(directions[f.hats[i]],{x+70,501,122,35},17,f.hats[i] ? yellow : white,true);
+        }
+        if (!f.hatCount) c.label(L"No D-pad reported",{left-3,501,span,35},17,silver);
+        hint(L"Hold buttons to light them up. Use the mouse or keyboard to leave this test.");
+    }
+};
+} // namespace f355::app::ui

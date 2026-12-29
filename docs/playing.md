@@ -58,6 +58,19 @@ and set SEN to 240° for the cockpit animation. The launcher shows one
 entry for the base and its pedals. Separate USB pedals still need binding
 support.
 
+Check the inputs before saving a wheel or while paused in **F10**.
+
+* **Steering** shows the direction, percentage of travel and raw value.
+  The wheel graphic uses the cockpit's 240° sweep.
+* **Pedals** shows throttle and brake independently. Press both together
+  to check overlap and release them to check that both return to zero.
+* **Buttons** highlights held buttons and keeps the last press visible,
+  including its assigned action. Try both paddles and the D-pad. Use the
+  keyboard or mouse to leave this test.
+
+These pages only monitor inputs. They leave the bindings, calibration
+and wheel settings unchanged.
+
 On supported setups, turn on **Force feedback** in **Wheel & pedals**.
 Check the gain shown there before driving. Use the **Force feedback**
 tab for gain, road, kerb, impact and damping. Start low. Each wheel has

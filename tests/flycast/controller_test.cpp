@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../../src/runtime/input/controller.h"
 #include "../../src/runtime/input/wheel.h"
+#include "../../src/runtime/input/wheel_monitor.h"
 #include "../../src/runtime/presentation/force_meter.h"
 #include <algorithm>
 #include <stdexcept>
@@ -70,6 +71,34 @@ static void testWheel() {
         meter.steering = 16384*sign;
         check(meter.steeringPercent()==50*sign);
     }
+
+    MonitorFrame view;
+    unsigned char buttons[128]{};
+    std::int32_t sample[]{65535,0,0,0,0,49151,0,0};
+    std::uint32_t hats[]{0xffff,4500,18000,31500};
+    buttons[4]=buttons[107]=0x80;
+    view.sample(map,sample,buttons,108,hats,4,5);
+    check(view.status==MonitorFrame::Status::live && view.mapped.steering==32767);
+    check(view.mapped.throttle==65535 && view.mapped.brake==16384 && !view.mapped.buttons);
+    check(view.raw[2]==49151 && view.ranges[1].high==65535);
+    check(view.held.count()==2 && view.held[107] && view.lastButton==5);
+    check(view.hats==std::array<unsigned,4>{0,2,5,8});
+    const auto prior=view;
+    buttons[4]=buttons[107]=0;
+    view.sample(map,sample,buttons,108,hats,1,6);
+    check(!view.sameReading(prior) && !view.held.any() && view.lastButton==6);
+    view.sample(map,sample,buttons,108,hats,1,0);
+    check(view.lastButton==6 && !view.hats[2]);
+    buttons[127]=0x80;
+    view.sample(map,sample,buttons,128,hats,0,0);
+    check(view.lastButton==128 && view.held[127]);
+    auto generic=map;
+    generic.profile.steeringAxis=6;
+    generic.profile.invertSteering=true;
+    generic.axes[6]={-500,500};
+    sample[6]=500;
+    view.sample(generic,sample,buttons,0,hats,0,0);
+    check(view.mapped.steering==-32768 && view.raw[0]==500 && !view.held.any());
 
     // Replay the DD1 report's startup, overlap and fine steering extrema.
     Feed feed;

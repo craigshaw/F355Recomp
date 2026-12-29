@@ -30,8 +30,8 @@ and choose **Use steering wheel** on the desired base. **Save changes**
 sets the driving source for the next boot. The launcher scans when
 Settings opens and again after Windows reports a device change. It
 checks axis ranges and, where applicable, inspects force capabilities
-without acquiring the base or creating effects. F10 edits the active
-profile without opening a second connection.
+without acquiring the base or creating effects. F10 suspends the game
+reader before opening Settings. It keeps the active profile selected.
 
 * The [device selection rules](../src/runtime/input/wheel_devices.h)
   recognise DirectInput driving devices, the tested DD1 interface and
@@ -59,6 +59,24 @@ profile without opening a second connection.
   its direction and limit. Unsupported profiles remain input-only.
   The [feedback switch](#in-game-driving-stage-3b) applies automatically
   while driving. F10 pauses output for editing.
+
+### Live input monitors
+
+**Steering**, **Pedals** and **Buttons** read the displayed device even
+before it is selected for driving. Only these tabs open a nonexclusive
+foreground reader. It matches the exact device ID and uses the same
+axis ranges and inversion as the driving reader. It never creates a
+force effect or sends input to the game. Closing Settings releases the
+monitor before the game reader resumes. Focus loss and stale data clear
+the live display.
+
+The steering graphic uses the cockpit's 240° range. DirectInput reports
+axis movement, so the game cannot infer the actual base rotation setting.
+The independent pedal bars show the mapped values. Raw readings retain
+the device's original range and direction. Button numbers start at one.
+The monitor shows held buttons, the most recent press and up to four
+directional hats. On the Buttons page, gamepad navigation is suppressed
+so a wheel that also reports XInput cannot activate a setting.
 
 ## First playable build
 

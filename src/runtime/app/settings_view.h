@@ -4,6 +4,7 @@
 #include "settings.h"
 #include "controls.h"
 #include "gamepad_art.h"
+#include "wheel_view.h"
 #include <functional>
 
 namespace f355::app::ui {
@@ -554,24 +555,28 @@ struct SettingsView {
         const bool active = playing || panel.devices.selected(draft.wheelChoice)==device;
         const bool canTune = active && device->supportsFeedback();
         const bool feedback = playing ? draft.wheelChoice.feedback : active && device->feedbackEnabled(draft.wheelChoice);
-        const bool tune = canTune && panel.tuning;
+        const bool inspect = device->usable && wheel::validDeviceId(device->id);
+        const auto tab = (panel.monitoring() && !inspect) || (panel.tab==WheelTab::feedback && !canTune)
+            ? WheelTab::device : panel.tab;
+        constexpr const wchar_t* names[]{L"Wheel & pedals",L"Steering",L"Pedals",L"Buttons",L"Force feedback"};
+        constexpr float x[]{left,490,626,748,888,right};
         c.line(left,88,right,88,divider,1);
-        for (int i=0; i<2; ++i) {
-            RectF r{i ? 511.f : float(left),44,183,44};
-            const bool enabled = !i || canTune;
+        for (int i=0;i<5;++i) {
+            RectF r{x[i],44,x[i+1]-x[i],44};
+            const bool enabled = i==0 || (i==4 ? canTune : inspect);
             const bool hot = enabled && add(r,Command::wheelPage,i);
-            const bool selected = tune==(i==1);
+            const bool selected = tab==WheelTab(i);
             if (selected) c.fill({r.X,85,r.Width,4},yellow);
-            c.center(i ? L"Force feedback" : L"Wheel & pedals",r,20,
-                     selected ? yellow : hot ? white : enabled ? silver : 0xff9299a4);
+            c.center(names[i],r,19,selected ? yellow : hot ? white : enabled ? silver : 0xff9299a4);
         }
-        if (!tune) return wheelDevice(*device,active,feedback);
+        if (tab==WheelTab::device) return wheelDevice(*device,active,feedback);
+        if (tab!=WheelTab::feedback) return WheelView{c,*device,panel.frame}.draw(tab);
         const auto& wheel = draft.steeringWheel;
-        const auto reset = add({902,44,180,40},Command::resetWheel,0) ? yellow : silver;
-        c.label(L"Reset defaults",{922,39,160,45},17,reset,true,StringAlignmentFar);
+        const auto reset = add({902,548,180,43},Command::resetWheel,0) ? yellow : silver;
+        c.label(L"Reset defaults",{922,548,160,43},17,reset,true,StringAlignmentFar);
         Pen pen(reset,2);
-        c.g.DrawArc(&pen,929,54,15,15,-160,308);
-        c.line(928,53,928,60,reset); c.line(928,60,935,60,reset);
+        c.g.DrawArc(&pen,929,562,15,15,-160,308);
+        c.line(928,561,928,568,reset); c.line(928,568,935,568,reset);
         auto row = [&](float y, Command cmd, const wchar_t* name, const wchar_t* detail, int value) {
             c.label(name,{left-3,y,320,29},20,white,true);
             c.label(detail,{left-3,y+28,323,24},15.5f,silver);
@@ -590,7 +595,7 @@ struct SettingsView {
         c.label(!feedback ? L"Force feedback is off. Turn it on under Wheel & pedals." :
                 !wheel.gain ? L"Gain is zero. Increase it to feel force feedback." :
                 L"Force feedback starts automatically when you drive.",
-                {left-3,557,span,30},17,white,true);
+                {left-3,557,587,30},17,white,true);
         c.label(playing ? L"Save & resume applies these settings. Cancel keeps your previous settings."
                         : L"Press F10 while driving to pause and adjust these settings.",
                 {left-3,588,span,26},16,silver);

@@ -2,13 +2,26 @@
 #pragma once
 #include "../input/controller.h"
 #include "../input/wheel_devices.h"
+#include "../input/wheel_monitor.h"
 #include <vector>
 
 namespace f355::app::ui {
+enum class WheelTab { device, steering, pedals, buttons, feedback };
+
 struct WheelPanel {
     wheel::Devices devices;
     std::wstring preview;
-    bool scanned = false, tuning = false;
+    bool scanned = false;
+    WheelTab tab = WheelTab::device;
+    wheel::MonitorFrame frame;
+
+    bool monitoring() const {
+        return tab==WheelTab::steering || tab==WheelTab::pedals || tab==WheelTab::buttons;
+    }
+    static int tabCount(const wheel::Device& device, bool active) {
+        if (!device.usable) return 1;
+        return 1 + (wheel::validDeviceId(device.id) ? 3 : 0) + int(active && device.supportsFeedback());
+    }
 
     bool available() const { return !devices.failed && !devices.list.empty(); }
     const wheel::Device* shown(const wheel::Selection& choice) const {
@@ -23,7 +36,7 @@ struct WheelPanel {
         if (!d) return;
         const int count = int(devices.list.size()), i = int(d-devices.list.data());
         preview = devices.list[(i+count+step)%count].id;
-        tuning = false;
+        tab = WheelTab::device;
     }
 };
 

@@ -179,6 +179,8 @@ std::wstring deviceId(const GUID& guid, DWORD product, DWORD buttons) {
 
 struct Candidate {
     IDirectInput8W* input;
+    const Profile& profile;
+    const std::wstring& wanted;
     ComPtr<IDirectInputDevice8W> device;
     GUID id{};
     unsigned matches = 0;
@@ -191,8 +193,8 @@ BOOL CALLBACK findDevice(const DIDEVICEINSTANCEW* info, void* context) {
     DIDEVCAPS caps{sizeof(caps)};
     if (FAILED(device->GetProperty(DIPROP_VIDPID,&product.diph)) ||
         FAILED(device->GetCapabilities(&caps)) ||
-        !config.matches(LOWORD(product.dwData), HIWORD(product.dwData), caps.dwButtons) ||
-        (!currentDevice.id.empty() && currentDevice.id!=deviceId(info->guidInstance,product.dwData,caps.dwButtons)))
+        !choice.profile.matches(LOWORD(product.dwData), HIWORD(product.dwData), caps.dwButtons) ||
+        (!choice.wanted.empty() && choice.wanted!=deviceId(info->guidInstance,product.dwData,caps.dwButtons)))
         return DIENUM_CONTINUE;
     choice.device = device;
     choice.id = info->guidInstance;
@@ -200,16 +202,20 @@ BOOL CALLBACK findDevice(const DIDEVICEINSTANCEW* info, void* context) {
     return DIENUM_CONTINUE;
 }
 
-struct Reader {
+std::array<std::int32_t,8> rawAxes(const DIJOYSTATE2& raw) {
+    return {raw.lX,raw.lY,raw.lZ,raw.lRx,raw.lRy,raw.lRz,raw.rglSlider[0],raw.rglSlider[1]};
+}
+
+struct WheelSource {
     ComPtr<IDirectInputDevice8W> device;
     Mapping mapping;
-    bool held[128]{};
     bool buffered = false;
-    bool setup() {
-        mapping.profile = config;
+
+    bool setup(HWND owner, const Profile& profile, std::ostream* log = nullptr) {
+        mapping.profile = profile;
         if (FAILED(device->SetDataFormat(&c_dfDIJoystick2)) ||
-            FAILED(device->SetCooperativeLevel(window, DISCL_FOREGROUND | DISCL_NONEXCLUSIVE))) return false;
-        for (auto index : {config.steeringAxis, config.throttleAxis, config.brakeAxis}) {
+            FAILED(device->SetCooperativeLevel(owner, DISCL_FOREGROUND | DISCL_NONEXCLUSIVE))) return false;
+        for (auto index : {profile.steeringAxis, profile.throttleAxis, profile.brakeAxis}) {
             const DWORD offset = DWORD(index * sizeof(LONG));
             DIDEVICEOBJECTINSTANCEW object{sizeof(object)};
             DIPROPRANGE range{{sizeof(range),sizeof(DIPROPHEADER),offset,DIPH_BYOFFSET},0,0};
@@ -217,14 +223,98 @@ struct Reader {
                 FAILED(device->GetProperty(DIPROP_RANGE,&range.diph)) || range.lMax <= range.lMin)
                 return false;
             mapping.axes[index] = {range.lMin,range.lMax};
-            logFile << "axis " << index << " usage " << object.wUsage << " range "
+            if (log) *log << "axis " << index << " usage " << object.wUsage << " range "
                     << range.lMin << ".." << range.lMax << '\n';
         }
         DIPROPDWORD buffer{{sizeof(buffer),sizeof(DIPROPHEADER),0,DIPH_DEVICE},512};
         buffered = SUCCEEDED(device->SetProperty(DIPROP_BUFFERSIZE,&buffer.diph));
-        logFile << "buffered " << buffered << std::endl;
+        if (log) *log << "buffered " << buffered << std::endl;
         return true;
     }
+};
+
+// The foreground settings window owns this short-lived reader. It never
+// opens a motor, changes calibration or feeds events to the game.
+class LiveMonitor final : public Monitor {
+    HWND owner;
+    Device selected;
+    std::atomic<bool> closing{false};
+    std::mutex mutex;
+    MonitorFrame latest;
+    std::uint64_t updated = 0;
+    std::thread thread;
+
+    void publish(const MonitorFrame& frame) {
+        std::lock_guard<std::mutex> guard(mutex);
+        latest = frame;
+        updated = milliseconds();
+    }
+
+    void watch(IDirectInput8W* input) {
+        Candidate choice{input,selected.mapping,selected.id};
+        if (FAILED(input->EnumDevices(DI8DEVCLASS_GAMECTRL,findDevice,&choice,DIEDFL_ATTACHEDONLY)) ||
+            choice.matches!=1 || closing) return;
+        WheelSource source;
+        source.device = choice.device;
+        DIDEVCAPS caps{sizeof(caps)};
+        auto* dev = source.device.Get();
+        if (!source.setup(owner,selected.mapping) || FAILED(dev->GetCapabilities(&caps)) ||
+            closing || FAILED(dev->Acquire())) return;
+        MonitorFrame frame;
+        while (!closing && GetForegroundWindow()==owner && SUCCEEDED(dev->Poll())) {
+            unsigned lastPress = 0;
+            if (source.buffered) {
+                DIDEVICEOBJECTDATA events[128];
+                DWORD count = 128;
+                if (FAILED(dev->GetDeviceData(sizeof(events[0]),events,&count,0))) break;
+                for (DWORD i=0;i<count;++i) {
+                    const auto& e = events[i];
+                    if (e.dwOfs>=DIJOFS_BUTTON(0) && e.dwOfs<DIJOFS_BUTTON(128) && (e.dwData&0x80))
+                        lastPress = e.dwOfs-DIJOFS_BUTTON(0)+1;
+                }
+            }
+            DIJOYSTATE2 raw{};
+            if (FAILED(dev->GetDeviceState(sizeof(raw),&raw))) break;
+            const std::uint32_t hats[]{raw.rgdwPOV[0],raw.rgdwPOV[1],raw.rgdwPOV[2],raw.rgdwPOV[3]};
+            frame.sample(source.mapping,rawAxes(raw).data(),raw.rgbButtons,caps.dwButtons,hats,caps.dwPOVs,lastPress);
+            publish(frame);
+            Sleep(8);
+        }
+        dev->Unacquire();
+    }
+
+    void run() {
+        ComPtr<IDirectInput8W> input;
+        if (FAILED(DirectInput8Create(GetModuleHandleW(nullptr),DIRECTINPUT_VERSION,IID_IDirectInput8W,
+                reinterpret_cast<void**>(input.GetAddressOf()),nullptr))) {
+            publish({MonitorFrame::Status::unavailable});
+            return;
+        }
+        while (!closing && GetForegroundWindow()==owner) {
+            watch(input.Get());
+            publish({MonitorFrame::Status::unavailable});
+            for (int i=0;i<25 && !closing;++i) Sleep(10);
+        }
+    }
+
+public:
+    LiveMonitor(HWND hwnd, const Device& device) : owner(hwnd), selected(device), thread([this] {
+        try { run(); } catch (...) { publish({MonitorFrame::Status::unavailable}); }
+    }) {}
+    ~LiveMonitor() override {
+        closing = true;
+        joinReader(thread);
+    }
+    MonitorFrame read() override {
+        std::lock_guard<std::mutex> guard(mutex);
+        if (latest.status==MonitorFrame::Status::live && milliseconds()-updated>Feed::staleMs)
+            return {MonitorFrame::Status::unavailable};
+        return latest;
+    }
+};
+
+struct Reader : WheelSource {
+    bool held[128]{};
     void change(unsigned index, bool down) {
         if (down && !held[index]) {
             const unsigned key = config.button(index+1);
@@ -245,8 +335,7 @@ struct Reader {
         }
         DIJOYSTATE2 raw{};
         if (FAILED(device->GetDeviceState(sizeof(raw),&raw))) return false;
-        const std::int32_t values[]{raw.lX,raw.lY,raw.lZ,raw.lRx,raw.lRy,raw.lRz,
-                                    raw.rglSlider[0],raw.rglSlider[1]};
+        const auto values = rawAxes(raw);
         const auto now = milliseconds();
         std::lock_guard<std::mutex> guard(lock);
         if (suspended || generation != epoch || GetForegroundWindow() != window) return false;
@@ -267,7 +356,7 @@ struct Reader {
         // Shifts are queued edges. A held paddle cannot repeat, but must
         // be physically released to re-arm after loss of input.
         if (feed.ready) buttons &= ~(input::Up | input::Down);
-        const auto axes = mapping.sample(values, buttons, raw.rgdwPOV[0]);
+        const auto axes = mapping.sample(values.data(), buttons, raw.rgdwPOV[0]);
         if (resumePending) {
             if (!feed.resume(axes,now)) return true;
             resumePending = false;
@@ -295,7 +384,7 @@ void capture() {
     while (running) {
         if (suspended || GetForegroundWindow() != window) { Sleep(10); continue; }
         const auto generation = epoch.load();
-        Candidate choice{input.Get()};
+        Candidate choice{input.Get(),config,currentDevice.id};
         const auto result = input->EnumDevices(DI8DEVCLASS_GAMECTRL,findDevice,&choice,DIEDFL_ATTACHEDONLY);
         if (suspended || epoch!=generation) continue;
         if (FAILED(result) || choice.matches != 1 || (selectedOnce && !IsEqualGUID(selected,choice.id))) {
@@ -305,7 +394,7 @@ void capture() {
             Reader reader;
             reader.device = choice.device;
             Motor motor{{reader.device.Get(),window,config.steeringAxis,logFile},{},generation};
-            const bool setup = reader.setup();
+            const bool setup = reader.setup(window,config,&logFile);
             if (setup && dd1Trial) {
                 for (auto i : {config.steeringAxis,config.throttleAxis,config.brakeAxis}) {
                     const auto& range = reader.mapping.axes[i];
@@ -479,6 +568,11 @@ Devices scanHardware(const Hardware& hw) {
     return std::move(scan.devices);
 }
 } // namespace
+
+std::unique_ptr<Monitor> monitor(void* dialog, const Device& device) {
+    if (!dialog || !device.usable || !validDeviceId(device.id)) return {};
+    return std::make_unique<LiveMonitor>(static_cast<HWND>(dialog),device);
+}
 
 Devices discover(const std::filesystem::path& ini) {
     return scanHardware(readHardware(ini));

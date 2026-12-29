@@ -5,10 +5,17 @@
 #include "force_output.h"
 #include "wheel_preferences.h"
 #include "wheel_devices.h"
+#include "wheel_monitor.h"
+#include <memory>
 #include <filesystem>
 #include <optional>
 
 namespace f355::wheel {
+struct Monitor {
+    virtual ~Monitor() = default;
+    virtual MonitorFrame read() = 0;
+};
+std::unique_ptr<Monitor> monitor(void* dialog, const Device& device);
 Devices discover(const std::filesystem::path& ini);
 const Device& activeDevice();
 void configure(const std::filesystem::path& ini, const Preferences& preferences, const Selection& selection);

@@ -805,6 +805,22 @@ before movement and did not recur while driving. No stale wheel reads
 or buffer overflows occurred. The window closed 175 ms after the stop
 request.
 
+**Phase 4B.1 input monitoring.** Synthetic checks cover independent
+throttle and brake, inverted and signed axes, rapid button taps, multiple
+buttons held together, button 128 and four directional hats. The native
+launcher tests render the three input pages and the waiting and
+unavailable states, with separate navigation checks for input-only and
+feedback-capable devices.
+
+**Long Beach on the DD1 (`51e0067f`).** The driver reported a good
+experience with the monitors. The driving log recorded 23 paddle pulls,
+full throttle and brake, 86 overlapping polls, no stale reads and no
+buffer overflows. F10 resumed with full throttle at 80% gain and the
+first nonzero feedback command followed after 14 game frames. All 5,831
+driving rows were free of clipping and playback faults. A brief gap in
+player control on the stationary grid recovered before motion. The
+window closed in 143 ms. The logs do not record the monitor displays.
+
 Check F10 cancel, switching feedback off and on, and the overlay in
 menus on the rig. Test launcher hotplug with the game closed,
 then restart with the wheel absent and check gamepad fallback. Keep
