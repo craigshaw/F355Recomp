@@ -46,7 +46,8 @@ std::ofstream commandFile;
 std::thread recorder;
 std::atomic<bool> recordingDone{false}, commandLogOk{false};
 constexpr char drivingPrompt[] = "FFB armed";
-std::uint64_t showMeterUntil = 0;
+bool showMeter = true;
+constexpr char adjustmentPrompt[] = "Wheel adjustment";
 std::atomic<int> meterCommand{-10001}; // outside the DirectInput range while disarmed
 std::atomic<std::uint64_t> clipUntil{0}, kerbUntil{0};
 bool inspectForce = false;
@@ -357,7 +358,7 @@ void capture() {
 }
 } // namespace
 
-void configure(const std::filesystem::path& ini) {
+void configure(const std::filesystem::path& ini, const Preferences& preferences) {
     if (!std::filesystem::exists(ini)) return;
     auto option = [&](const wchar_t* key, const wchar_t* fallback) {
         wchar_t value[64]{};
@@ -423,7 +424,31 @@ void configure(const std::filesystem::path& ini) {
     driving = tuning.gain!=0;
     dd1Trial = driving && trial && std::string(trial)=="1";
     inspectForce = driving || backend == L"DirectInput" || recording || pulseOnly();
+    applyPreferences(preferences);
     live = true;
+}
+
+void readPreferences(Preferences& preferences) {
+    std::lock_guard<std::mutex> guard(lock);
+    preferences.overlay = showMeter;
+    if (driving) {
+        preferences.gain = tuning.gain;
+        preferences.mix = tuning.mix;
+    }
+}
+
+void applyPreferences(const Preferences& preferences) {
+    std::lock_guard<std::mutex> guard(lock);
+    showMeter = preferences.overlay;
+    if (!driving) return;
+    tuning.gain = preferences.gain;
+    tuning.mix = preferences.mix;
+    if (!tuning.gain && link.requested) link.cancel();
+}
+
+void toggleOverlay() {
+    std::lock_guard<std::mutex> guard(lock);
+    if (!pulseOnly()) showMeter = !showMeter;
 }
 
 void start(void* hwnd, const std::filesystem::path& run) {
@@ -523,7 +548,7 @@ void adjustForce(bool fine, int delta) {
     if (!driving || GetForegroundWindow()!=window) return;
     std::lock_guard<std::mutex> guard(lock);
     if (link.locked || !tuning.adjust(fine,delta)) return;
-    showMeterUntil = milliseconds()+4000;
+    if (!showMeter) forceNotice = adjustmentPrompt;
     if (!tuning.gain && link.requested) {
         link.cancel();
         forceNotice = "FFB disarmed - zero gain";
@@ -536,7 +561,7 @@ void forceFunctionKey() {
     if (driving) {
         if (!link.locked) {
             tuning.cycle();
-            showMeterUntil = milliseconds()+4000;
+            if (!showMeter) forceNotice = adjustmentPrompt;
         }
         return;
     }
@@ -563,16 +588,29 @@ bool inputReady(std::optional<force::Mix>& mix) {
 
 const char* notice(int& durationMs) {
     durationMs = 4000;
-    if (driving) {
+    {
         std::lock_guard<std::mutex> guard(lock);
         const auto now = milliseconds();
         const int command = meterCommand;
-        const bool armed = link.requested && command>=-force::Output::maxPeak;
-        presentation::forceMeter = {!link.locked && (armed || now<showMeterUntil),
+        const bool ready = running && firstLive && feed.ready && now-feed.time<=Feed::staleMs
+            && GetForegroundWindow()==window;
+        const bool armed = driving && link.requested && command>=-force::Output::maxPeak;
+        presentation::forceMeter = {showMeter && ready && !pulseOnly(),
             armed,armed && now<clipUntil,armed && now<kerbUntil,armed ? command : 0,tuning.ceiling/100,tuning.selected,
-            {tuning.gain,tuning.mix.road,tuning.mix.kerb,tuning.mix.impact,tuning.mix.damping}};
+            {tuning.gain,tuning.mix.road,tuning.mix.kerb,tuning.mix.impact,tuning.mix.damping},
+            driving && !link.locked,ready ? feed.last.brake : 0u,ready ? feed.last.throttle : 0u};
     }
     if (auto message = forceNotice.exchange(nullptr)) {
+        if (message==adjustmentPrompt) {
+            static char text[64];
+            constexpr const char* names[]{"Gain","Road","Kerb","Impact","Damping"};
+            const auto& meter = presentation::forceMeter;
+            if (!meter.feedback) return nullptr;
+            std::snprintf(text,sizeof(text),"%s %d%%   F5 for wheel overlay",
+                          names[meter.selected],meter.percent[meter.selected]);
+            durationMs = 1400;
+            return text;
+        }
         if (message==drivingPrompt) {
             std::lock_guard<std::mutex> guard(lock);
             if (link.locked || !link.requested) return nullptr;

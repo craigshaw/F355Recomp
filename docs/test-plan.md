@@ -728,6 +728,33 @@ controls and the kerb indicator. Local Esc with an unmatched device took
 Check whether bursts align with visible kerbs, whether the straight
 texture masks steering cues and whether the wheel oscillates near centre.
 
+**DD1 Long Beach, three laps with surface detail (`dcb522d8`).** Private
+`wheel-rig/dd1-drive-20261229-130805/` contains 13,772 consecutive driving
+ticks, 13,768 writes, no playback mismatches, no clipped requests and 760
+rate-limited updates. Peak absolute command was 8,106 of 10,000. The game
+disarmed at the finish, released the wheel and closed in 126 ms after the
+shutdown request. Both pedals reached 65,535 and overlapped for 362 device
+polls. No stale game samples or buffer overflows.
+
+The driver held gain 85, road 60, kerb 85, impact 50 and damping 40 for
+the final 6,095 ticks. At those settings the median absolute command
+change on fast straights was 115 units against 23 on the preceding run
+at gain 95. The runs differed in gain and driving line. There were 25
+groups of nonzero kerb contributions across all three laps (gap over
+three frames). At gain 85 the peak contribution rose from 850 at kerb 50
+to 1,445 at kerb 85 before rate limiting. None fired in the final 2,085
+fast straight samples. Compare the underline with actual kerb crossings
+on the rig. Command logs cannot measure rim torque.
+
+**Wheel settings and pedal display (`91256d64`).** A disposable local run
+with an unmatched device verified F5, F10 prefill, saving all five sliders,
+cancelling a reset, zero output commands and clean exit. Restarting
+restored gain 85 and the hidden overlay with feedback disarmed. A simulated
+input check covered overlap, stale readings, feedback lockout and toggling
+while armed. On the rig check both bars with the assists off, cancel a
+change, then save at the finish and confirm the next start is disarmed
+with the saved values.
+
 | ID | Scenario and expected result | Tested | Evidence or notes |
 | --- | --- | --- | --- |
 | WH01 | Bind the DD1, Porsche rim with Endurance Module and base-connected V3 pedals. Verify centre, both locks, pedal release and overlap. |  | [DD1 probe](wheel-support.md#dd1-input-test) · Porsche, SEN Auto. Pedals independent, overlap confirmed. Partial steering sweeps only. Verify both locks and compare with the Fanatec App in game. |

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include "wheel_preferences.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -235,13 +236,8 @@ struct MinimumTest {
 // Only canonical decimal percentages. Reject signs, whitespace, leading
 // zeroes and trailing junk before any driver can see the configuration.
 inline int percentage(std::wstring_view text, int maximum, const char* error) {
-    if (text.empty() || text.size()>3 || text.front()==L'0') throw std::runtime_error(error);
-    int n = 0;
-    for (auto c : text) {
-        if (c<L'0' || c>L'9') throw std::runtime_error(error);
-        n = 10*n + int(c-L'0');
-    }
-    if (n>maximum) throw std::runtime_error(error);
+    const int n = percent(text,0);
+    if (!n || n>maximum) throw std::runtime_error(error);
     return n;
 }
 

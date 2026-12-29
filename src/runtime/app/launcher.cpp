@@ -287,10 +287,10 @@ struct Launcher {
             const bool returning = panel.page == Controls::mapping || panel.page == Controls::advanced;
             if (child) panel.parentFocus = focus;
             panel.page = next;
-            // Four sections, two tabs and Reset precede the optional slot picker.
-            if (child) resetFocus(panel.devices.active || pad.slot ? 8 : 7);
+            // The sidebar, two tabs and Reset precede the optional slot picker.
+            if (child) resetFocus(SettingsView::sections + (panel.devices.active || pad.slot ? 4 : 3));
             else if (returning && next == Controls::gamepad) resetFocus(panel.parentFocus);
-            else resetFocus(4+value);
+            else resetFocus(SettingsView::sections+value);
             break;
         }
         case Setting::open: resetFocus(panel.open(pad,value,focus)); break;
@@ -309,12 +309,19 @@ struct Launcher {
                 pad.slot = slot;
             }
             break;
+        case Setting::wheelOverlay: draft.steeringWheel.overlay = !draft.steeringWheel.overlay; break;
+        case Setting::resetWheel: draft.steeringWheel = {}; break;
         case Setting::mute: draft.volume = 0; break;
         case Setting::full: draft.volume = 100; break;
         case Setting::deadZone:
         case Setting::sensitivity:
         case Setting::throttleDead:
         case Setting::brakeDead:
+        case Setting::wheelGain:
+        case Setting::road:
+        case Setting::kerb:
+        case Setting::impact:
+        case Setting::damping:
         case Setting::volume: break; // Adjusted by dragging or pressing Left/Right.
         case Setting::skip: draft.skip = !draft.skip; break;
         case Setting::record: draft.recordGameplay = !draft.recordGameplay; break;
@@ -333,6 +340,11 @@ struct Launcher {
             auto& b = buttons.back();
             auto& pad = draft.bindings.gamepad;
             switch (command) {
+            case Setting::wheelGain: b.slider = &draft.steeringWheel.gain; break;
+            case Setting::road: b.slider = &draft.steeringWheel.mix.road; break;
+            case Setting::kerb: b.slider = &draft.steeringWheel.mix.kerb; break;
+            case Setting::impact: b.slider = &draft.steeringWheel.mix.impact; break;
+            case Setting::damping: b.slider = &draft.steeringWheel.mix.damping; break;
             case Setting::volume: b.slider = &draft.volume; break;
             case Setting::deadZone: b.slider = &pad.deadPercent; break;
             case Setting::sensitivity: b.slider = &pad.sensitivity; break;
@@ -717,8 +729,8 @@ struct Launcher {
             if (changed || before.connected != devices.connected) {
                 if (changed) panel.testing = false;
                 panel.dropdown = -1;
-                panel.parentFocus = 4;
-                resetFocus(4);
+                panel.parentFocus = SettingsView::sections;
+                resetFocus(SettingsView::sections);
             } else if (before.pad.buttons != pad.buttons || before.pad.lx != pad.lx || before.pad.rx != pad.rx ||
                        before.pad.rt != pad.rt || before.pad.lt != pad.lt) refresh();
             if (panel.testing) {

@@ -3,12 +3,15 @@
 #include "controller.h"
 #include "wheel_command.h"
 #include "force_output.h"
-#include "virtual_force.h"
+#include "wheel_preferences.h"
 #include <filesystem>
 #include <optional>
 
 namespace f355::wheel {
-void configure(const std::filesystem::path& ini);
+void configure(const std::filesystem::path& ini, const Preferences& preferences);
+void readPreferences(Preferences& preferences);
+void applyPreferences(const Preferences& preferences);
+void toggleOverlay();
 void start(void* window, const std::filesystem::path& run);
 void beginShutdown();
 void stop();

@@ -128,7 +128,7 @@ bool Session::options(int argc, char** argv) {
         if ((mode == Startup::launcher || needsImport(home)) && !launch(home, settings)) return false;
         if (!fs::exists(ini)) settings.save(ini);
 #ifdef F355_MACHINE
-        wheel::configure(home / "wheel.ini");
+        wheel::configure(home / "wheel.ini", settings.steeringWheel);
         if (wheel::live) settings.recordGameplay = false; // pad recordings lack wheel identity
 #endif
         input::configureWindows(settings.bindings);

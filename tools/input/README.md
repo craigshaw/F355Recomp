@@ -25,7 +25,8 @@ Place the Windows standalone build named `F355-DD1-Drive.exe` and
 [F355-DD1-Drive.cmd](F355-DD1-Drive.cmd) alongside the normal executable
 and [Precision profile](wheel.ini). The command file sets
 `F355_DD1_DRIVE=1` for this launch only. It selects reversed polarity,
-5% starting gain and the full DirectInput range. **The old 4% cap is gone.**
+5% default gain and the full DirectInput range. Check the saved gain in
+**Settings → Steering wheel** before arming.
 Gain scales the model. Peaks can exceed the displayed gain percentage.
 The game leaves `wheel.ini` and base settings alone. The recording launcher
 keeps output disabled.
@@ -36,7 +37,7 @@ keeps output disabled.
    reach. Launch **F355-DD1-Drive.cmd** and select Long Beach.
 2. Wait for the live grid at 0 km/h. Centre the wheel and release both
    pedals and paddles. Tap **Ctrl+F7** once and look for **FFB armed**
-   with gain 5%. There is no pulse to trigger. Expect little
+   with your chosen gain. There is no pulse to trigger. Expect little
    force at rest. Check direction through a gentle corner first.
 3. Stop immediately for unexpected motion, oscillation or force pulling
    you further into a turn. **F8** locks feedback off until restart.
@@ -47,14 +48,18 @@ keeps output disabled.
    highlighted value by five percentage points. Hold **Ctrl** for one.
    **F6** cycles through gain, road, kerb, impact and damping. All five run
    from 0 to 100. Zero gain disarms and requires another stationary
-   arm after raising gain. Changes last for this session. The bar shows
+   arm after raising gain. **F5** toggles the overlay. Its bar shows
    signed output. Red **CLIP** marks a request above the command range.
-5. Road and Kerb both start at 50%. A teal underline under **KERB**
+5. Road and Kerb both default to 50%. A teal underline under **KERB**
    marks a burst in the mix. Compare a clean section and the same
    corner with one control at zero, keeping gain and base strength fixed.
    The game infers bumps from front loads, so some kerbs may go unmarked
    and other bumps may register too.
-6. Exit normally and collect `cache/last/virtual-force.csv`,
+6. To keep a tune, press **F10** before exiting. **Steering wheel** shows
+   the live values and overlay choice. **Save & resume** stores them for
+   next time. **Cancel** keeps the live tune for this session only.
+   Both return with feedback disarmed.
+7. Exit normally and collect `cache/last/virtual-force.csv`,
    `cache/last/force-commands.csv`, `cache/last/wheel-input.txt` and
    `cache/last/wheel-exit.txt` before launching again. A separate writer
    flushes command rows every 250 ms and once more on exit.

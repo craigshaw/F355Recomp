@@ -52,9 +52,11 @@ struct DisplayArea {
 };
 
 struct SettingsView {
-    enum class Section { display, controls, audio, launcher };
+    enum class Section { display, controls, wheel, audio, launcher, count };
+    static constexpr int sections = int(Section::count);
     enum class Command { section, camera, window, resolution, limit, vsync, fps, bind, reset,
                          inputPage, open, choose, test, deadZone, sensitivity, throttleDead, brakeDead,
+                         wheelGain, road, kerb, impact, damping, wheelOverlay, resetWheel,
                          volume, mute, full, skip, record, cancel, save };
     static constexpr ARGB background = 0xff17191d, rail = 0xff0b0e10, chip = charcoal;
     static constexpr int left = 307, right = 1082, span = right-left;
@@ -109,7 +111,7 @@ struct SettingsView {
         c.g.TranslateTransform(x,y);
         Pen p(color,2);
         p.SetLineJoin(LineJoinRound);
-        if (i == 0 || i == 3) {
+        if (i == 0 || i == int(Section::launcher)) {
             c.outline({-12,-9,24,17},color);
             if (i == 0) {
                 c.line(0,8,0,12,color); c.line(-5,12,5,12,color);
@@ -130,6 +132,11 @@ struct SettingsView {
             c.g.DrawPath(&p,&pad);
             c.line(-8,-1,-2,-1,color); c.line(-5,-4,-5,2,color);
             c.circle(4,0,1.4f,color); c.circle(8,-3,1.4f,color);
+        } else if (i == int(Section::wheel)) {
+            c.g.DrawEllipse(&p,-12,-12,24,24);
+            c.g.DrawEllipse(&p,-3,-2,6,6);
+            c.line(-11,-3,-3,0,color); c.line(11,-3,3,0,color);
+            c.line(0,4,0,12,color);
         } else {
             Point speaker[]{{-11,-4},{-6,-4},{0,-10},{0,10},{-6,4},{-11,4}};
             c.g.DrawPolygon(&p,speaker,6);
@@ -139,8 +146,8 @@ struct SettingsView {
         c.g.Restore(state);
     }
     void sidebar() {
-        const wchar_t* names[]{L"Display",L"Controls",L"Audio",L"Launcher"};
-        for (int i=0; i<4; ++i) {
+        const wchar_t* names[]{L"Display",L"Controls",L"Steering wheel",L"Audio",L"Launcher"};
+        for (int i=0; i<sections; ++i) {
             float y = 155.f+i*76;
             RectF r{0,y,267,69};
             const bool active = Section(i) == section, hot = add(r,Command::section,i);
@@ -152,7 +159,7 @@ struct SettingsView {
                 c.line(241,y+35,234,y+42,yellow);
             }
             icon(i,46,y+34,color);
-            c.label(names[i],{75,y,150,69},21,color,true);
+            c.label(names[i],{75,y,158,69},i==int(Section::wheel) ? 19.f : 21.f,color,true);
         }
     }
     void segment(RectF r, Command cmd, int value, const Text& name, bool selected, float size = 18) {
@@ -443,6 +450,36 @@ struct SettingsView {
             if (map) mapping(); else tuning();
         }
     }
+    void steeringWheel() {
+        const auto& wheel = draft.steeringWheel;
+        c.label(L"Force feedback",{left-4,32,525,50},26,white,true);
+        const auto reset = add({902,44,180,40},Command::resetWheel,0) ? yellow : silver;
+        c.label(L"Reset defaults",{922,39,160,45},17,reset,true,StringAlignmentFar);
+        Pen pen(reset,2);
+        c.g.DrawArc(&pen,929,54,15,15,-160,308);
+        c.line(928,53,928,60,reset); c.line(928,60,935,60,reset);
+        c.line(left,88,right,88,divider,1);
+        auto row = [&](float y, Command cmd, const wchar_t* name, const wchar_t* detail, int value) {
+            c.label(name,{left-3,y,320,29},20,white,true);
+            c.label(detail,{left-3,y+28,323,24},15.5f,silver);
+            slider({636,y,367,52},cmd,value,100,8);
+            c.label(std::to_wstring(value)+L"%",{1007,y,75,52},21,yellow,true,StringAlignmentFar);
+        };
+        row(106,Command::wheelGain,L"Gain",L"Overall steering force",wheel.gain);
+        row(176,Command::road,L"Road",L"Fine texture as speed builds",wheel.mix.road);
+        row(246,Command::kerb,L"Kerb",L"Rumble over uneven surfaces",wheel.mix.kerb);
+        row(316,Command::impact,L"Impact",L"Wall hits and sudden speed loss",wheel.mix.impact);
+        row(386,Command::damping,L"Damping",L"Resistance to turning the wheel",wheel.mix.damping);
+        c.line(left,459,right,459,divider,1);
+        toggle({left,472,span,60},Command::wheelOverlay,L"Wheel overlay",
+               L"Show force feedback, brake and throttle. Press F5 to toggle while driving.",wheel.overlay);
+        c.line(left,546,right,546,divider,1);
+        c.label(L"Ctrl+F7   Arm at rest      F8   Stop feedback      F6   Select setting      [  ]   Adjust",
+                {left-3,557,span,30},17,white,true);
+        c.label(playing ? L"Saving keeps the values shown here. Feedback stays disarmed when you resume."
+                        : L"Feedback starts disarmed and requires a Precision wheel profile with output enabled.",
+                {left-3,588,span,26},16,silver);
+    }
     void sound() {
         c.label(L"Master volume",{left-4,321,456,48},25,white,true);
         c.label(std::to_wstring(draft.volume)+L"%",{800,318,282,52},36,yellow,false,StringAlignmentFar,L"Arial Black");
@@ -456,7 +493,7 @@ struct SettingsView {
         c.label(L"Mute",{left-2,481,77,35},17,mute,true);
         slider({375,426,592,59},Command::volume,draft.volume,100,28);
         const auto full = add({969,427,113,96},Command::full,0) ? yellow : silver;
-        icon(2,1058,455,full);
+        icon(int(Section::audio),1058,455,full);
         c.label(L"Full volume",{956,481,126,35},17,full,true,StringAlignmentFar);
     }
     void launcher() {
@@ -505,8 +542,13 @@ struct SettingsView {
             c.fill({270,0,width-270,631},background);
             controlsPage();
             break;
+        case Section::wheel:
+            c.fill({270,0,width-270,631},background);
+            steeringWheel();
+            break;
         case Section::audio: sound(); break;
         case Section::launcher: launcher(); break;
+        case Section::count: break;
         }
         footerBar();
         if (controls.dropdown >= 0) dropdown();

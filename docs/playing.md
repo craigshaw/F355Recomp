@@ -42,6 +42,19 @@ screen limit, fullscreen, VSync, frame counter, volume and controls immediately.
 **Skip launcher** and **Record sessions for diagnostics** take effect on the
 next launch. Press **F10** again or choose **Cancel** to discard changes.
 
+With a [wheel profile](wheel-support.md#in-game-driving-stage-3b), use
+**Settings → Steering wheel** to set gain, road, kerb, impact, damping
+and overlay visibility. **F5** toggles the overlay. Red **BRK** and green
+**THR** show independent pedal inputs, including overlap, even with
+feedback off. With driving feedback enabled, **F6** selects a setting
+and **[** or **]** adjusts it. Hold **Ctrl** for one-point steps.
+
+Live changes last until exit. To keep them, press **F10** and choose
+**Save & resume**. Cancelling keeps the live values you had when you
+opened Settings. Opening Settings disarms feedback. Check your gain and
+use **Ctrl+F7** to arm again on a stationary grid with the wheel centred
+and pedals released. **F8** locks feedback off until restart.
+
 Use **Settings → Controls** to remap inputs. **Gamepad** shows live readings
 and lets you adjust steering sensitivity and dead zones. **Alt+Enter** toggles
 fullscreen and **F** toggles the frame counter. **Esc** backs out of Settings.

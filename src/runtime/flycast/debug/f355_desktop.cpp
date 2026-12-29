@@ -188,13 +188,34 @@ void gui_updateStyle() {
 static void drawForceMeter(const f355::presentation::ForceMeter& m, const ImVec2& display) {
     if (!m.visible) return;
     const auto draw = ImGui::GetForegroundDrawList();
-    const float h = std::min(display.x/40.f, std::clamp(display.y/72.f,14.f,24.f));
-    const float centre = display.x*.5f, half = 18.5f*h, y = h*.8f;
+    const float h = std::min(display.x/49.f, std::clamp(display.y/72.f,14.f,24.f));
+    const float centre = display.x*.5f-4.5f*h, half = 18.5f*h, y = h*.8f;
+    const float pedals = m.feedback ? centre+half+h : display.x*.5f-4.25f*h;
+    const auto background = IM_COL32(14,17,23,224);
+    draw->AddRectFilled({pedals,y-.35f*h},{pedals+8.5f*h,y+3.15f*h},background,h*.28f);
+    auto pedal = [&](float x, const char* label, unsigned input, ImU32 colour) {
+        const float base = y+2.8f*h, top = base-2.8f*h*input/65535.f;
+        draw->AddRectFilled({x,y},{x+.72f*h,base},IM_COL32(76,84,96,255));
+        if (input) draw->AddRectFilled({x,top},{x+.72f*h,base},colour);
+        for (int i=1;i<4;++i) {
+            const float mark = y+i*.7f*h;
+            draw->AddLine({x,mark},{x+.72f*h,mark},background);
+        }
+        char value[8];
+        // Make a light pedal touch visible. Reserve 100% for full travel.
+        const unsigned percent = input*100u/65535u;
+        std::snprintf(value,sizeof(value),"%u%%",percent);
+        draw->AddText(ImGui::GetFont(),h,{x+1.f*h,y+.25f*h},colour,label);
+        draw->AddText(ImGui::GetFont(),h,{x+1.f*h,y+1.45f*h},IM_COL32_WHITE,input && !percent ? "<1%" : value);
+    };
+    pedal(pedals+.55f*h,"BRK",m.brake,IM_COL32(255,108,97,255));
+    pedal(pedals+4.6f*h,"THR",m.throttle,IM_COL32(80,221,156,255));
+    if (!m.feedback) return;
     const auto teal = IM_COL32(78,227,190,255), red = IM_COL32(255,93,88,255);
     const auto gold = IM_COL32(255,201,86,255);
     const auto colour = m.clipped ? red : m.armed ? teal : gold;
     draw->AddRectFilled({centre-half-h*.6f,y-h*.35f},{centre+half+h*.6f,y+1.8f*h},
-                        IM_COL32(14,17,23,224),h*.28f);
+                        background,h*.28f);
     char text[36];
     std::snprintf(text,sizeof(text),"%s %3d%%",m.clipped ? "CLIP" : m.armed ? "FFB" : "OFF",
                   (std::abs(m.command)+50)/100);
@@ -205,9 +226,11 @@ static void drawForceMeter(const f355::presentation::ForceMeter& m, const ImVec2
     };
     label(0,colour);
     constexpr const char* names[] = {"GAIN","ROAD","KERB","IMPACT","DAMP"};
+    // Leave room for "CLIP 100%" and the longer "IMPACT 100%" label.
+    constexpr float columns[] = {5.9f,12.f,18.1f,24.2f,31.4f};
     for (int i=0;i<5;++i) {
         std::snprintf(text,sizeof(text),"%s %d%%",names[i],m.percent[i]);
-        const float offset = 5.4f+6.3f*i;
+        const float offset = columns[i];
         label(offset,i==m.selected ? gold : IM_COL32_WHITE);
         if (i==2 && m.kerb) {
             const float x = centre-half+offset*h;

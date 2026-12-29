@@ -63,7 +63,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
             },playing};
             view.draw(artwork);
         }
-        std::vector<Command> expected(4,Command::section);
+        std::vector<Command> expected(SettingsView::sections,Command::section);
         if (page == Section::display) {
             expected.insert(expected.end(),3,Command::camera);
             expected.insert(expected.end(),2,Command::window);
@@ -83,7 +83,10 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
                 if (panel.page == Controls::gamepad)
                     expected.insert(expected.end(),{Command::deadZone,Command::inputPage,Command::inputPage});
             }
-        } else if (page == Section::audio)
+        } else if (page == Section::wheel)
+            expected.insert(expected.end(),{Command::resetWheel,Command::wheelGain,Command::road,
+                Command::kerb,Command::impact,Command::damping,Command::wheelOverlay});
+        else if (page == Section::audio)
             expected.insert(expected.end(),{Command::mute,Command::volume,Command::full});
         else expected.insert(expected.end(),{Command::skip,Command::record});
         expected.insert(expected.end(),{Command::cancel,Command::save});
@@ -98,6 +101,10 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     require(screen.drivingHeight(draft) == 540 && draft.renderSize(540) == L"1920 × 540", "Visible height");
     require(screen.explanation(draft).find(L"1920 × 540") != Text::npos, "Visible game area");
     render(Section::display,L"display.png");
+    render(Section::wheel,L"wheel.png");
+    draft.steeringWheel = {85,{60,85,50,40},false};
+    render(Section::wheel,L"wheel-paused.png",true);
+    draft = saved;
     draft.fitSuperwide = false;
     require(!draft.samePreferences(saved) && screen.drivingHeight(draft) == 960, "Manual resolution");
     require(screen.explanation(draft).find(L"3414 × 960") != Text::npos, "Uncapped comparison");

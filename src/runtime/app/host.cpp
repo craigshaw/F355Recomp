@@ -115,6 +115,7 @@ extern "C" int SDLCALL f355Event(SDL_Event* e) {
                 !(e->key.keysym.mod & (KMOD_ALT | KMOD_CTRL | KMOD_SHIFT | KMOD_GUI))) {
                 if (e->key.keysym.sym == SDLK_f) displayCounter(!showCounter);
 #ifdef F355_MACHINE
+                if (e->key.keysym.sym == SDLK_F5 && f355::wheel::live) f355::wheel::toggleOverlay();
                 if (e->key.keysym.sym == SDLK_F6) f355::wheel::forceFunctionKey();
                 if (e->key.keysym.sym == SDLK_F9) screenshotRequested = true;
                 if (e->key.keysym.sym == SDLK_F10) {
@@ -188,10 +189,11 @@ static void pumpScreenshot(std::future<void>& writing) {
 
 static void pauseForSettings(Settings& preferences) {
     session.stop();
-    // F and Alt+Enter are session shortcuts. Reflect their current values
-    // when editing, but persist them only on explicit save.
+    // Prefill session shortcuts and live wheel tuning. Only an explicit
+    // Save & resume persists these values or applies any further edits.
     preferences.showFPS = showCounter;
     preferences.fullscreen = display::fullscreen();
+    if (wheel::live) wheel::readPreferences(preferences.steeringWheel);
     const int cursor = SDL_ShowCursor(SDL_ENABLE);
     bool changed = false;
     try {
@@ -204,6 +206,7 @@ static void pauseForSettings(Settings& preferences) {
     SDL_ResetKeyboard();
     SDL_ShowCursor(cursor);
     if (changed) {
+        if (wheel::live) wheel::applyPreferences(preferences.steeringWheel);
         if (presentation::requestedView != preferences.view) {
             presentation::requestedView = preferences.view;
             quick::waitForScanout();

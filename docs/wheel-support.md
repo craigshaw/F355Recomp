@@ -34,8 +34,8 @@ the file. With no file or `Mode=Off` the standard pad path stays active.
   the unmodified 8-bit Racing Controller response for comparison. Both
   modes retain the two virtual cards, the game's pedal response, assists,
   steering limits and the original intro skip. Use the keyboard to enter
-  the game, confirm and back out of menus. F10 edits pad and keyboard
-  settings. Session recording and quick slots are disabled in wheel mode
+  the game, confirm and back out of menus. F10 edits pad, keyboard and
+  wheel settings. Session recording and quick slots are disabled in wheel mode
   until their formats carry device identity and pending inputs.
 * The [Windows reader](../src/runtime/input/wheel_windows.cpp) matches
   a single combined device by decimal VID, PID and button count. By
@@ -184,7 +184,7 @@ all 492 sampled frames across 21 distinct commands agreed with the
 formula within 0.06°. No physical wheel or force output was involved.
 
 To measure the model independently, start at the four opaque
-[cockpit draws](hybrid-port.md#dreamcast-cockpit-geometry-at-329).
+[cockpit draws](../src/runtime/presentation/cockpit.h#L13-L17).
 The following draw has 570 wheel and hand vertices. Undo projection,
 centre each point set and fit the transform from neutral frame 3966.
 Remove camera motion using the first 81 bonnet vertices as a reference.
@@ -593,7 +593,7 @@ A second check recorded Maple request headers before delivery, including
 empty sockets. From boot through the scripted Motegi tests, the Racing
 Controller sweep sent 20,552 requests across 5,123 lists. The pad and
 Jump Pack wall test sent 18,679 across 4,653. Neither sent the arcade
-[JVS bridge command](../third_party/flycast/core/hw/maple/maple_jvs.cpp)
+[JVS bridge command](https://github.com/craigshaw/flycast/blob/791b2bc3904f899d9753afcd1c8e709f1df358c1/core/hw/maple/maple_devs.h#L51)
 `0x86`. From frame 3951 the wheel run only polled the controller and
 probed empty ports. The wall run also sent nine Jump Pack writes.
 The tenth vibration write was in the menus. This bounds the negative
@@ -831,7 +831,8 @@ ForceLimit=2
   separately. Gain is an integer from 0 to 100. Zero in the profile disables
   output. Manual profiles keep `ForceLimit` (1–100%, default 2% for
   compatibility). Set it to 100 to use the full range. The DD1 driving
-  launcher starts disarmed at gain 5 and uses the full ±10,000 range.
+  launcher starts disarmed, defaults to gain 5 and uses the full ±10,000
+  range. Check the saved gain before arming.
   The game never adjusts base strength.
 * The [driving controller](../src/runtime/input/force_drive.h) requests
   `round(model / 0.30 × signed_gain × 100)` before saturation, road
@@ -911,13 +912,32 @@ device. The model and rate limits are shared.
 **F6** cycles through gain, road (50%), kerb (50%), impact (50%) and damping (20%).
 The highlighted value changes by five percentage points with `[` or `]`
 and by one with Ctrl held. All range from 0 to 100%. Zero gain disarms.
-Adjustments retain polarity and never re-arm the motor. They expire on
-exit. Live damping opposes steering motion at all speeds, reaching at
+Adjustments retain polarity and never re-arm the motor.
+Live damping opposes steering motion at all speeds, reaching at
 most 0.08 model units at 100%. Impact scales the directional wall cue
 and speed-loss unloading. Collision protection stays active at zero.
 Scripted and recording-only runs retain the original low-speed damping.
 
-The bar shows the last signed device command. **CLIP** stays red for
+**Settings → Steering wheel** in the launcher and **F10** share the
+five adjustments and the overlay switch. F10 disarms feedback and loads
+the live values into the editor. **Cancel** or a second F10 drops only
+the edits in the dialog. **Save & resume** applies and stores the current
+values, even if nothing changed in the dialog. Check gain before arming
+again at rest. Exiting the game does not save live adjustments.
+
+The installation stores `WheelGain`, `WheelRoad`, `WheelKerb`, `WheelImpact`,
+`WheelDamping` and `ShowWheelOverlay` under `[F355]` in `settings.ini`.
+An existing manual Precision DirectInput profile supplies the initial gain
+until a launcher value is saved. The hardware profile still determines
+output permission, polarity and limit. Saving a tune cannot enable feedback
+or override a disabled profile, recording session, pulse test or F8 lock.
+
+**F5** toggles the overlay without changing output. The separate red
+**BRK** and green **THR** bars read the latest mapped pedal axes before
+assists. They show overlap even with feedback disarmed. Input-only
+profiles show just the pedals. Stale or disconnected inputs hide the
+overlay. The horizontal bar shows the last signed device command.
+**CLIP** stays red for
 450 ms after an out-of-range request, even if the rise limit further
 reduced that command. A manual ceiling below full range shows as **CAP**.
 

@@ -3,6 +3,7 @@
 #include "storage.h"
 #include "desktop.h"
 #include "../input/controller.h"
+#include "../input/wheel_preferences.h"
 #include "../presentation/view.h"
 
 namespace f355::app {
@@ -35,6 +36,7 @@ struct Settings {
     bool recordGameplay = false, showFPS = false, fitSuperwide = false;
     int scale = 1, volume = 100;
     input::Bindings bindings;
+    wheel::Preferences steeringWheel;
 
     void bind(size_t index, int key) {
         if (!bindable(key)) return;
@@ -54,7 +56,8 @@ struct Settings {
         return view == other.view && fullscreen == other.fullscreen && scale == other.scale
             && fitSuperwide == other.fitSuperwide && vsync == other.vsync && showFPS == other.showFPS
             && volume == other.volume && skip == other.skip && recordGameplay == other.recordGameplay
-            && bindings.keys == other.bindings.keys && bindings.gamepad == other.bindings.gamepad;
+            && bindings.keys == other.bindings.keys && bindings.gamepad == other.bindings.gamepad
+            && steeringWheel == other.steeringWheel;
     }
 
     Desktop desktop(bool checking) const {
@@ -74,8 +77,25 @@ struct Settings {
         return cfg.str();
     }
 
+    // Only seed unsaved preferences from a manual DirectInput profile.
+    // The DD1 test has its own starting gain. Neither path grants output.
+    static int initialGain(const fs::path& profile, int fallback) {
+        wchar_t trial[2]{};
+        if (GetEnvironmentVariableW(L"F355_DD1_DRIVE",trial,2)==1 && trial[0]==L'1') return fallback;
+        wchar_t text[128]{};
+        GetPrivateProfileStringW(L"Wheel",L"Mode",L"",text,128,profile.c_str());
+        if (_wcsicmp(text,L"Precision")) return fallback;
+        GetPrivateProfileStringW(L"Wheel",L"ForceFeedback",L"",text,128,profile.c_str());
+        if (std::wstring(text)!=L"DirectInput") return fallback;
+        GetPrivateProfileStringW(L"Wheel",L"ForceGain",L"",text,128,profile.c_str());
+        const int gain = wheel::percent(text,fallback);
+        return gain ? gain : fallback;
+    }
+
     static Settings load(const fs::path& ini) {
         Settings s;
+        auto& tuning = s.steeringWheel;
+        tuning.gain = initialGain(ini.parent_path() / "wheel.ini",tuning.gain);
         if (!fs::exists(ini)) return s;
         auto number = [&](const wchar_t* key, int fallback, int low, int high) {
             int n = int(GetPrivateProfileIntW(L"F355", key, fallback, ini.c_str()));
@@ -95,6 +115,16 @@ struct Settings {
         s.scale = number(L"RenderScale", 1, 1, 4);
         s.fitSuperwide = number(L"FitSuperwide", 0, 0, 1) != 0;
         s.volume = number(L"Volume", 100, 0, 100);
+        auto percentage = [&](const wchar_t* key, int& value) {
+            GetPrivateProfileStringW(L"F355",key,L"",text,128,ini.c_str());
+            value = wheel::percent(text,value);
+        };
+        percentage(L"WheelGain",tuning.gain);
+        percentage(L"WheelRoad",tuning.mix.road);
+        percentage(L"WheelKerb",tuning.mix.kerb);
+        percentage(L"WheelImpact",tuning.mix.impact);
+        percentage(L"WheelDamping",tuning.mix.damping);
+        tuning.overlay = number(L"ShowWheelOverlay", 1, 0, 1)!=0;
         auto& pad = s.bindings.gamepad;
         pad.slot = number(L"Gamepad", 0, 0, 4);
         pad.deadPercent = number(L"DeadZone", 10, 0, 40);
@@ -151,6 +181,12 @@ struct Settings {
             put(L"RenderScale", std::to_wstring(scale));
             put(L"FitSuperwide", std::to_wstring(fitSuperwide));
             put(L"Volume", std::to_wstring(volume));
+            put(L"WheelGain", std::to_wstring(steeringWheel.gain));
+            put(L"WheelRoad", std::to_wstring(steeringWheel.mix.road));
+            put(L"WheelKerb", std::to_wstring(steeringWheel.mix.kerb));
+            put(L"WheelImpact", std::to_wstring(steeringWheel.mix.impact));
+            put(L"WheelDamping", std::to_wstring(steeringWheel.mix.damping));
+            put(L"ShowWheelOverlay", std::to_wstring(steeringWheel.overlay));
             const auto& pad = bindings.gamepad;
             put(L"Gamepad", std::to_wstring(pad.slot));
             put(L"DeadZone", std::to_wstring(pad.deadPercent));

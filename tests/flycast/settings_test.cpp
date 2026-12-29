@@ -33,7 +33,7 @@ int main() {
     check(startup(7, "--check-camera", true, true) == Startup::check);
     check(startup(8, "--check-camera", true, true) == Startup::check);
     check(startup(8, "--check", true, true) == Startup::check);
-    check(!bindable('F') && !bindable(VK_F10) && !bindable(VK_F11) && !bindable(VK_F12));
+    check(!bindable('F') && !bindable(VK_F5) && !bindable(VK_F10) && !bindable(VK_F11) && !bindable(VK_F12));
     check(startup(4, "--replay", true, true) == Startup::replay);
     check(startup(3, "--replay-stop", true, true) == Startup::replay);
     check(token("Test_2-3") == "test_2-3");
@@ -60,6 +60,12 @@ int main() {
     fs::remove(profile);
     const auto ini = dir / "settings.ini";
     auto s = Settings::load(ini);
+    check(s.steeringWheel == f355::wheel::Preferences{5,{50,50,50,20},true});
+    const auto hardware = dir / "wheel.ini";
+    write(hardware, "[Wheel]\r\nMode=Precision\r\nForceFeedback=Off\r\nForceGain=70\r\n");
+    check(Settings::load(ini).steeringWheel.gain == 5);
+    write(hardware, "[Wheel]\r\nMode=Precision\r\nForceFeedback=DirectInput\r\nForceGain=18\r\nForceDirection=Normal\r\n");
+    check(Settings::load(ini).steeringWheel.gain == 18);
     check(!s.showFPS && !s.fitSuperwide && s.desktop(false).width == 1280);
     SessionPaths paths{dir / "game/F355.files", dir / "host/data", dir};
     check(paths.shaderCache("dx11_shader_cache.bin") == paths.data / "dx11_shader_cache.bin");
@@ -83,6 +89,7 @@ int main() {
     s.vsync = false;
     s.scale = 3;
     s.volume = 65;
+    s.steeringWheel = {85,{60,85,50,40},false};
     auto& pad = s.bindings.gamepad;
     pad.deadPercent = 25;
     pad.slot = 3;
@@ -96,6 +103,15 @@ int main() {
     s.bind(11,VK_ESCAPE);
     s.save(ini);
     auto r = Settings::load(ini);
+    check(r.steeringWheel == s.steeringWheel);
+    check(read(hardware,fs::file_size(hardware)).find("ForceGain=18") != std::string::npos);
+    fs::remove(hardware);
+    r.steeringWheel.overlay = true;
+    check(!r.samePreferences(s));
+    r.steeringWheel.overlay = false;
+    ++r.steeringWheel.mix.kerb;
+    check(!r.samePreferences(s));
+    --r.steeringWheel.mix.kerb;
     check(r.profile == "driver_2" && r.skip && r.recordGameplay && !r.wide() && r.fullscreen && !r.vsync);
     check(r.showFPS);
     const auto player = r.desktop(false), replay = r.desktop(true);
@@ -153,6 +169,10 @@ int main() {
     check(fallback.view == View::wide && !fallback.fitSuperwide);
     check(fallback.bindings.keys[0] == 'X' && fallback.bindings.gamepad.deadPercent == 10);
     check(!fallback.recordGameplay && fallback.volume == 100 && fallback.scale == 1);
+    write(ini, "[F355]\r\nWheelGain=101\r\nWheelRoad=-1\r\nWheelKerb=105\r\nWheelImpact=101\r\nWheelDamping=bad\r\nShowWheelOverlay=2\r\n");
+    check(Settings::load(ini).steeringWheel == f355::wheel::Preferences{});
+    write(ini, "[F355]\r\nWheelGain=0\r\nWheelRoad=100\r\nWheelKerb=0\r\nWheelImpact=100\r\nWheelDamping=0\r\n");
+    check(Settings::load(ini).steeringWheel == f355::wheel::Preferences{0,{100,0,100,0},true});
     write(ini, "[F355]\r\nDeadZone=17\r\nGamepad=5\r\nPadButton0=1\r\nPadButton2=9\r\nSteeringSensitivity=120\r\nBrakeDeadZone=41\r\n");
     f355::input::Gamepad legacyPad;
     legacyPad.deadPercent = 17;
