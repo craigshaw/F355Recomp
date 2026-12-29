@@ -47,8 +47,9 @@ keeps output disabled.
    active device during play requires a restart for feedback.
 4. **F10** pauses driving to edit the five settings. Increase gain
    gradually. Zero gain stops output. **F5** toggles the overlay. Its
-   bar shows signed output. Red **CLIP** marks a request above the
-   command range.
+   amber pointer shows steering. The bar shows commanded force in the
+   driver's left and right directions. Red **CLIP** marks a request
+   above the command range.
 5. Road and Kerb both default to 50%. A teal underline under **KERB**
    marks a burst in the mix. Compare a clean section and the same
    corner with one control at zero, keeping gain and base strength fixed.

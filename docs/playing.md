@@ -62,7 +62,7 @@ On supported setups, turn on **Force feedback** in **Wheel & pedals**.
 Check the gain shown there before driving. Use the **Force feedback**
 tab for gain, road, kerb, impact and damping. Start low. Each wheel has
 its own saved settings. At startup, centre the wheel and release the
-pedals and paddles until the wheel is ready. Feedback starts automatically
+pedals and paddles briefly. Feedback starts automatically
 as you drive. It stops in menus and while paused.
 
 Press **F10** to pause and change feedback for the current wheel.
@@ -71,8 +71,11 @@ Press **F10** to pause and change feedback for the current wheel.
 current steering and pedal positions on the same connected wheel.
 Change devices in the launcher.
 
-The overlay and **F5** toggle are available only while driving. Red **BRK** and green **THR** show independent
-pedal inputs, including overlap, even with feedback off. To keep your
+Press **F5** while driving to toggle the overlay. The amber pointer
+shows steering input as a percentage of travel from centre to full lock.
+The teal bar shows the direction and strength of the feedback command.
+Red **BRK** and green **THR** show both pedals, including overlap.
+Steering and pedals remain visible with feedback off. To keep your
 overlay choice, use **Save & resume** in **F10**.
 
 Use **Settings → Controls** to remap inputs. **Gamepad** shows live readings

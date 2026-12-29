@@ -39,7 +39,6 @@ std::ofstream logFile;
 unsigned reads, pulls, overflows, stale, polls, acquisitions;
 int minimum = 32767, maximum = -32768;
 unsigned maxGas, maxBrake, overlaps;
-bool readyNotice = false;
 std::atomic<bool> firstLive{false};
 // The backend is fixed at boot. The player can toggle feedback in
 // Settings without changing device, polarity or the hardware limit.
@@ -353,7 +352,9 @@ void capture() {
                     logFile << "Wheel input released " << released << std::endl;
                     if (!released) stopFeedback(true);
                 }
-                invalidate(Status::unavailable);
+                // Releasing the device for F10 or a focus change is normal.
+                // Discovery reports an actual missing device separately.
+                invalidate(Status::waiting);
             }
         }
         for (int i=0; i<20 && running && !suspended && generation==epoch; ++i) Sleep(25);
@@ -714,26 +715,23 @@ const char* notice(int& durationMs) {
         const bool ready = overlayAvailable(now);
         const bool enabled = driving && feedbackOn && !link.locked && tuning.gain>0;
         const bool active = enabled && link.requested && command>=-force::Output::maxPeak;
+        // Undo device polarity for the display only. Positive always
+        // points right on the shared steering and feedback scale.
+        const int force = tuning.reverse ? -command : command;
         presentation::forceMeter = {showMeter && ready,
-            active,active && now<clipUntil,active && now<kerbUntil,active ? command : 0,tuning.ceiling/100,
+            active,active && now<clipUntil,active && now<kerbUntil,active ? force : 0,tuning.ceiling/100,
             {tuning.gain,tuning.mix.road,tuning.mix.kerb,tuning.mix.impact,tuning.mix.damping},
-            enabled,ready ? feed.last.brake : 0u,ready ? feed.last.throttle : 0u};
+            enabled,ready ? feed.last.brake : 0u,ready ? feed.last.throttle : 0u,
+            ready ? feed.last.steering : 0};
     }
     if (auto message = forceNotice.exchange(nullptr)) return message;
     const auto current = status.load();
-    // Repeat the connection notice when the boot sequence hands over to
-    // the player. It may have expired before the first rendered frame.
-    const bool handoff = !readyNotice && firstLive.load();
-    if (handoff) readyNotice = true;
-    if (!handoff && current == shown) return nullptr;
+    if (current == shown) return nullptr;
     shown = current;
     switch (current) {
-    case Status::waiting: return resumePending ? nullptr : "Centre wheel and release pedals and paddles";
     case Status::unavailable: return "Wheel unavailable - check connection and PC mode";
     case Status::ambiguous: return "Multiple matching wheels - check wheel.ini";
     case Status::failed: return "Check wheel axes and DirectInput driver";
-    case Status::ready:
-        return mode == Mode::precision ? "Wheel ready - precision" : "Wheel ready - original";
     default: return nullptr;
     }
 }

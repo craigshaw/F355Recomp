@@ -84,7 +84,7 @@ keeps the standard pad path active.
   centre the wheel after focus returns. A fresh neutral interval guards
   against the DD1's initial midpoint readings. Buffered button edges keep
   short pulls, with a release between successive shifts. The on-screen
-  notice reports readiness and failures. After exiting, examine
+  notices report connection and feedback failures. After exiting, examine
   `cache/last/wheel-input.txt` before the next session replaces it.
 * A split pedal set, binding UI, other rims, LEDs, forces, wheel quick
   saves and replay remain outside this first test. Never treat a scripted
@@ -983,10 +983,13 @@ presses or previous force values are restored.
 
 **F5** toggles the overlay without changing output. The separate red
 **BRK** and green **THR** bars read the latest mapped pedal axes before
-assists. They show overlap even with feedback off. Input-only
-profiles show just the pedals. Stale or disconnected inputs hide the
-overlay. The horizontal bar shows the last signed device command.
-**CLIP** stays red for
+assists. The amber pointer and **STEER** percentage use the mapped
+steering axis, with full left and right both reaching 100%. The force bar
+shows the last command in the same coordinates, with positive pointing
+right. The DD1 adapter reverses device polarity for display only. The
+command log retains the raw DirectInput sign. Input-only profiles keep a
+compact steering scale and both pedals. Stale or disconnected inputs hide
+the overlay. **CLIP** stays red for
 450 ms after an out-of-range request, even if the rise limit further
 reduced that command. A manual ceiling below full range shows as **CAP**.
 

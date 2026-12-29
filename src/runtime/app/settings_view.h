@@ -533,7 +533,7 @@ struct SettingsView {
         }
         if (active)
             toggle({left,472,span,60},Command::wheelOverlay,L"Wheel overlay",
-                   L"Show brake and throttle alongside feedback. Press F5 to toggle during play.",
+                   L"Show steering, pedals and force feedback. Press F5 to toggle while driving.",
                    draft.steeringWheel.overlay);
         c.line(left,546,right,546,divider,1);
         const auto note = playing ? L"Save & resume applies these settings. Cancel keeps your previous settings." :
@@ -585,7 +585,7 @@ struct SettingsView {
         row(386,Command::damping,L"Damping",L"Resistance to turning the wheel",wheel.mix.damping);
         c.line(left,459,right,459,divider,1);
         toggle({left,472,span,60},Command::wheelOverlay,L"Wheel overlay",
-               L"Show force feedback, brake and throttle. Press F5 to toggle while driving.",wheel.overlay);
+               L"Show steering, pedals and force feedback. Press F5 to toggle while driving.",wheel.overlay);
         c.line(left,546,right,546,divider,1);
         c.label(!feedback ? L"Force feedback is off. Turn it on under Wheel & pedals." :
                 !wheel.gain ? L"Gain is zero. Increase it to feel force feedback." :

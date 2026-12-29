@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../../src/runtime/input/controller.h"
 #include "../../src/runtime/input/wheel.h"
+#include "../../src/runtime/presentation/force_meter.h"
 #include <algorithm>
 #include <stdexcept>
 
@@ -60,6 +61,15 @@ static void testWheel() {
     Axis axis{-2000, 2000};
     check(axis.normalise(-2010, false) == 0 && axis.normalise(0, false) == 32768);
     check(axis.normalise(-2000, true) == 65535 && axis.normalise(2300, true) == 0);
+
+    f355::presentation::ForceMeter meter;
+    check(!meter.steeringFraction() && !meter.steeringPercent());
+    for (int sign : {-1,1}) {
+        meter.steering = sign<0 ? -32768 : 32767;
+        check(meter.steeringFraction()==sign && meter.steeringPercent()==100*sign);
+        meter.steering = 16384*sign;
+        check(meter.steeringPercent()==50*sign);
+    }
 
     // Replay the DD1 report's startup, overlap and fine steering extrema.
     Feed feed;
