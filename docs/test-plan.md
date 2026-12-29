@@ -861,12 +861,13 @@ and shift assignments on the Porsche Endurance rim. The saved layout
 imports A, B and Start on buttons 7, 11 and 1. Buttons 5 and 6 shift on
 track. The D-pad handles vertical navigation in menus.
 
-**Remaining hardware checks.** Check that holding a button across a
-pause or race start does not retrigger it. Duplicate the layout for
-Formula v2.5. Change one binding, cancel an F10 edit, then save a
-change and restart. Verify each rim retains its bindings with shared
-calibration and feedback. Check the applied layout and primary/secondary
-press counts in `wheel-input.txt` against play.
+**Formula V2.5 on the DD1 (`a97dde24`).** The driver reported successful
+profile switching. The saved Formula layout used buttons 9, 22 and 10
+for A, B and Start. The Porsche layout retained 7, 11 and 1. Both used
+5 and 6 for the paddles and shared steering and pedal calibration and
+80% feedback gain. The Formula run recorded 28 paddle pulls. The log
+shows one F10 return at full throttle. It does not distinguish save
+from cancel or show a temporary secondary binding.
 
 **Phase 4B.4 independent inputs.** Native tests compare all 65,536
 positions of the original DD1 mapping with the shared source mapper.
@@ -908,18 +909,32 @@ driving sections averaged 59.95 and 59.94 game frames/s at 5120 × 1440.
 All seven acquisitions released cleanly. The window closed 357 ms
 after the stop request.
 
-**Next hardware pass.** Verify the Formula profile, F10 cancel and
-save, and both layouts after restart. Separately, while stationary
-with feedback disabled, check reconnect, launcher hotplug and startup
-with the wheel absent. Verify gamepad fallback.
+**Track selection reconnect on the DD1 (`183bab0b`).** On `a97dde24`,
+powering off the base at track selection locked feedback for the rest
+of the session. Input recovered but the command trace stayed empty.
+On the retest with the Formula rim, the disconnect left feedback
+unlocked. The game waited 18 polls for neutral, then accepted input.
+The driver received 545 force commands before F10 and 3,775 afterwards. The one
+F10 return resumed at full throttle with no further wait for neutral.
+The game then received 3,789 polls, steering in both directions,
+full throttle and full brake. The rim recorded 16 more paddle pulls.
+Road remained at 55%.
+
+The post-F10 stretch averaged 59.94 game frames/s at 5120 × 1440.
+One request clipped, with the rate limiter sending 2,841 of 10,000
+on that frame. There were no stale reads, buffer overflows, playback
+faults or dropped rows. The window closed in 310 ms. The simulated
+checks also cover paused races, stale scene data, an active effect
+and preservation of a previous fault. The physical test covered a
+menu disconnect only.
 
 | ID | Scenario and expected result | Tested | Evidence or notes |
 | --- | --- | --- | --- |
 | WH01 | Bind the DD1, Porsche rim with Endurance Module and base-connected V3 pedals. Verify centre, both locks, pedal release and overlap. |  | [DD1 probe](wheel-support.md#dd1-input-test) · Porsche, SEN Auto. Pedals independent, overlap confirmed. Partial steering sweeps only. Verify both locks and compare with the Fanatec App in game. |
 | WH02 | Drive Motegi and Suzuka Short. Hold a line, unwind, correct a slide and trail brake. |  | Motegi felt responsive and light. The [second DD1 drive](wheel-support.md#second-dd1-drive) reached full right input. Confirm Suzuka Short, verify manoeuvres and [compare modes](wheel-support.md#first-drive-on-the-dd1). |
 | WH03 | Select Intermediate paddle shift. Check up, down, a held paddle, rapid taps, pause and assists. |  | [DD1 probe](wheel-support.md#dd1-input-test) detected all three pulls. Motegi logged 15 presses and the second DD1 drive logged 17. Check actual gears and limits against E28. |
-| WH04 | Save and cancel F10 edits, restart, change to Formula v2.5 and select its layout. |  | Two held-throttle DD1 saves passed on `77c6c4ad`. Verify cancel, restart, shared pedals and separate buttons. |
-| WH05 | Lose focus or disconnect with throttle held, then reconnect. No stuck controls or unsolicited takeover. |  | Include a connected XInput pad |
+| WH04 | Save and cancel F10 edits, restart, change to Formula v2.5 and select its layout. |  | Both layouts retained on `a97dde24`. Verify a secondary binding across cancel and save separately. |
+| WH05 | Lose focus or disconnect with throttle held, then reconnect. No stuck controls or unsolicited takeover. |  | Track selection reconnect passed on `183bab0b`. Held-pedal disconnect covered in software. Check with a connected XInput pad. |
 | WH06 | Bind a second wheel family and independent USB pedals. Reorder devices and relaunch. |  | Include inverted axes |
 | WH07 | Save and load A1 and A2, resume a wheel quick slot and replay a wheel recording with no rig attached. |  | Check old pad recordings separately |
 | WH08 | Compare both rims' LEDs to the tachometer through shifts, pause and exit. |  | Check for competing LED writers |

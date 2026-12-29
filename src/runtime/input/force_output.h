@@ -97,6 +97,7 @@ public:
     static constexpr int maxGain = 100, maxPeak = 10000;
     static constexpr int peak = 200, step = 20; // Stationary tester only.
     const char* reason = "";
+    bool idle() const { return phase == Phase::idle; }
     bool armed() const { return phase == Phase::armed; }
     int command() const { return previous; }
 

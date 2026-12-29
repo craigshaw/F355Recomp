@@ -180,8 +180,8 @@ keeps the standard pad path active.
   number is deliberately absent from the profile. Release controls and
   centre the wheel after focus returns. A fresh neutral interval guards
   against the DD1's initial midpoint readings. Buffered button edges keep
-  short pulls, with a release between successive shifts. The on-screen
-  notices report connection and feedback failures. After exiting, examine
+  short pulls, with a release between successive shifts. Routine connection
+  changes are silent. After exiting, examine
   `cache/last/wheel-input.txt` before the next session replaces it.
 * A split pedal set, binding UI, other rims, LEDs, forces, wheel quick
   saves and replay remain outside this first test. Never treat a scripted
@@ -624,7 +624,7 @@ without waiting for the next USB report, preserving buffered rim events.
 The [shared mapper](../src/runtime/input/wheel_sources.h) timestamps
 the assembled input with the oldest required reading. Missing or stale
 readings invalidate the entire sample. The existing neutral gate applies
-after reconnect. A foreground read fault disables feedback until restart.
+after reconnect. A read fault on track disables feedback until restart.
 `wheel-input.txt` identifies device slots, axes, directions and button
 source, then reports sample counts and maximum observed age on release.
 
@@ -1094,6 +1094,16 @@ application focus or a device change in Settings, failed acquisition
 or timeout cancels that exception. Startup and reconnects still require
 neutral, including the release of held buttons. A genuine in-play
 driver fault keeps feedback locked off until restart.
+
+The input reader distinguishes track selection from a paused race using
+the track scene independently of the player command. A read failure can
+recover without a feedback lockout only after at least 100 ms of fresh
+off-track frames, with no pending or active effect. The reader still
+discards all inputs and requires the same hardware and a fresh neutral
+interval. A previous fault stays locked. Missing hardware at startup
+and normal menu disconnects no longer trigger a bottom-screen notice.
+Each reader logs the polls that reached the game, the polls waiting for
+neutral, the steering range, pedal peaks and button activity.
 
 **F5** toggles the overlay without changing output. The separate red
 **BRK** and green **THR** bars read the latest mapped pedal axes before

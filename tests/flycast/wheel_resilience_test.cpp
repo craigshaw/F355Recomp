@@ -206,7 +206,7 @@ void splitInputs() {
         r.now+=Feed::staleMs;
         check(plan.sample(frames,r.now,mapped),"stale threshold was exclusive");
         check(!plan.sample(frames,++r.now,mapped),"reader reused stale device");
-        check(s.interruptReader(s.epoch.load(),true),"current reader did not interrupt");
+        check(s.lostInput(s.epoch.load(),r.now,force::Output{}),"current reader did not interrupt");
         r.expectNeutral();
         s.acquired();
         r.sample({0,0,65535,0});
@@ -239,6 +239,80 @@ struct Motor {
         return true;
     }
 };
+
+void menuReconnect() {
+    Rig r;
+    auto& s=r.session;
+    Motor motor;
+    force::Output output;
+    force::Drive drive;
+    force::DriveTrace trace;
+    trace.prepare();
+    unsigned tick=0;
+    auto frame=[&](bool player,input::State axes={}) {
+        r.sample(axes,17);
+        s.scene(player,r.now);
+        ++tick;
+        s.publish({r.now,tick,.23f,player,false,tick},r.now,true);
+        check(drive.service(output,motor,s.link,r.now,false,0,{80,true},true,trace)
+              !=force::Event::fault,"unexpected reconnect fault");
+    };
+    for (int i=0;i<10;++i) frame(false);
+    r.press(7,true);
+    check(s.lostInput(s.epoch.load(),r.now,output) && !s.link.locked,
+          "track selection power cycle locked feedback");
+    r.expectNeutral();
+    r.now+=5000;
+    s.acquired();
+    for (int i=0;i<20;++i) frame(false,{0,0,65535,0});
+    r.expectNeutral();
+    for (int i=0;i<12;++i) frame(false);
+    check(s.feed.ready && !r.poll().buttons && !motor.opens,"reconnect replayed input or opened motor in menu");
+    for (int i=0;i<40;++i) frame(true,{0,1000,65535,0});
+    check(motor.command && motor.opens==1,"feedback missing in race after reconnect");
+    const auto retired=s.epoch.load();
+    s.suspend(true,r.now);
+    drive.service(output,motor,s.link,r.now,false,0,{80,true},true,trace);
+    check(!motor.command && !s.lostInput(retired,r.now,output),"retiring reader disrupted F10");
+    s.resume(r.now);
+    s.acquired();
+    check(r.sample({0,-9000,65535,0}) && r.poll().throttle==65535,"F10 lost throttle after reconnect");
+    for (int i=0;i<40;++i) frame(true,{0,-9000,65535,0});
+    r.press(6,true);
+    r.sample({0,4000,0,20000});
+    const auto state=r.poll();
+    check(motor.command && state.steering==4000 && state.brake==20000 && state.buttons==input::Down,
+          "F10 lost driving controls or feedback after reconnect");
+    // Even if the game returns to a menu, a device still being serviced
+    // must fail closed. A later idle disconnect must not lift that lock.
+    for (int i=0;i<10;++i) { r.now+=17; s.scene(false,r.now); }
+    s.lostInput(s.epoch.load(),r.now,output);
+    check(s.link.locked,"active effect treated as idle");
+    check(output.stop(motor)==force::Event::stopped && !motor.command,"effect survived stop");
+    s.acquired();
+    for (int i=0;i<12;++i) frame(false);
+    s.lostInput(s.epoch.load(),r.now,output);
+    check(s.link.locked,"menu reconnect cleared a previous fault");
+
+    enum Context { unknown, racing, paused, transient, stale };
+    for (auto context : {unknown,racing,paused,transient,stale}) {
+        Rig other;
+        auto& session=other.session;
+        if (context!=unknown) {
+            for (int i=0;i<10;++i) {
+                other.now+=17;
+                session.scene(false,other.now);
+            }
+            if (context==stale) other.now+=Feed::staleMs+1;
+            else {
+                session.scene(context==racing,other.now,true);
+                if (context==transient) session.scene(false,other.now);
+            }
+        }
+        session.lostInput(session.epoch.load(),other.now,output);
+        check(session.link.locked,"unverified menu allowed automatic feedback recovery");
+    }
+}
 
 void races() {
     Rig r;
@@ -317,6 +391,7 @@ int main() {
         interruptedReturn();
         transitions();
         splitInputs();
+        menuReconnect();
         races();
     } catch (const std::exception& e) {
         std::fprintf(stderr,"%s\n",e.what());

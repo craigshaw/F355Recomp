@@ -226,10 +226,10 @@ void frame(u64 number) {
         // The overlay also works on input-only wheels. The track camera
         // survives pauses and flybys, so require the live player task.
         bool player = false;
-        f355::presentation::trackScene(f355::device::ram(),RAM_SIZE,&player,false);
+        const bool onTrack = f355::presentation::trackScene(f355::device::ram(),RAM_SIZE,&player,false);
         const bool precision = f355::wheel::mode==f355::wheel::Mode::precision;
         f355::wheel::setDriving(player && !f355::input::liveReplay.verifying()
-                                && (!precision || f355::wheel::steering.consumed));
+                                && (!precision || f355::wheel::steering.consumed),onTrack);
     }
     if (forceOut) {
         // Scripted runs have a deterministic clock and no device. Live

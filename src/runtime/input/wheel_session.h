@@ -26,7 +26,14 @@ struct WheelSession {
     void publish(force::Signal signal,std::uint64_t now,bool enabled) {
         link.drive(signal,now,enabled && fresh(now) && inRace(now));
     }
-    void scene(bool player,std::uint64_t now) {
+    void scene(bool player,std::uint64_t now,bool onTrack=false) {
+        // A paused race or a missing steering packet is not a menu. Require
+        // a continuous run of off-track frames before allowing a hotplug.
+        if (player || onTrack) menuSince=menuFrame=0;
+        else {
+            if (!menuFrame || now-menuFrame>Feed::staleMs) menuSince=now;
+            menuFrame=now;
+        }
         // Flush the previous context before the next Maple poll, even
         // when no USB sample arrives between the two game screens.
         if (drivingFrame && (!player || !inRace(now))) {
@@ -36,10 +43,10 @@ struct WheelSession {
         drivingFrame=player ? now : 0;
         rim.context(player,feed);
     }
-
     void cancelReturn() { continuing=false; }
     void interrupt(bool fault=false) {
         cancelReturn();
+        menuSince=menuFrame=0;
         drivingFrame=0;
         feed.clear();
         link.cancel(fault);
@@ -48,6 +55,13 @@ struct WheelSession {
         if (generation!=epoch) return false;
         interrupt(fault);
         return true;
+    }
+    bool lostInput(unsigned generation,std::uint64_t now,const force::Output& output) {
+        const bool idleMenu=menuSince && menuFrame-menuSince>=Feed::staleMs && now-menuFrame<=Feed::staleMs
+            && !link.requested && !link.drivingTicks && output.idle();
+        // Always invalidate input. A menu disconnect needs a new neutral
+        // acquisition, but must never clear an earlier driver fault.
+        return interruptReader(generation,!idleMenu);
     }
     void suspend(bool settings,std::uint64_t now) {
         ++epoch;
@@ -94,6 +108,7 @@ struct WheelSession {
         return false;
     }
 private:
+    std::uint64_t menuSince=0, menuFrame=0;
     bool continuing=false, returning=false;
     std::uint64_t returnedAt=0;
 };

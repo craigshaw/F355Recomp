@@ -22,7 +22,7 @@ const Devices& activeInputs();
 void configure(const std::filesystem::path& ini, const Preferences& preferences, const Selection& selection);
 void readPreferences(Preferences& preferences, Selection& selection);
 void applyPreferences(const Preferences& preferences, bool enable);
-void setDriving(bool player);
+void setDriving(bool player, bool onTrack);
 void toggleOverlay();
 void start(void* window, const std::filesystem::path& run);
 void beginShutdown();

@@ -152,6 +152,12 @@ If the connection changes, focus moves to another app or the wheel
 takes too long to respond, centre the wheel and briefly release the
 pedals and buttons to resume. Change devices in the launcher.
 
+If the wheel disconnects at track selection, reconnect the same wheel
+and let the controls return to neutral before starting the race.
+Feedback can then start normally. A disconnect on track (even while
+paused) or a force feedback driver fault requires a game restart for
+feedback. Steering and pedals can still recover after reconnecting.
+
 Press **F5** while driving to toggle the overlay. The amber pointer
 shows steering input as a percentage of travel from centre to full lock.
 The teal bar shows the direction and strength of the feedback command.

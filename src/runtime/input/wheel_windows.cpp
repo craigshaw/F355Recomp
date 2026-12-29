@@ -47,6 +47,13 @@ std::ofstream logFile;
 unsigned reads, pulls, overflows, stale, polls, acquisitions;
 int minimum = 32767, maximum = -32768;
 unsigned maxGas, maxBrake, overlaps;
+// Count what the game actually receives from each reader. USB events alone
+// cannot distinguish a successful F10 return from waiting for neutral.
+struct Delivery {
+    unsigned waiting=0, accepted=0, buttons=0;
+    int left=32767, right=-32768;
+    unsigned throttle=0, brake=0;
+} delivery;
 std::atomic<bool> firstLive{false};
 // The backend is fixed at boot. The player can toggle feedback in
 // Settings without changing device, polarity or the hardware limit.
@@ -79,16 +86,21 @@ void invalidate(Status next) {
 // A delayed result from a retiring reader must not cancel an F10
 // return or lock out the replacement reader. Check ownership and
 // invalidate the input and force request in one critical section.
-bool readerFailed(unsigned generation,Status next,bool duringPlay=false) {
-    std::lock_guard<std::mutex> guard(lock);
-    if (!running || suspended) return false;
-    if (duringPlay && GetForegroundWindow()!=window) return false;
-    const bool fault=duringPlay && hasForceBackend();
-    const bool notify=fault && !link.locked;
-    if (!session.interruptReader(generation,fault)) return false;
-    if (notify) forceNotice="Force feedback unavailable - restart required";
-    status=next;
-    return true;
+void readerFailed(unsigned generation,Status next,const force::Output* output=nullptr) {
+    bool locked;
+    {
+        std::lock_guard<std::mutex> guard(lock);
+        if (!running || suspended || (output && GetForegroundWindow()!=window)) return;
+        const bool wasLocked=link.locked;
+        const bool current=output && hasForceBackend()
+            ? session.lostInput(generation,milliseconds(),*output)
+            : session.interruptReader(generation);
+        if (!current) return;
+        locked=link.locked;
+        if (locked && !wasLocked) forceNotice="Force feedback unavailable - restart required";
+        status=next;
+    }
+    if (output) logFile << "Wheel read failed in foreground, feedback locked " << locked << std::endl;
 }
 
 bool neutral() {
@@ -408,6 +420,17 @@ struct Reader : WheelSource {
         return true;
     }
     void report() const {
+        Delivery sent;
+        {
+            std::lock_guard<std::mutex> guard(lock);
+            sent=delivery;
+        }
+        logFile << "Game input polls " << sent.accepted << " waiting for neutral " << sent.waiting;
+        if (sent.accepted)
+            logFile << " steering " << sent.left << ".." << sent.right
+                    << " max gas " << sent.throttle << " max brake " << sent.brake
+                    << " button polls " << sent.buttons;
+        logFile << '\n';
         for (unsigned i=0;i<plan.count;++i)
             logFile << "Input device " << i << " samples " << samples[i] << " maximum age ms " << maxAge[i] << '\n';
     }
@@ -557,6 +580,7 @@ void capture() {
                 selectedOnce = true;
                 {
                     std::lock_guard<std::mutex> guard(lock);
+                    delivery={};
                     if (generation==epoch && !suspended) {
                         session.acquired();
                         status=Status::waiting;
@@ -564,8 +588,7 @@ void capture() {
                 }
                 while (running && !suspended && epoch == generation && GetForegroundWindow() == window) {
                     if (!reader.sample(generation)) {
-                        if (readerFailed(generation,Status::unavailable,true))
-                            logFile << "Wheel read failed in foreground" << std::endl;
+                        readerFailed(generation,Status::unavailable,&motor.output);
                         break;
                     }
                     if (hasForceBackend()) motor.poll();
@@ -831,9 +854,9 @@ void applyPreferences(const Preferences& preferences, bool enable) {
     if (!enable || !tuning.gain) link.cancel();
 }
 
-void setDriving(bool player) {
+void setDriving(bool player,bool onTrack) {
     std::lock_guard<std::mutex> guard(lock);
-    session.scene(player && !suspended,milliseconds());
+    session.scene(player && !suspended,milliseconds(),onTrack);
 }
 
 // Same gate for F5 and rendering. A menu keypress cannot change a
@@ -999,7 +1022,6 @@ const char* notice(int& durationMs) {
     if (current == shown) return nullptr;
     shown = current;
     switch (current) {
-    case Status::unavailable: return "Wheel input unavailable - check the wheel, pedals and rim";
     case Status::ambiguous: return "Multiple matching wheels - check wheel.ini";
     case Status::failed: return "Check wheel axes and DirectInput driver";
     default: return nullptr;
@@ -1018,18 +1040,25 @@ input::State read() {
     }
     if (!previous) firstLive = true;
     previous = now;
-    if (feed.ready) {
-        if (now - feed.time > Feed::staleMs) ++stale;
-        else {
-            ++polls;
-            ++age[now-feed.time];
-            minimum = std::min(minimum, feed.last.steering);
-            maximum = std::max(maximum, feed.last.steering);
-            maxGas = std::max(maxGas, feed.last.throttle);
-            maxBrake = std::max(maxBrake, feed.last.brake);
-            if (feed.last.throttle > 655 && feed.last.brake > 655) ++overlaps;
-        }
+    if (!session.fresh(now)) {
+        if (feed.ready) ++stale;
+        if (status==Status::waiting) ++delivery.waiting;
+        return feed.consume(now);
     }
-    return feed.consume(now);
+    const auto result=feed.consume(now);
+    ++polls;
+    ++age[now-feed.time];
+    ++delivery.accepted;
+    if (result.buttons) ++delivery.buttons;
+    delivery.left=std::min(delivery.left,result.steering);
+    delivery.right=std::max(delivery.right,result.steering);
+    delivery.throttle=std::max(delivery.throttle,result.throttle);
+    delivery.brake=std::max(delivery.brake,result.brake);
+    minimum=std::min(minimum,result.steering);
+    maximum=std::max(maximum,result.steering);
+    maxGas=std::max(maxGas,result.throttle);
+    maxBrake=std::max(maxBrake,result.brake);
+    if (result.throttle>655 && result.brake>655) ++overlaps;
+    return result;
 }
 } // namespace f355::wheel
