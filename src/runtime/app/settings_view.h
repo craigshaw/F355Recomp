@@ -14,24 +14,27 @@ struct DisplayArea {
     presentation::Size screen, work;
     float scale;
     presentation::Size window{};
+    presentation::View windowView = presentation::View::wide;
 
-    static DisplayArea measure(HWND owner = nullptr, bool fullscreen = false) {
+    static DisplayArea measure(HWND owner, const Settings& current) {
         auto previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         MONITORINFO monitor{sizeof(monitor)};
         GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTOPRIMARY),&monitor);
         auto size = [](RECT r) { return presentation::Size{int(r.right-r.left),int(r.bottom-r.top)}; };
         RECT window{};
-        if (owner && !fullscreen) GetClientRect(owner,&window);
+        if (owner && !current.fullscreen) GetClientRect(owner,&window);
         const float scale = (owner ? GetDpiForWindow(owner) : GetDpiForSystem())/96.f;
         if (previous) SetThreadDpiAwarenessContext(previous);
-        return {size(monitor.rcMonitor),size(monitor.rcWork),scale,size(window)};
+        return {size(monitor.rcMonitor),size(monitor.rcWork),scale,size(window),current.view};
+    }
+    bool keepWindow(const Settings& s) const {
+        return window.width && window.height && windowView == s.view;
     }
     presentation::Size client(const Settings& s) const {
         if (s.fullscreen) return screen;
-        if (window.width && window.height) return window;
-        auto desktop = s.desktop(false);
-        presentation::Size initial{int(desktop.width*scale),int(desktop.height*scale)};
-        return s.superwide() ? presentation::superwideWindow(initial,work) : initial;
+        if (keepWindow(s)) return window;
+        const auto desktop = s.desktop(false);
+        return presentation::windowSize({desktop.width,desktop.height},scale,work);
     }
     int drivingHeight(const Settings& s) const {
         const auto area = client(s);
@@ -241,7 +244,7 @@ struct SettingsView {
         float y = 357;
         c.label(L"Window mode",{left-3,y+3,300,28},20,white,true);
         Text info = draft.fullscreen ? L"Desktop  " : !playing ? L"Initial window  " :
-                    display.window.width ? L"Window  " : L"Estimated window  ";
+                    display.keepWindow(draft) ? L"Window  " : L"Estimated window  ";
         info += std::to_wstring(size.width)+L" × "+std::to_wstring(size.height);
         c.label(info,{left-3,y+32,300,24},15.5f,silver);
         segment({678,y+6,201,46},Command::window,0,L"Windowed",!draft.fullscreen);

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include <algorithm>
+#include <numeric>
 
 namespace f355::presentation {
 // These values are also the Widescreen setting in existing installations.
@@ -26,13 +28,15 @@ constexpr int fittedSuperwideHeight(int selected, int width, int height) {
     return visible < selected ? visible : selected;
 }
 
-// Match SDL's initial 32:9 client area, including space for window borders.
-// The launcher uses the same calculation for its windowed preview.
+// Use the same client area at startup, on a view change and in the launcher.
+// Scale in whole aspect-ratio units and reserve space for the window frame.
 struct Size { int width, height; };
-constexpr Size superwideWindow(Size desired, Size work) {
-    int units = desired.width / 32;
-    if ((work.width-48)/32 < units) units = (work.width-48)/32;
-    if ((work.height-96)/9 < units) units = (work.height-96)/9;
-    return units > 0 ? Size{32*units,9*units} : desired;
+constexpr Size windowSize(Size logical, float scale, Size work) {
+    const int units = std::gcd(logical.width, logical.height);
+    const int w = logical.width / units, h = logical.height / units;
+    const int desired = int(units * scale);
+    const int limit = (std::min)((work.width - 48) / w, (work.height - 96) / h);
+    const int count = limit > 0 ? (std::min)(desired, limit) : desired;
+    return {w * count, h * count};
 }
 } // namespace f355::presentation

@@ -5,8 +5,8 @@
 #include <string>
 
 namespace f355::app {
-// Window dimensions are initial sizes. Changing render scale during play
-// must leave a manually sized window alone.
+// Logical window dimensions follow the driving view. Changing render
+// scale alone must leave a manually sized window alone.
 struct Desktop {
     int width = 640, height = 480, resolution = 480, volume = 100;
     bool fullscreen = false, vsync = true, showFPS = false, fitSuperwide = false;

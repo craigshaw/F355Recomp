@@ -102,6 +102,24 @@ static bool inGameSettings(Window& found, const std::filesystem::path& ini, bool
         return false;
     if (!open(VK_ESCAPE) || !click(790,386) || !click(961,682) || !wait(false) || value(L"Fullscreen") != 0)
         return false;
+    // The dialog can close before SDL applies the saved size. Check the
+    // actual game client, independently of the camera and settings.ini.
+    auto windowed = [&](int units) {
+        for (int i = 0; i < 80; ++i) {
+            if (!GetClientRect(found.game,&size)) return false;
+            if (size.bottom > 0 && size.right * 9 == size.bottom * units) {
+                std::printf("Windowed %ld x %ld\n",size.right,size.bottom);
+                return true;
+            }
+            Sleep(50);
+        }
+        std::fprintf(stderr,"Expected %d:9 window, got %ld x %ld\n",units,size.right,size.bottom);
+        return false;
+    };
+    auto view = [&](int x, int units) {
+        return open(VK_F10) && click(x,318) && click(961,682) && wait(false) && windowed(units);
+    };
+    if (!windowed(32) || !view(680,16) || !view(425,12) || !view(935,32)) return false;
     std::puts("In-game display, controls, volume, next-launch preferences and Esc passed");
     return true;
 }

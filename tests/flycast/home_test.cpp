@@ -443,12 +443,23 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     require(screen.drivingHeight(draft) == 960 && draft.renderSize(960) == L"1706 × 960", "Wide view");
     render(Section::display,L"wide.png");
     render(Section::display,L"paused.png",true);
-    screen.window = {1600,900};
+    screen.window = {1856,522};
+    screen.windowView = View::superwide;
     draft.fullscreen = false;
+    require(screen.client(draft).width == 1280 && screen.client(draft).height == 720,
+            "Switching from 32:9 must preview the new 16:9 window");
     require(screen.drivingHeight(draft) == 960,"Wide view ignores Superwide limit");
+    draft.view = View::original;
+    require(screen.client(draft).width == 960 && screen.client(draft).height == 720,
+            "Switching to 4:3 must preview the original window");
+    screen.window = {1600,900};
     draft.view = View::superwide;
     require(screen.drivingHeight(draft) == 450,"Resized game window");
     render(Section::display,L"paused-superwide.png",true);
+    screen.windowView = View::wide;
+    require(screen.drivingHeight(draft) == 522,"New 32:9 limit must use the fitted window");
+    require(ultra.client(draft).width == 3840 && ultra.client(draft).height == 1080,
+            "Window dimensions must follow monitor DPI");
     screen.window = {};
     draft.fullscreen = true;
     draft.view = View::original;

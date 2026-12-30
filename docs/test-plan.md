@@ -495,6 +495,7 @@ column separately.
 | W38 | Listen through a race, pause, replay and return to menu |  | Check engine, collisions, announcer, music and dropouts |
 | W39 | Pause with Esc or F10, choose Exit to desktop, reopen with saved settings and close the window | ✓ | 30 Dec 2026 · `3e2f11af` · [Windows test](../tests/flycast/standalone_start.cpp) · Both keys resumed after discarding edits. Exit closed without a prompt. Saved settings survived relaunch and window close. Keyboard exit and Alt+F4 also passed. |
 | W40 | Press F9 to save the full game frame, hold it, then press twice quickly | ✓ | 28 Dec 2026 · `909b6a3f` · Three 1280 × 960 PNGs from a 960 × 720 window at the title screen. Recovered after a file blocked the folder. |
+| W41 | Start windowed at 32:9, save 16:9 with F10 and switch views during a race | ✓ | 30 Dec 2026 · `6c308e83` · [Window checks](../tests/flycast/standalone_start.cpp) and a Motegi resume on a 1920 × 1080 desktop. The client and DX11 both changed from 1856 × 522 to 1280 × 720. Mid-race 4:3, 32:9 and 16:9 matched their render targets. Alt+Enter restored the selected view. Cancel and resolution-only edits preserved the window. |
 
 ### Wheel and pedals
 

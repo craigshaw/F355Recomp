@@ -49,16 +49,37 @@ static bool setFullscreen(bool enabled) {
     return true;
 }
 
+static f355::presentation::Size windowSizeForDisplay(int display) {
+    float dpi;
+    const float scale = !SDL_GetDisplayDPI(display, &dpi, nullptr, nullptr) && dpi > 0 ? dpi / 96.f : 1.f;
+    SDL_Rect work{};
+    SDL_GetDisplayUsableBounds(display, &work);
+    return f355::presentation::windowSize({options.width,options.height},scale,{work.w,work.h});
+}
+
 #ifdef F355_BACKEND
 void* f355::display::nativeWindow() { return nativeHwnd(); }
 bool f355::display::fullscreen() { return ::fullscreen; }
 bool f355::display::apply(const app::Desktop& requested) {
     // The game worker is joined. The next scene picks up the new target
     // dimensions, and the normal SDL resize events update the swap chain.
+    const bool viewChanged = requested.width != options.width || requested.height != options.height;
     options = requested;
     config::RenderResolution = requested.resolution;
     config::VSync = requested.vsync;
-    return setFullscreen(requested.fullscreen);
+    if (!setFullscreen(requested.fullscreen)) return false;
+    if (viewChanged) {
+        // In desktop fullscreen SDL updates the restore rectangle only,
+        // so returning to windowed with Alt+Enter uses the new view too.
+        const int display = std::max(0, SDL_GetWindowDisplayIndex(window));
+        const auto size = windowSizeForDisplay(display);
+        if (!requested.fullscreen && (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED))
+            SDL_RestoreWindow(window);
+        SDL_SetWindowSize(window, size.width, size.height);
+        const int center = SDL_WINDOWPOS_CENTERED_DISPLAY(display);
+        SDL_SetWindowPosition(window, center, center);
+    }
+    return true;
 }
 int f355::display::superwideHeight(int selected) {
     // The render thread updates these metrics on resize, Alt+Enter and
@@ -92,18 +113,7 @@ bool sdl_update_display_metrics(SDL_Window* w, u32 flags) {
 
 // Both WSI backends call this on initialization and renderer recovery.
 bool sdl_recreate_window(u32 flags) {
-    float dpi;
-    const float scale = !SDL_GetDisplayDPI(0, &dpi, nullptr, nullptr) && dpi > 0 ? dpi / 96.f : 1.f;
-    int w = int(options.width * scale);
-    int h = int(options.height * scale);
-    // Keep the 32:9 window (also the Alt+Enter restore size) within the
-    // desktop on narrower displays. Leave space for the window frame.
-    SDL_Rect usable{};
-    if (options.width * 9 == options.height * 32 && !SDL_GetDisplayUsableBounds(0, &usable)) {
-        const auto size = f355::presentation::superwideWindow({w,h},{usable.w,usable.h});
-        w = size.width;
-        h = size.height;
-    }
+    auto [w,h] = windowSizeForDisplay(0);
     if (window) {
         if (!fullscreen) SDL_GetWindowSize(window, &w, &h);
         SDL_DestroyWindow(window);

@@ -402,7 +402,7 @@ struct Launcher {
             scanAfter = 0;
             section = Section::display;
             panel.page = Controls::gamepad;
-            screen = DisplayArea::measure();
+            screen = DisplayArea::measure(nullptr,saved);
             change(preferences);
             break;
         case HomeCommand::files: change(files); break;
@@ -1053,7 +1053,7 @@ struct Launcher {
         case WM_DISPLAYCHANGE:
         case WM_SETTINGCHANGE:
             if (page == preferences) {
-                screen = DisplayArea::measure(GetWindow(window,GW_OWNER),saved.fullscreen);
+                screen = DisplayArea::measure(GetWindow(window,GW_OWNER),saved);
                 refresh();
             }
             break;
@@ -1206,7 +1206,7 @@ struct Launcher {
         int cx = int(width*scale+.5f), cy = int(height*scale+.5f);
         RECT anchor = area;
         if (owner) {
-            screen = DisplayArea::measure(owner,saved.fullscreen);
+            screen = DisplayArea::measure(owner,saved);
             GetWindowRect(owner,&anchor);
         }
         int x = std::clamp((anchor.left+anchor.right-cx)/2,area.left,area.right-cx);
