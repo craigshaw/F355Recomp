@@ -71,6 +71,16 @@ def definitions(source, fp):
     return prefix + (code.replace(extra, "") if base_bios else code), body[len(expected):]
 
 
+def camera_transfer(text):
+    if 'Lc02425c:' not in text:
+        return text
+    pattern = r'(Lc02425c:[^:]*?b\.step<)op_04bd(>\(0x04bdu\))'
+    text, changes = re.subn(pattern, r'\1::f355::presentation::cameraYaw<op_04bd,State,Memory>\2', text)
+    if changes != 1:
+        raise ValueError('Unexpected USA camera yaw load')
+    return '#include "../presentation/look_behind.h"\n' + text
+
+
 def wheel_transfer(text):
     """Specialise only the steering result move, keeping its fetch and timing guards."""
     if 'Lc04088e:' not in text:
@@ -184,7 +194,7 @@ def migrate(source, output, plan):
             body = variants(body)
         else:
             body = dispatch(body, name.startswith("expansion-"))
-        text = wheel_transfer(prefix + body)
+        text = camera_transfer(wheel_transfer(prefix + body))
         if re.search(r"Direct|Linked|Sh4Context|f355static|f355fast|dream::|SH4Thrown|f355fp", text):
             raise ValueError(f"Unconverted graph operation in {name}")
         publish(output / ("cpu-" + name), text)

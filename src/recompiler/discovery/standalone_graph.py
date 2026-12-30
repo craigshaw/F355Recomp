@@ -3,7 +3,7 @@ from collections import defaultdict
 
 import graph
 from graph_split import delay_slot_pairs, slot_source
-from native_graph import operation, slots, wheel_transfer
+from native_graph import camera_transfer, operation, slots, wheel_transfer
 from standalone_fast import GUARDED_CALL as CALL_SITE
 from native_unit import batches, publish
 from sh4 import decode
@@ -95,7 +95,7 @@ def generate(output, ops, alternate, identity, hooks, poll):
         name = f'cpu-units-{number:03}.cpp'
         prefix = definitions(ops[p] for i in indices for p in groups[i])
         lines = (line for i in indices for line in unit(i, groups[i], ops, hooks, poll))
-        publish(output / name, wheel_transfer(prefix + '\n'.join(lines) + '\n}\n'))
+        publish(output / name, camera_transfer(wheel_transfer(prefix + '\n'.join(lines) + '\n}\n')))
         names.append(name)
     delay = delay_slot_pairs(pairs)
     prefix = definitions(op for pc, op in delay if decode(pc, op, host=True).flow == 'linear')

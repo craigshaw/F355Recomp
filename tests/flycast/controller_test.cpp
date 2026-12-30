@@ -260,9 +260,9 @@ static void testRimButtons() {
             const auto state=f.consume(11);
             const auto action=R::action(slot);
             const bool ignored=driving ? action==R::up || action==R::down :
-                                         action==R::shiftUp || action==R::shiftDown;
+                                         action==R::shiftUp || action==R::shiftDown || action==R::lookBehind;
             check(state.buttons==(ignored ? 0 : R::keys[action]));
-            check((condition(state,0x01002009,0x01000000,3,true)[2]&65535)==(65535^state.buttons));
+            check((condition(state,0x01002009,0x01000000,3,true)[2]&65535)==(65535^(state.buttons & ~LookBehind)));
             check(f.consume(12).buttons==((driving && (action==R::shiftUp || action==R::shiftDown))
                                           ? 0 : state.buttons));
         }
@@ -509,7 +509,11 @@ static void testBindings() {
     const unsigned masks[] = {1, 2, 4, 8, 16, 0x1000, 0x2000, 0x4000, 0x8000};
     for (unsigned i = 0; i < 9; ++i)
         check(controls(masks[i], 0, 0, 0).buttons == codes[i]);
-    check(controls(0x0fe0, 0, 0, 0).buttons == 0);
+    check(controls(0x0f60, 0, 0, 0).buttons == 0);
+    check(controls(0x0080, 0, 0, 0).buttons == LookBehind);
+    check(report(controls(0x0080, 12345, 35, 65)) == report(controls(0, 12345, 35, 65)));
+    auto rear = Bindings{}.sample([](int k){return k==' ' || k=='V';});
+    check(rear.buttons == LookBehind && rear.throttle);
     check(steering(3277) == 0 && steering(-3277) == 0);
     check(steering(3278) > 0 && steering(-3278) < 0);
     check(steering(-32768) == -32768 && steering(32767) == 32767);

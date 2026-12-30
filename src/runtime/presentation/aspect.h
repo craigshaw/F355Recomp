@@ -122,15 +122,23 @@ inline bool validScreenOption(const std::uint8_t* ram, std::size_t size) {
     return true;
 }
 
-inline View selectView(std::uint8_t* ram, std::size_t size, DrivingCamera* camera = nullptr) {
-    if (!validScreenOption(ram, size)) return View::original;
+inline bool openingDemo(const std::uint8_t* ram, std::size_t size) {
     // The opening demos share the track tasks but their closing title
     // masks only the original 4:3 frame. Keep the whole sequence together.
     std::uint32_t scene = 0;
     if (size >= 0x2bc1f4) std::memcpy(&scene, ram + 0x2bc1f0, sizeof(scene));
-    const bool intro = scene >= 4 && scene <= 8;
+    return scene >= 4 && scene <= 8;
+}
+
+inline bool canLookBehind(const std::uint8_t* ram, std::size_t size) {
+    bool player = false;
+    return !openingDemo(ram, size) && trackScene(ram, size, &player, false) && player;
+}
+
+inline View selectView(std::uint8_t* ram, std::size_t size, DrivingCamera* camera = nullptr) {
+    if (!validScreenOption(ram, size)) return View::original;
     bool driving = false;
-    ram[screenOption] = !intro && trackScene(ram, size, camera ? &driving : nullptr) ? 1 : 0;
+    ram[screenOption] = !openingDemo(ram, size) && trackScene(ram, size, camera ? &driving : nullptr) ? 1 : 0;
     const bool enabled = camera && camera->update(ram, size, driving);
     float aspect;
     std::memcpy(&aspect, ram + 0x1a3be0, sizeof(aspect));

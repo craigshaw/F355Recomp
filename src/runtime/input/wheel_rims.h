@@ -16,16 +16,16 @@ inline unsigned hatControl(unsigned hat, unsigned angle) {
 }
 
 struct RimButtons {
-    enum Action { a, b, start, up, down, left, right, shiftUp, shiftDown, count };
-    static constexpr const char* labels[count]{"A","B","Start","Up","Down","Left","Right","ShiftUp","ShiftDown"};
+    enum Action { a, b, start, up, down, left, right, shiftUp, shiftDown, lookBehind, count };
+    static constexpr const char* labels[count]{"A","B","Start","Up","Down","Left","Right","ShiftUp","ShiftDown","LookBehind"};
     static constexpr unsigned keys[count]{
         input::A,input::B,input::Start,input::Up,input::Down,input::Left,input::Right,
-        input::Up,input::Down
+        input::Up,input::Down,input::LookBehind
     };
     // Type A reuses Up / Down. Keep the physical controls independent.
     static constexpr bool shift(Action a) { return a==shiftUp || a==shiftDown; }
     static constexpr bool active(Action a, bool driving) {
-        return driving ? a!=up && a!=down : !shift(a);
+        return driving ? a!=up && a!=down : !shift(a) && a!=lookBehind;
     }
     static constexpr int slots = count*2;
     static constexpr int primary(Action action) { return 2*action; }
@@ -164,7 +164,7 @@ struct Rims {
     // A single bounded value keeps renames, deletions and the active index together.
     std::wstring encode() const {
         if (list.empty()) return {};
-        auto value=L"v3:"+std::to_wstring(selected);
+        auto value=L"v4:"+std::to_wstring(selected);
         for (const auto& r : list) {
             value+=L"|"+r.name;
             for (unsigned code : r.buttons.codes) value+=L","+std::to_wstring(code);
@@ -182,9 +182,10 @@ struct Rims {
             text.remove_prefix(token.size());
             return true;
         };
-        const bool current=text.substr(0,3)==L"v3:";
+        const bool current=text.substr(0,3)==L"v4:";
+        const bool separate=text.substr(0,3)==L"v3:";
         const bool paired=text.substr(0,3)==L"v2:";
-        if (current || paired) text.remove_prefix(3);
+        if (current || separate || paired) text.remove_prefix(3);
         if (!number(result.selected)) return {};
         while (!text.empty()) {
             if (result.list.size()>=maxCount || text.front()!=L'|') return {};
@@ -203,6 +204,12 @@ struct Rims {
             };
             if (current) {
                 if (!read(layout.codes) || !layout.valid()) return {};
+            } else if (separate) {
+                // v3 ends at Shift down. Leave both Look behind slots free.
+                std::array<unsigned,18> old{};
+                if (!read(old)) return {};
+                std::copy(old.begin(),old.end(),layout.codes.begin());
+                if (!layout.valid()) return {};
             } else if (paired) {
                 std::array<unsigned,14> old{};
                 if (!read(old) || !layout.migrate(old)) return {};

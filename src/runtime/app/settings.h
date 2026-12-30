@@ -208,12 +208,19 @@ struct Settings {
         }
         auto keys = s.bindings.keys;
         for (size_t i = 0; i < keys.size(); ++i) {
+            // Existing layouts may already use Space. Give the new action
+            // an unused key without discarding the driver's other bindings.
+            if (i == 13 && std::find(keys.begin(),keys.begin()+i,' ') != keys.begin()+i) {
+                keys[i] = 'A';
+                while (!bindable(keys[i]) || std::find(keys.begin(),keys.begin()+i,keys[i]) != keys.begin()+i)
+                    ++keys[i];
+            }
             keys[i] = number((L"Key" + std::to_wstring(i)).c_str(), keys[i], 0, 255);
             if ((!bindable(keys[i]) && keys[i] != 'F') || std::find(keys.begin(), keys.begin() + i, keys[i]) != keys.begin() + i)
                 return s; // Reject the whole mapping if two actions would share a key.
         }
         // F used to be the default brake. Move only the conflicting action.
-        // Even if B is taken, 13 actions cannot occupy every other letter.
+        // Even if B is taken, 14 actions cannot occupy every other letter.
         auto legacy = std::find(keys.begin(), keys.end(), 'F');
         if (legacy != keys.end()) {
             int replacement = 'B';

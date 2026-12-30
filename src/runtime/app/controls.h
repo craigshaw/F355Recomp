@@ -89,7 +89,7 @@ struct WheelPanel {
 struct Controls {
     WheelPanel wheelPanel;
     enum Page { gamepad, keyboard, mapping, advanced };
-    enum Field { steering, throttle, brake, confirm, cancel, x, y, start, device };
+    enum Field { steering, throttle, brake, confirm, cancel, x, y, start, lookBehind, device };
     Page page = gamepad;
     int dropdown = -1, returnFocus = 0, parentFocus = 0;
     bool testing = false;
@@ -112,7 +112,7 @@ struct Controls {
             return slots;
         }
         if (field <= brake) return {0,1};
-        return {0,1,2,3,4,5,6};
+        return {0,1,2,3,4,5,6,7,8};
     }
     int open(const input::Gamepad& pad, int field, int focus) {
         dropdown = field;

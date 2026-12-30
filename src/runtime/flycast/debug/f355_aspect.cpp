@@ -17,10 +17,40 @@
 
 namespace {
 using f355::presentation::View;
-std::atomic<View> track{View::original};
+struct Camera { View view; bool rear; };
+std::atomic<Camera> track{Camera{View::original, false}};
 thread_local View frameView = View::original;
 
 #ifdef F355_BACKEND
+// Keep the main camera's world and remove the mirror cutout and overlays.
+bool layoutRearView(rend_context& scene) {
+    using f355::presentation::Mirror;
+    const auto& opaque = scene.global_param_op;
+    auto hasDraw = [&](unsigned clip) {
+        return std::any_of(opaque.begin(), opaque.end(), [clip](const PolyParam& p) {
+            return p.tileclip == clip && p.count > 2 && p.isp.DepthMode != 0;
+        });
+    };
+    if (!hasDraw(Mirror::reflection) || !hasDraw(Mirror::world)) return false;
+
+    // Sorted translucent triangles have their own draw counts. Preserve
+    // list indices and cumulative pass boundaries.
+    for (auto& tri : scene.sortedTriangles)
+        if (scene.global_param_tr[tri.polyIndex].tileclip != Mirror::world) tri.count = 0;
+    for (auto* list : {&scene.global_param_op, &scene.global_param_pt, &scene.global_param_tr}) {
+        for (auto& p : *list) {
+            if (p.tileclip != Mirror::world) {
+                p.count = 0;
+                continue;
+            }
+            p.tileclip = 0;
+        }
+    }
+    for (auto& p : scene.global_param_mvo)
+        if (p.tileclip == Mirror::world) p.tileclip = 0;
+    return true;
+}
+
 void layoutCockpit(rend_context& scene) {
     using namespace f355::presentation::cockpit;
     // DX11 merges the strips within each opaque material, inserting
@@ -141,7 +171,9 @@ void layoutHudDraws(rend_context& scene, bool superwide) {
 }
 
 #ifdef F355_BACKEND
-void f355::graphics::aspect(presentation::View view) { track = view; }
+void f355::graphics::aspect(presentation::View view, bool lookBehind) {
+    track = Camera{view, lookBehind};
+}
 #else
 // Called on the emulation thread at scanout. The renderer never reads RAM.
 void f355SelectAspect() {
@@ -149,7 +181,7 @@ void f355SelectAspect() {
         const char* option = nowide::getenv("F355_GAME_WIDESCREEN");
         return option && !std::strcmp(option, "1");
     }();
-    track = enabled ? f355::presentation::selectView(f355::device::ram(), RAM_SIZE) : View::original;
+    track = Camera{enabled ? f355::presentation::selectView(f355::device::ram(), RAM_SIZE) : View::original, false};
 }
 #endif
 
@@ -158,12 +190,17 @@ void f355Parse(TA_context* ctx, bool restart) {
     ta_parse(ctx, restart);
     auto& scene = ctx->rend;
     if (scene.isRTT) return;
-    const auto view = track.load();
-    const bool wide = f355::presentation::layoutRace(scene.verts.data(), scene.verts.size(),
-        view != View::original, view == View::superwide);
-    frameView = wide ? view : View::original;
+    const auto [view, requestedRear] = track.load();
 #ifdef F355_BACKEND
-    if (frameView == View::superwide && restart) layoutCockpit(scene);
+    const bool rear = requestedRear && layoutRearView(scene);
+#else
+    constexpr bool rear = false;
+#endif
+    const bool wide = !rear && f355::presentation::layoutRace(scene.verts.data(), scene.verts.size(),
+        view != View::original, view == View::superwide);
+    frameView = wide || rear ? view : View::original;
+#ifdef F355_BACKEND
+    if (!rear && frameView == View::superwide && restart) layoutCockpit(scene);
     // The fixed three-view comparison is independent of the test window.
     const bool comparison = f355::presentation::cameraCheckHeight == 720;
     if (comparison || frameView == View::superwide) {

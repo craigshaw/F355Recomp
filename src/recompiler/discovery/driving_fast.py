@@ -279,6 +279,8 @@ def region_source(region,ops,batch_counter=False,*,native=False):
         generic=f'op_{ops[p]:04x}'+args
         if native and p==0x0c04088e and ops[p]==0x6203 and not slot:
             return '::f355::wheel::takeCommand<op_6203>'+args
+        if native and p==0x0c02425c and ops[p]==0x04bd and not slot:
+            return '::f355::presentation::cameraYaw<op_04bd>'+args
         if whole and specialise and decode(p,ops[p],host=True).kind.startswith('fmov_'):
             # Both bodies have already tested SZ on entry. Prefixes still
             # share the dynamic operation and FSCHG blocks never specialise.
@@ -511,6 +513,8 @@ def driving_unit(group,ops,onchip,vram,poll,batched_counters,*,native=False):
     lines=unit_header(group,ops,native=native)
     if native and any(0x0c04088e in r['linear'] for r in group):
         lines.insert(0,'#include "../input/wheel_command.h"')
+    if native and any(0x0c02425c in r['linear'] for r in group):
+        lines.insert(0,'#include "../presentation/look_behind.h"')
     onchip_ops={ops[p] for r in group if r['entry'] in onchip
         for p in r['linear']+([r['slot']] if r['slot'] else []) if decode(p,ops[p],host=True).kind not in BRANCHES}
     if onchip_ops:

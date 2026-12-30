@@ -10,18 +10,20 @@ import subprocess
 import tempfile
 
 from run_series import EXE, GAME, PRIVATE, stage
-from hybrid_check import driving_check, load, projection, require, rows, u32
+from hybrid_check import (CAR, PHYSICS, PHYSICS_STRIDE, STRIDE, driving_check, load, projection,
+                          require, rows, u32)
 
 BASE = PRIVATE / "recomp/static-v1"
 PLAN = BASE / "race-cycle/sdl-startup-correctness-20261011/input-plan.bin"
 VIEWS = {"original": 960, "wide": 1280, "superwide": 2560}
 DRIVING = (3960, 4460, 4900, 5400, 5600, 5700, 5800, 6000, 6700, 7300, 8000)
+REAR = (4460, 5400, 5600)
 FINISH = (14500, 15150, 15500, 18500)
 LIMIT = 8010
 FINISH_LIMIT = 18510
 
 
-def plan():
+def plan(look_behind=False):
     # Preserve every control transition. New checkpoints repeat held input.
     data = PLAN.read_bytes()
     require(hashlib.sha256(data).hexdigest() == "b7d1c263b705ccf11695b194b6542a9351975080ad8bd92e7ef78f1714e8a2f0",
@@ -35,15 +37,21 @@ def plan():
             actions[frame] = actions[max(f for f in actions if f < frame)].copy()
             actions[frame][0] = frame
         actions[frame][2] = 3  # capture image and memory at the same scanout
+    if look_behind:
+        # Hold in a menu, then twice during the race, including across
+        # steering and pedal changes. Release before 4900 and 5700.
+        for frame, action in actions.items():
+            if 2960 <= frame < 3008 or 4400 <= frame < 4728 or 5300 <= frame < 5650:
+                action[1] |= 0x8000
     return data[:8] + struct.pack("<I", len(actions)) + b"".join(entry.pack(*actions[f]) for f in sorted(actions))
 
 
-def check_trace(trace, view, limit, height=720, fit=False):
+def check_trace(trace, view, limit, height=720, fit=False, look_behind=False):
     config = load(trace / "run.json")
     report = load(trace / "static-report.json")
     require(config["camera_check"] and config["superwide_probe"] == (view == "superwide")
             and config["game_widescreen"] == (view != "original") and not config["profile_name"]
-            and config["menu_plan_sha256"] == hashlib.sha256(plan()).hexdigest()
+            and config["menu_plan_sha256"] == hashlib.sha256(plan(look_behind)).hexdigest()
             and config.get("camera_check_height", 720) == height
             and config.get("camera_check_fit", False) == fit
             and config["frame_limit"] == limit, f"Wrong camera run for {view}")
@@ -90,6 +98,57 @@ def check_trace(trace, view, limit, height=720, fit=False):
     return config["executable_sha256"], report["native"], clocks, markers
 
 
+def compare_rear(checks, view, limit):
+    front, rear = checks / "front", checks / view
+    baseline = check_trace(front, view, limit)
+    exe, native, clocks, _ = check_trace(rear, view, limit, look_behind=True)
+    require(baseline[0] == exe and baseline[2] == clocks, "Different executable or scanout timing")
+
+    def replies(trace):
+        # Scene complexity changes the CPU work between scanouts. Compare
+        # the poll numbers and all request/reply words, omitting the cycles.
+        packets = []
+        with (trace / "input-events.csv").open("rb") as stream:
+            for line in stream:
+                if line.startswith(b"C,"):
+                    _, poll, _, words = line.split(b",", 3)
+                    packets.append((poll, words))
+        return packets
+
+    packets = replies(front)
+    require(packets and replies(rear) == packets, "Look behind changed a Maple reply")
+    end = PHYSICS + 8 * PHYSICS_STRIDE
+    matrix = 0x2a8da4
+    for frame in (3000, *DRIVING):
+        if frame > limit:
+            continue
+        png = f"menu-{frame}.png"
+        if frame < REAR[0] or frame in REAR:
+            different = (front / png).read_bytes() != (rear / png).read_bytes()
+            require(different == (frame in REAR), f"Unexpected image at {frame}")
+        if frame not in DRIVING:
+            continue
+        ram = f"menu-{frame}.ram.bin"
+        a, b = (front / ram).read_bytes(), (rear / ram).read_bytes()
+        require(a[CAR:CAR+STRIDE] == b[CAR:CAR+STRIDE] and a[PHYSICS:end] == b[PHYSICS:end],
+                f"Player or physics changed at {frame}")
+        for i in range(8):
+            car = CAR + i * STRIDE
+            require(a[car+0x10:car+0x1c] == b[car+0x10:car+0x1c]
+                    and a[car+0x80:car+0xb0] == b[car+0x80:car+0xb0], f"Car {i} moved at {frame}")
+        require(projection(a) == projection(b), f"Camera projection changed at {frame}")
+        if frame in REAR:
+            # A half turn reverses right and depth, retaining the cockpit pitch.
+            for axis, sign in enumerate((-1, 1, -1)):
+                x, y = [struct.unpack_from("<3f", data, matrix + axis*16) for data in (a, b)]
+                require(sign * sum(i*j for i, j in zip(x, y)) > .99, f"Wrong main camera at {frame}")
+        else:
+            # Sky and car shading can differ after a change of viewpoint.
+            # Check the actual restored camera, including the eye position.
+            require(a[matrix:matrix+64] == b[matrix:matrix+64], f"Camera failed to restore at {frame}")
+    return dict(executable=exe, native=native, frames=len(clocks), maple_replies=len(packets), rear=REAR)
+
+
 def compare(root):
     runs = {view: check_trace(root / view, view, LIMIT) for view in VIEWS}
     exe, _, clocks, inputs = runs["original"]
@@ -110,12 +169,13 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--finish", action="store_true", help="Only check the 32:9 run through the return to menus")
     mode.add_argument("--height", type=int, choices=(960, 1440), help="Check the live 32:9 render scale through frame 5800")
+    mode.add_argument("--look-behind", choices=VIEWS, help="Compare held and released rear view against normal driving")
     parser.add_argument("--fit", action="store_true", help="Fit the selected maximum height to the fullscreen client")
     args = parser.parse_args()
     if args.fit and not args.height:
         parser.error("--fit requires --height")
-    views = ("superwide",) if args.finish or args.height else tuple(VIEWS)
-    limit = FINISH_LIMIT if args.finish else 5810 if args.height else LIMIT
+    views = (args.look_behind,) if args.look_behind else ("superwide",) if args.finish or args.height else tuple(VIEWS)
+    limit = FINISH_LIMIT if args.finish else 5810 if args.height or args.look_behind else LIMIT
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = subprocess.SW_HIDE
@@ -124,15 +184,20 @@ def main():
         stage(home, GAME, EXE, copy=True)
         checks = home / "checks"
         checks.mkdir()
-        (checks / "motegi.bin").write_bytes(plan())
-        for view in views:
-            print(f"Checking {view} through frame {limit}", flush=True)
-            command = [home / "F355.exe", "--check-camera", view, "motegi", str(limit), "-", view]
+        runs = [(view, view) for view in views]
+        if args.look_behind:
+            runs.insert(0, ("front", args.look_behind))
+        for name, view in runs:
+            print(f"Checking {name} through frame {limit}", flush=True)
+            (checks / "motegi.bin").write_bytes(plan(name == args.look_behind))
+            command = [home / "F355.exe", "--check-camera", name, "motegi", str(limit), "-", view]
             if args.height:
                 command.append(("fit" if args.fit else "") + str(args.height))
             subprocess.run(command, cwd=home, startupinfo=startup, check=True, timeout=60 + limit / 24)
-            (checks / ("run-" + view)).rename(checks / view)
-        if args.height:
+            (checks / ("run-" + name)).rename(checks / name)
+        if args.look_behind:
+            result = compare_rear(checks, args.look_behind, limit)
+        elif args.height:
             trace = checks / "superwide"
             exe, native, clocks, _ = check_trace(trace, "superwide", limit, args.height, args.fit)
             image = next(e for e in rows(trace / "menu-events.jsonl")

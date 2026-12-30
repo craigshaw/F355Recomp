@@ -5,5 +5,6 @@
 #include "f355_pad.h"
 namespace f355pad {
 void poll(f355::PadSample* states, uint64_t frame, const f355menu::Action* script);
+bool lookBehind();
 void finish();
 }

@@ -103,8 +103,8 @@ struct GamepadArt {
         shoulder(false,mapping.swapTriggers);
         shoulder(true,!mapping.swapTriggers);
         body();
-        stick(112,122,pad.lx,!mapping.rightStick && mapping.turn(pad.lx));
-        stick(266,184,pad.rx,mapping.rightStick && mapping.turn(pad.rx));
+        stick(112,122,pad.lx,(pad.buttons & 0x40) || (!mapping.rightStick && mapping.turn(pad.lx)));
+        stick(266,184,pad.rx,(pad.buttons & 0x80) || (mapping.rightStick && mapping.turn(pad.rx)));
         disc(161,185,36,dark,rim);
         c.fill({149,153,24,64},dark);
         c.fill({129,173,64,24},dark);

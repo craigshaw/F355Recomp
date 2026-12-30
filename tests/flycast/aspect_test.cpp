@@ -2,6 +2,7 @@
 #include "../../src/runtime/presentation/aspect.h"
 #include "../../src/runtime/presentation/cockpit.h"
 #include "../../src/runtime/presentation/frame_rate.h"
+#include "../../src/runtime/presentation/look_behind.h"
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -208,7 +209,46 @@ void cockpitTest() {
     check(!std::memcmp(points.data(), original.data(), original.size()*sizeof(Point)));
 }
 
+namespace {
+struct Registers { std::uint32_t r[16]{}; };
+struct Memory { struct { std::uint8_t* ram; } ctx; };
+enum class Status { Applied, Declined };
+Status loadYaw(Registers& s, Memory&, bool) {
+    if (s.r[0] != 0xaa) return Status::Declined;
+    s.r[4] = s.r[1];
+    return Status::Applied;
+}
+
+void rearCameraTest() {
+    std::vector<std::uint8_t> ram(0x300000);
+    Memory m{{ram.data()}};
+    Registers s{};
+    const std::uint32_t camera = 0x0c1bccc0, car = 0x0c2a8454;
+    std::memcpy(ram.data()+0x2a83c0, &camera, sizeof(camera));
+    s.r[11] = camera;
+    s.r[0] = 0xaa;
+    auto yaw = [&](bool delay = false) { return cameraYaw<loadYaw>(s, m, delay); };
+    check(!rearCamera.scanout(true));
+    check(yaw() == Status::Applied && !s.r[4]); // exterior
+    std::memcpy(ram.data()+0x1bcd40, &car, sizeof(car));
+    ++s.r[11];
+    check(yaw() == Status::Applied && !s.r[4]); // another camera
+    --s.r[11];
+    check(yaw(true) == Status::Applied && !s.r[4]);
+    s.r[0] = 0;
+    check(yaw() == Status::Declined && !rearCamera.scanout(true));
+    s.r[0] = 0xaa;
+    check(yaw() == Status::Applied && s.r[4] == 0xffff8000);
+    check(rearCamera.scanout(true));
+    s.r[1] = 0xffffffff;
+    check(yaw() == Status::Applied && s.r[4] == 0x7fff);
+    check(rearCamera.scanout(false));
+    check(yaw() == Status::Applied && s.r[4] == 0xffffffff && !rearCamera.scanout(false));
+}
+}
+
 int main() {
+    rearCameraTest();
     cockpitTest();
     hudTest();
     mapTest();
@@ -278,6 +318,7 @@ int main() {
     check(observe() == View::wide && ratio(0x46f9c) == 16.f/9); // wrong player
     store(0x410, 0x0c2a40e0u);
     store(0x42c, 0x0c06ed80u); // another task referring to the same car
+    check(!canLookBehind(ram.data(), ram.size()));
     check(observe() == View::wide && ratio(0x46f9c) == 16.f/9);
     store(0x42c, 0x0c03d1c0u);
     check(selectTrackAspect(ram.data(), ram.size()) && ratio(0x46f9c) == 16.f/9);
@@ -300,6 +341,10 @@ int main() {
     check(observe() == View::superwide && option == 1);
     store(0x42c, 0x0c03d420u);
     check(observe() == View::superwide && ratio(0x4a814) == 32.f/9);
+    check(canLookBehind(ram.data(), ram.size()));
+    store(0x2bc1f0, 5u);
+    check(!canLookBehind(ram.data(), ram.size()));
+    store(0x2bc1f0, 0u);
     // F10 during the same race. No partial restoration on a mismatch.
     store(0x4a814, 0.f);
     check(!switchView(ram.data(),ram.size(),View::wide,probe));
@@ -337,6 +382,7 @@ int main() {
         store(offset, saved);
     }
     check(suspendedPlayer());
+    check(!canLookBehind(ram.data(), ram.size()));
     store(0x2a91a0, 0x0c03d1c0u);
     check(suspendedPlayer());
     store(0x2a91a0, 0x0c03d420u);
@@ -354,6 +400,7 @@ int main() {
     probe.restored(ram.data(), ram.size());
     check(observe() == View::superwide && ratio(0x4a814) == 32.f/9);
     store(0x42c, 0x0c03b220u); // finish camera retains the car and three track callbacks
+    check(!canLookBehind(ram.data(), ram.size()));
     store(0x1a3be0, 1.6235412f);
     check(observe() == View::wide && option == 1);
     for (auto offset : {0x46f9c, 0x47084, 0x47140, 0x4a814}) check(ratio(offset) == 16.f/9);

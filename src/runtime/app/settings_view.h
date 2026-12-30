@@ -262,12 +262,12 @@ struct SettingsView {
     }
     void bindings() {
         const wchar_t* actions[]{L"A / Confirm",L"B / Cancel",L"X",L"Y",L"Start",L"D-pad up",L"D-pad down",
-                                 L"D-pad left",L"D-pad right",L"Steer left",L"Steer right",L"Accelerate",L"Brake"};
-        const int order[]{9,10,11,12,0,1,4,5,6,7,8,2,3};
+                                 L"D-pad left",L"D-pad right",L"Steer left",L"Steer right",L"Accelerate",L"Brake",L"Look behind"};
+        const int order[]{9,10,11,12,13,0,1,5,6,7,8,2,3,4};
         c.label(capture < 0 ? L"Select a key to change it. Choosing a key already in use swaps the two."
                             : L"Press a letter, number, arrow, Enter, Space, Ctrl or Shift. F is reserved. Esc cancels.",
                 {left-3,103,span,29},16,capture < 0 ? silver : yellow);
-        for (int i=0; i<13; ++i) {
+        for (int i=0; i<std::size(order); ++i) {
             const int id = order[i];
             RectF r{float(left+414*(i/7)),146.f+(i%7)*65,361,64};
             const bool waiting = capture == id;
@@ -276,7 +276,7 @@ struct SettingsView {
             RectF key{r.GetRight()-114,r.Y+12,114,40};
             c.fill(key,waiting ? yellow : hot ? 0xff43474d : chip);
             c.center(waiting ? L"Press key" : keyName(draft.bindings.keys[id]),key,16,waiting ? rail : white);
-            if (i != 6 && i != 12) c.line(r.X,r.GetBottom(),r.GetRight(),r.GetBottom(),divider,1);
+            if (i%7 != 6) c.line(r.X,r.GetBottom(),r.GetRight(),r.GetBottom(),divider,1);
         }
     }
     Text choiceName(int field, int value) const {
@@ -286,7 +286,7 @@ struct SettingsView {
         }
         if (field == Controls::steering) return value ? L"Right stick" : L"Left stick";
         if (field <= Controls::brake) return value ? L"LT" : L"RT";
-        const wchar_t* labels[]{L"A",L"B",L"X",L"Y",L"LB",L"RB",L"Menu / Start"};
+        const wchar_t* labels[]{L"A",L"B",L"X",L"Y",L"LB",L"RB",L"Menu / Start",L"Left stick click",L"Right stick click"};
         return labels[value];
     }
     void selector(RectF r, int field) {
@@ -307,7 +307,7 @@ struct SettingsView {
         const int field = controls.dropdown;
         const auto rows = controls.options(pad,field);
         float h = 43.f*rows.size(), y = picker.GetBottom()+4;
-        if (y+h > 631) y = picker.Y-h-4;
+        if (y+h > 631) y = (std::max)(48.f,picker.Y-h-4);
         c.fill({0,0,width,height},0x48000000);
         c.fill({picker.X-1,y-1,picker.Width+2,h+2},0xff555960);
         for (int value : rows) {
@@ -411,14 +411,16 @@ struct SettingsView {
     }
     void mapping() {
         c.label(L"Choosing a button already in use swaps the two assignments.",{left-3,226,span,32},16,silver);
-        const wchar_t* labels[]{L"Steering",L"Throttle",L"Brake",L"A / Confirm",L"B / Cancel",L"X",L"Y",L"Start"};
-        for (int i=0; i<8; ++i) {
-            float x = left+411.f*(i/4), y = 266.f+78*(i%4);
-            c.label(labels[i],{x-3,y,165,68},18,white,true);
-            selector({x+168,y+10,196,48},i);
-            if (i%4 != 3) c.line(x,y+73,x+364,y+73,divider,1);
+        const wchar_t* labels[]{L"Steering",L"Throttle",L"Brake",L"A / Confirm",L"B / Cancel",L"X",L"Y",L"Start",L"Look behind"};
+        const int order[]{Controls::steering,Controls::throttle,Controls::brake,Controls::lookBehind,
+                          Controls::confirm,Controls::cancel,Controls::x,Controls::y,Controls::start};
+        for (int i=0; i<std::size(order); ++i) {
+            float x = i<4 ? left : left+411.f, y = 266.f+68*(i<4 ? i : i-4);
+            c.label(labels[order[i]],{x-3,y,165,64},18,white,true);
+            selector({x+155,y+8,209,48},order[i]);
+            if (i!=3 && i!=8) c.line(x,y+66,x+364,y+66,divider,1);
         }
-        c.label(L"The D-pad controls the game menus.",{left-3,580,span,32},16,silver);
+        c.label(L"Hold for a full-screen rear view.",{left-3,554,404,32},16,silver);
     }
     void tuning() {
         const auto& pad = draft.bindings.gamepad;

@@ -44,7 +44,14 @@ screen size** reduces the work of rendering 32:9 without narrowing the view.
 | Confirm / back | A / B | X / C |
 | Steer | Left stick | J / L |
 | Throttle / brake | Right / left trigger | V / B |
+| Look behind | Press and hold the right stick | Hold Space |
 | X / Y | X / Y | Z / S |
+
+Hold **Look behind** while driving to turn the main camera 180° and
+see the track behind you in full screen. Release to return to the cockpit.
+Steering and pedals keep working while you look back. Remap the button
+in **Settings → Controls**. For a wheel, assign **Look behind** in
+**Steering wheel → Buttons** on each rim you use.
 
 Press **F9** to save the current game frame as a timestamped PNG in
 `screenshots/` beside `F355.exe`. Screenshots use the full render

@@ -62,6 +62,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
                 static const wchar_t* arrows[]{L"Left",L"Up",L"Right",L"Down"};
                 if (k >= VK_LEFT && k <= VK_DOWN) return arrows[k-VK_LEFT];
                 if (k == VK_RETURN) return L"Enter";
+                if (k == VK_SPACE) return L"Space";
                 return Text(1,wchar_t(k));
             },playing};
             view.draw(artwork);
@@ -75,11 +76,11 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
             expected.insert(expected.end(),{Command::vsync,Command::fps});
         } else if (page == Section::controls) {
             expected.insert(expected.end(),{Command::inputPage,Command::inputPage,Command::reset});
-            if (panel.page == Controls::keyboard) expected.insert(expected.end(),13,Command::bind);
+            if (panel.page == Controls::keyboard) expected.insert(expected.end(),14,Command::bind);
             else {
                 if (panel.devices.active || draft.bindings.gamepad.slot) expected.push_back(Command::open);
                 if (panel.page != Controls::gamepad) expected.push_back(Command::inputPage);
-                if (panel.page == Controls::mapping) expected.insert(expected.end(),8,Command::open);
+                if (panel.page == Controls::mapping) expected.insert(expected.end(),9,Command::open);
                 if (panel.page == Controls::advanced)
                     expected.insert(expected.end(),{Command::deadZone,Command::sensitivity,Command::throttleDead,Command::brakeDead});
                 if (panel.devices.active && panel.page != Controls::mapping) expected.push_back(Command::test);
@@ -474,6 +475,10 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     render(Section::controls,L"buttons.png");
     panel.choose(pad,0);
     require(pad.buttons[0] == 6 && pad.buttons[4] == 0, "Start and A swap");
+    require(panel.open(pad,Controls::lookBehind,0)==8, "Default look behind control");
+    render(Section::controls,L"look-behind.png");
+    panel.choose(pad,5);
+    require(pad.map({0x200}).buttons==f355::input::LookBehind, "Assign look behind to RB");
     panel.open(pad,Controls::brake,0);
     panel.choose(pad,0);
     require(panel.selected(pad,Controls::throttle) == 1, "Trigger swap");

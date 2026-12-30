@@ -19,14 +19,14 @@ struct RimView {
 
     static constexpr const wchar_t* actions[Buttons::count]{
         L"A",L"B",L"Start",L"D-pad Up",L"D-pad Down",L"D-pad Left",L"D-pad Right",
-        L"Shift up",L"Shift down"
+        L"Shift up",L"Shift down",L"Look behind"
     };
     static constexpr const wchar_t* functions[Buttons::count]{
         L"Confirm / Toggle assist",L"Back / Select assist",L"Start / Pause",
         L"Navigate up in menus",L"Navigate down in menus",L"Navigate left",L"Navigate right",
-        L"Next gear on track",L"Previous gear on track"
+        L"Next gear on track",L"Previous gear on track",L"Hold for rear view"
     };
-    static constexpr float rowHeight=37;
+    static constexpr float rowHeight=34;
     static Text slotName(int slot) {
         return Text(actions[Buttons::action(slot)])+(slot%2 ? L" (secondary)" : L" (primary)");
     }
@@ -74,6 +74,10 @@ struct RimView {
                 PointF points[]{{317,cy-9},{317,cy+9},{334,cy}};
                 SolidBrush fill(colour);
                 c.g.FillPolygon(&fill,points,3);
+            } else if (action==Buttons::lookBehind) {
+                c.line(337,cy,313,cy,colour,2);
+                c.line(321,cy-8,313,cy,colour,2);
+                c.line(321,cy+8,313,cy,colour,2);
             } else if (Buttons::shift(action)) {
                 c.fill({312,cy-12,26,24},charcoal);
                 c.fill({318,cy-1,14,2},colour);

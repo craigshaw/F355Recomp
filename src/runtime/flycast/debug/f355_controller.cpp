@@ -153,6 +153,10 @@ void f355GetInput(MapleInputState states[4]) {
 #endif
 
 namespace f355pad {
+bool lookBehind() {
+    return session && (session->sample.buttons & f355::input::LookBehind);
+}
+
 void poll(f355::PadSample* states, uint64_t frame, const f355menu::Action* script) {
 #ifdef F355_STANDALONE
     if (!session) session = std::make_unique<Session>();

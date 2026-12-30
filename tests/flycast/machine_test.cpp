@@ -53,7 +53,7 @@ namespace f355menu {
 void onRenderThread(std::function<void(bool)> task) { task(false); }
 }
 namespace f355::graphics {
-void aspect(presentation::View) {}
+void aspect(presentation::View, bool) {}
 static std::vector<Byte> pixels;
 static bool dirty;
 static int end, blank;

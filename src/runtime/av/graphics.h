@@ -13,7 +13,7 @@ class Deserializer;
 namespace f355::graphics {
 using Word = std::uint32_t;
 using Byte = std::uint8_t;
-void aspect(presentation::View view);
+void aspect(presentation::View view, bool lookBehind);
 void content(const char* path, const std::string& id);
 void clearContent();
 void allocate();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "f355_types.h"
 #ifdef F355_MACHINE
+#include "f355_controller.h"
 #include "../../machine/clock.h"
 #include "../../machine/registers.h"
 #include "../../input/wheel_windows.h"
@@ -36,6 +37,7 @@ void f355FinishFiles();
 #ifdef F355_MACHINE
 #include "../../av/graphics.h"
 #include "../../presentation/aspect.h"
+#include "../../presentation/look_behind.h"
 #else
 void f355SelectAspect();
 #endif
@@ -235,8 +237,11 @@ void frame()
 #endif
 #ifdef F355_GAME_WIDESCREEN
 #ifdef F355_MACHINE
-    f355::graphics::aspect(appliedView == View::original ? View::original
-        : selectView(f355::device::ram(), RAM_SIZE, appliedView == View::superwide ? &drivingCamera : nullptr));
+    auto* ram = f355::device::ram();
+    const auto view = appliedView == View::original ? View::original
+        : selectView(ram, RAM_SIZE, appliedView == View::superwide ? &drivingCamera : nullptr);
+    const bool held = f355pad::lookBehind() && canLookBehind(ram, RAM_SIZE);
+    f355::graphics::aspect(view, rearCamera.scanout(held));
 #else
     f355SelectAspect();
 #endif

@@ -45,6 +45,19 @@ class StandaloneTests(unittest.TestCase):
         self.assertEqual(code.count('takeCommand<op_6203>'), 2)
         self.assertEqual(code.count('if(op_6203(s,memory,false)'), 2)
 
+    def test_camera_yaw_is_site_specific(self):
+        pc = 0x0c02425c
+        ops = {pc: 0x04bd, pc+2: 0x04bd}
+        body = '\n'.join(guarded.unit(0, list(ops), ops, {pc}, None))
+        result = guarded.camera_transfer(body)
+        self.assertIn('cameraYaw<op_04bd,State,Memory>>(0x04bdu)', result)
+        self.assertEqual(result.count('b.step<op_04bd>'), 1)
+        with self.assertRaises(ValueError):
+            guarded.camera_transfer(body.replace('0x04bdu', '0x0009u', 1))
+        code = fast.emit([fast.region(ops, pc, 'run', 2)], ops, native=True)
+        self.assertEqual(code.count('cameraYaw<op_04bd>'), 2)
+        self.assertEqual(code.count('if(op_04bd(s,memory,false)'), 2)
+
     def test_stale_alternative_has_own_guard(self):
         text = guarded.variants([(BASE, 9)])
         self.assertIn('if(opcode!=0x0009u) return false;', text)
