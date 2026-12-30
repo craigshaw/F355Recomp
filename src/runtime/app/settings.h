@@ -341,5 +341,6 @@ inline bool needsImport(const fs::path& home) {
 
 void verifyInstallation(const fs::path& home);
 bool launch(const fs::path& home, Settings& settings);
-bool editSettings(HWND owner, Settings& preferences);
+enum class LauncherResult { cancel, play, saveAndResume, exitToDesktop };
+LauncherResult editSettings(HWND owner, Settings& preferences);
 } // namespace f355::app

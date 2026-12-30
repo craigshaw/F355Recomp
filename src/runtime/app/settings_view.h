@@ -61,7 +61,7 @@ struct SettingsView {
                          wheelPage, browseWheel, useWheel, enableForce, wheelGain, road, kerb, impact,
                          damping, wheelOverlay, resetWheel, editAxis, captureRange, cancelRange,
                          resetAxis, invertAxis, innerZone, outerZone, rimAction, sourceAction,
-                         volume, mute, full, skip, playIntro, record, cancel, save };
+                         volume, mute, full, skip, playIntro, record, cancel, save, exitToDesktop };
     static constexpr ARGB background = 0xff17191d, rail = 0xff0b0e10, chip = charcoal;
     static constexpr int left = 307, right = 1082, span = right-left;
     Canvas& c;
@@ -174,6 +174,20 @@ struct SettingsView {
             }
             icon(i,46,y+34,color);
             c.label(names[i],{75,y,158,69},i==int(Section::wheel) ? 19.f : 21.f,color,true);
+        }
+        if (playing) {
+            c.line(33,545,235,545,divider,1);
+            RectF row{0,560,267,60};
+            const bool hot = add(row,Command::exitToDesktop,0);
+            if (hot) c.fill(row,chip);
+            const auto color = hot ? white : silver;
+            c.line(46,580,35,580,color);
+            c.line(35,579,35,601,color);
+            c.line(35,600,46,600,color);
+            c.line(42,590,58,590,color);
+            c.line(51,583,58,590,color);
+            c.line(51,597,58,590,color);
+            c.label(L"Exit to desktop",{75,row.Y,183,row.Height},19,color,true);
         }
     }
     void segment(RectF r, Command cmd, int value, const Text& name, bool selected, float size = 18) {
@@ -707,7 +721,7 @@ struct SettingsView {
                 L"Force feedback starts automatically when you drive.",
                 {left-3,557,587,30},17,white,true);
         c.label(playing ? L"Save & resume applies these settings. Cancel keeps your previous settings."
-                        : L"Press F10 while driving to pause and adjust these settings.",
+                        : L"Press Esc or F10 while driving to pause and adjust these settings.",
                 {left-3,588,span,26},16,silver);
     }
     void sound() {
@@ -746,8 +760,8 @@ struct SettingsView {
         const bool dirty = !draft.samePreferences(saved);
         if (playing) {
             c.label(L"Game paused",{left-3,650,320,30},18,white,true);
-            c.label(dirty ? L"F10 to discard changes and resume" : L"F10 to resume",{left-3,681,330,26},16,silver);
-        } else c.label(dirty ? L"Unsaved changes" : L"Press F10 for Settings during play.",
+            c.label(dirty ? L"Esc or F10 to discard changes and resume" : L"Esc or F10 to resume",{left-3,681,330,26},16,silver);
+        } else c.label(dirty ? L"Unsaved changes" : L"Esc or F10 opens Settings during play.",
                        {left-3,650,330,64},16,silver);
         RectF cancel{646,654,147,56};
         c.center(L"Cancel",cancel,20,add(cancel,Command::cancel,0) ? yellow : silver);

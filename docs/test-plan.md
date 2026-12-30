@@ -493,7 +493,7 @@ column separately.
 | W36 | Compare VSync on and off, toggle F and check pacing through a whole race |  | [Long Beach CPU retest](wheel-support.md#long-beach-cpu-retest) · 5120 × 1440 fullscreen with VSync. The retest averaged 59.943 scanouts/s over 182 seconds. VSync off and F still open. |
 | W37 | Compare muted, low and full launcher volume in menus and on track |  |  |
 | W38 | Listen through a race, pause, replay and return to menu |  | Check engine, collisions, announcer, music and dropouts |
-| W39 | Exit via Esc and window close, then reopen with saved settings |  |  |
+| W39 | Pause with Esc or F10, choose Exit to desktop, reopen with saved settings and close the window | ✓ | 30 Dec 2026 · `3e2f11af` · [Windows test](../tests/flycast/standalone_start.cpp) · Both keys resumed after discarding edits. Exit closed without a prompt. Saved settings survived relaunch and window close. Keyboard exit and Alt+F4 also passed. |
 | W40 | Press F9 to save the full game frame, hold it, then press twice quickly | ✓ | 28 Dec 2026 · `909b6a3f` · Three 1280 × 960 PNGs from a 960 × 720 window at the title screen. Recovered after a file blocked the folder. |
 
 ### Wheel and pedals

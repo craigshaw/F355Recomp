@@ -16,7 +16,7 @@ Start F355.exe on the rig PC. Choose Play in the launcher.
   X / C            Confirm / back in the game
   Right paddle     Shift up
   Left paddle      Shift down
-  Esc              Close the game from play
+  Esc / F10        Pause and open Settings
 
 Try Championship at Motegi, Intermediate with paddle shift and wheel Type A.
 Turn off automatic braking for the brake test. Start with a gentle throttle
@@ -30,6 +30,7 @@ The launcher Controls page edits the gamepad and keyboard. Wheel bindings
 come from wheel.ini for this trial. Driver saves work. F11/F12 quick slots
 and session recording are disabled in wheel mode.
 
-After the drive, close with Esc. Leave cache/last/wheel-input.txt in place
-and tell me how steering around centre, brake release and shifting felt.
+After the drive, press Esc and choose Exit to desktop. Leave
+cache/last/wheel-input.txt in place and tell me how steering around
+centre, brake release and shifting felt.
 A new session replaces that diagnostic file.

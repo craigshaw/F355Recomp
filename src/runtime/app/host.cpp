@@ -94,20 +94,20 @@ extern "C" int SDLCALL f355Event(SDL_Event* e) {
         if (e->type == SDL_QUIT) f355::wheel::suspendFeedback();
 #endif
         if (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) {
+#ifndef F355_MACHINE
+            // The research host has no in-game launcher.
             if (!checking && e->type == SDL_KEYDOWN && !e->key.repeat && e->key.keysym.sym == SDLK_ESCAPE) {
-#ifdef F355_MACHINE
-                f355::wheel::suspendFeedback();
-#endif
                 e->type = SDL_QUIT;
                 return 1;
             }
+#endif
             if (!checking && e->type == SDL_KEYDOWN && !e->key.repeat &&
                 !(e->key.keysym.mod & (KMOD_ALT | KMOD_CTRL | KMOD_SHIFT | KMOD_GUI))) {
                 if (e->key.keysym.sym == SDLK_f) displayCounter(!showCounter);
 #ifdef F355_MACHINE
                 if (e->key.keysym.sym == SDLK_F5 && f355::wheel::live) f355::wheel::toggleOverlay();
                 if (e->key.keysym.sym == SDLK_F9) screenshotRequested = true;
-                if (e->key.keysym.sym == SDLK_F10) {
+                if (e->key.keysym.sym == SDLK_ESCAPE || e->key.keysym.sym == SDLK_F10) {
                     f355::wheel::suspendFeedback(true);
                     settingsRequested = true;
                 }
@@ -176,7 +176,7 @@ static void pumpScreenshot(std::future<void>& writing) {
     }
 }
 
-static void pauseForSettings(Settings& preferences) {
+static LauncherResult pauseForSettings(Settings& preferences) {
     session.stop();
     // Prefill session shortcuts and live wheel tuning. Only an explicit
     // Save & resume persists these values or applies any further edits.
@@ -184,17 +184,19 @@ static void pauseForSettings(Settings& preferences) {
     preferences.fullscreen = display::fullscreen();
     if (wheel::live) wheel::readPreferences(preferences.steeringWheel,preferences.wheelChoice);
     const int cursor = SDL_ShowCursor(SDL_ENABLE);
-    bool changed = false;
+    auto result = LauncherResult::cancel;
     try {
-        changed = editSettings(static_cast<HWND>(display::nativeWindow()), preferences);
+        result = editSettings(static_cast<HWND>(display::nativeWindow()), preferences);
     } catch (const std::exception& error) {
         graphics::notify(error.what(), 4000);
     }
-    // The native dialog can receive the key-up for SDL's opening F10.
+    // The native dialog can receive the key-up for SDL's opening Esc or F10.
     // Otherwise SDL treats the next press as an auto-repeat.
     SDL_ResetKeyboard();
     SDL_ShowCursor(cursor);
-    if (changed) {
+    // Leave the CPU and wheel suspended for the normal shutdown path.
+    if (result == LauncherResult::exitToDesktop) return result;
+    if (result == LauncherResult::saveAndResume) {
         if (wheel::live) wheel::applyPreferences(preferences.steeringWheel,preferences.wheelChoice.feedback);
         if (presentation::requestedView != preferences.view) {
             presentation::requestedView = preferences.view;
@@ -209,6 +211,7 @@ static void pauseForSettings(Settings& preferences) {
     if (wheel::live) wheel::resumeFeedback();
     displayCounter(showCounter);
     session.start();
+    return result;
 }
 
 void runDesktop(const Desktop& options, const SessionPaths& paths, const Settings* player) {
@@ -238,7 +241,7 @@ void runDesktop(const Desktop& options, const SessionPaths& paths, const Setting
             if (screenshotRequested || screenshot.valid()) pumpScreenshot(screenshot);
             if (settingsRequested && player) {
                 settingsRequested = false;
-                pauseForSettings(preferences);
+                if (pauseForSettings(preferences) == LauncherResult::exitToDesktop) break;
                 continue;
             }
             if (session.render()) display::present();

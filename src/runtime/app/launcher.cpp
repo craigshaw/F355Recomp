@@ -49,7 +49,8 @@ struct Launcher {
     Page page = homePage;
     std::vector<Button> buttons;
     int hovered = -1, focus = 0, pressed = -1, capture = -1;
-    bool keyboard = false, accepted = false;
+    bool keyboard = false;
+    LauncherResult result = LauncherResult::cancel;
     std::vector<std::string> drivers;
     DriverProfile profile;
     HomeMenu menu;
@@ -89,7 +90,7 @@ struct Launcher {
             previousPad = 0xffff;
             keyboard = true;
 #ifdef F355_MACHINE
-            // F10 keeps the same base. The game reader is suspended until
+            // Pausing keeps the same base. The game reader is suspended until
             // this dialog and its nonexclusive monitor have closed.
             auto& view = panel.wheelPanel;
             view.scanned = true;
@@ -105,8 +106,9 @@ struct Launcher {
     }
 
     void refresh() { InvalidateRect(window, nullptr, FALSE); }
-    int sections() const {
-        return SettingsView::sections - (panel.wheelPanel.available() ? 0 : 1);
+    int sidebarButtons() const {
+        // Exit follows the available sections only while the game is paused.
+        return SettingsView::sections - (panel.wheelPanel.available() ? 0 : 1) + int(playing);
     }
     void stopMonitor() {
 #ifdef F355_MACHINE
@@ -154,20 +156,20 @@ struct Launcher {
         const bool listening=wheels.source.listening;
         wheels.sample(frame,GetTickCount64());
         if (listening && !wheels.source.listening) {
-            resetFocus(sections()+WheelPanel::tabCount(*d,true));
+            resetFocus(sidebarButtons()+WheelPanel::tabCount(*d,true));
             return;
         }
         if (wheels.rim.mode==RimEditor::listen) {
             const int slot=wheels.rim.slot;
             const auto base=SourceEditor::defaults(*d,bindings);
             if (wheels.rim.capture(frame,draft.steeringWheel.rims,base)) {
-                resetFocus(sections()+WheelPanel::tabCount(*d,true)+
+                resetFocus(sidebarButtons()+WheelPanel::tabCount(*d,true)+
                            (wheels.rim.mode==RimEditor::mapping ? 5+slot : 0));
                 return;
             }
         }
         if (live!=(frame.status==wheel::MonitorFrame::Status::live) || capturing!=wheels.range.active())
-            resetFocus(sections()+int(wheels.tab));
+            resetFocus(sidebarButtons()+int(wheels.tab));
         else if (changed || ready!=wheels.range.ready()) refresh();
 #endif
     }
@@ -265,7 +267,7 @@ struct Launcher {
             }
         } else draft = saved;
         if (playing) {
-            accepted = apply;
+            result = apply ? LauncherResult::saveAndResume : LauncherResult::cancel;
             close();
         } else change(homePage);
     }
@@ -282,7 +284,7 @@ struct Launcher {
         if (page==preferences && section==Section::wheel && wheels.editing>=0) {
             if (wheels.range.active()) wheels.range = {};
             else wheels.edit();
-            resetFocus(sections()+int(wheels.tab));
+            resetFocus(sidebarButtons()+int(wheels.tab));
             return;
         }
         if (page == preferences && section == Section::controls) {
@@ -368,7 +370,7 @@ struct Launcher {
 
     void startGame() {
         if (!fs::exists(home / "settings.ini")) save();
-        accepted = true;
+        result = LauncherResult::play;
         DestroyWindow(window);
     }
     void driverPage(int number) {
@@ -439,9 +441,9 @@ struct Launcher {
             if (child) panel.parentFocus = focus;
             panel.page = next;
             // The sidebar, two tabs and Reset precede the optional slot picker.
-            if (child) resetFocus(sections() + (panel.devices.active || pad.slot ? 4 : 3));
+            if (child) resetFocus(sidebarButtons() + (panel.devices.active || pad.slot ? 4 : 3));
             else if (returning && next == Controls::gamepad) resetFocus(panel.parentFocus);
-            else resetFocus(sections()+value);
+            else resetFocus(sidebarButtons()+value);
             break;
         }
         case Setting::open: resetFocus(panel.open(pad,value,focus)); break;
@@ -471,7 +473,7 @@ struct Launcher {
             wheels.browse(draft.wheelChoice,value);
             const auto* d = wheels.shown(draft.wheelChoice);
             const int tabs = d ? WheelPanel::tabCount(*d,d==wheels.devices.selected(draft.wheelChoice)) : 1;
-            resetFocus(sections()+tabs+int(value>0));
+            resetFocus(sidebarButtons()+tabs+int(value>0));
             break;
         }
         case Setting::useWheel:
@@ -489,7 +491,7 @@ struct Launcher {
             if (command==Setting::useWheel) draft.wheelChoice.enabled = !active;
             else if (active && d->supportsFeedback()) draft.wheelChoice.feedback = !draft.wheelChoice.feedback;
             const int tabs = WheelPanel::tabCount(*d,draft.wheelChoice.enabled);
-            resetFocus(sections()+tabs+(wheels.devices.list.size()>1 ? 2 : 0)+2*int(command==Setting::enableForce));
+            resetFocus(sidebarButtons()+tabs+(wheels.devices.list.size()>1 ? 2 : 0)+2*int(command==Setting::enableForce));
             break;
         }
         case Setting::wheelOverlay: draft.steeringWheel.overlay = !draft.steeringWheel.overlay; break;
@@ -509,7 +511,7 @@ struct Launcher {
             if (!editor.active()) wheels.edit();
             editor.command(value,*d,wheels.devices,wheels.readings,draft.steeringWheel);
             if (!wheels.monitoring()) stopMonitor();
-            resetFocus(sections()+WheelPanel::tabCount(*d,true));
+            resetFocus(sidebarButtons()+WheelPanel::tabCount(*d,true));
             break;
         }
         case Setting::rimAction: {
@@ -528,7 +530,7 @@ struct Launcher {
             const int row=editor.slot;
             editor.command(value,draft.steeringWheel.rims,
                            SourceEditor::defaults(*d,draft.steeringWheel.sources),serial);
-            int target=sections()+WheelPanel::tabCount(*d,true);
+            int target=sidebarButtons()+WheelPanel::tabCount(*d,true);
             if (editor.naming()) ++target;
             else if (editor.mode==RimEditor::mapping) {
                 if (row>=0) target+=5+row;
@@ -543,7 +545,7 @@ struct Launcher {
             if (!d || (!playing && d!=wheels.devices.selected(draft.wheelChoice))) break;
             const int parent = wheels.editing==2 ? 1 : 0;
             wheels.edit(value);
-            resetFocus(sections()+WheelPanel::tabCount(*d,true)+(value<0 ? parent : 0));
+            resetFocus(sidebarButtons()+WheelPanel::tabCount(*d,true)+(value<0 ? parent : 0));
             break;
         }
         case Setting::captureRange:
@@ -585,6 +587,10 @@ struct Launcher {
         case Setting::record: draft.recordGameplay = !draft.recordGameplay; break;
         case Setting::cancel: leaveSettings(false); break;
         case Setting::save: leaveSettings(true); break;
+        case Setting::exitToDesktop:
+            result = LauncherResult::exitToDesktop;
+            close();
+            break;
         }
     }
     void preferencesPage(Canvas& c) {
@@ -996,8 +1002,8 @@ struct Launcher {
             if (changed || before.connected != devices.connected) {
                 if (changed) panel.testing = false;
                 panel.dropdown = -1;
-                panel.parentFocus = sections();
-                resetFocus(sections());
+                panel.parentFocus = sidebarButtons();
+                resetFocus(sidebarButtons());
             } else if (before.pad.buttons != pad.buttons || before.pad.lx != pad.lx || before.pad.rx != pad.rx ||
                        before.pad.rt != pad.rt || before.pad.lt != pad.lt) refresh();
             if (panel.testing) {
@@ -1135,7 +1141,7 @@ struct Launcher {
         case WM_SYSKEYDOWN:
         case WM_KEYDOWN:
             // Don't send a held Esc or F10 to SDL as a fresh press when
-            // focus returns. Ignore the release of the opening F10.
+            // focus returns. Ignore the release of the opening key.
             if (playing && (wp == VK_F10 || wp == VK_ESCAPE)) {
                 if (!(lp & (1LL << 30))) dismissKey = wp;
                 return 0;
@@ -1184,7 +1190,7 @@ struct Launcher {
             return 0;
         }
     }
-    bool run(HWND owner = nullptr) {
+    LauncherResult run(HWND owner = nullptr) {
         WNDCLASSW wc{};
         wc.hInstance = GetModuleHandleW(nullptr);
         wc.lpszClassName = L"F355Launcher";
@@ -1219,10 +1225,10 @@ struct Launcher {
         // SDL reuses this thread. Preserve any quit already addressed to the game.
         MSG message{};
         while (IsWindow(window)) {
-            int result = GetMessageW(&message,nullptr,0,0);
-            if (result <= 0) {
+            int status = GetMessageW(&message,nullptr,0,0);
+            if (status <= 0) {
                 close();
-                if (!result && owner) PostQuitMessage(int(message.wParam));
+                if (!status && owner) PostQuitMessage(int(message.wParam));
                 break;
             }
             TranslateMessage(&message);
@@ -1230,7 +1236,7 @@ struct Launcher {
         }
         UnregisterClassW(wc.lpszClassName,wc.hInstance);
         if (failure) std::rethrow_exception(failure);
-        return accepted;
+        return result;
     }
 };
 } // namespace f355::app::ui
@@ -1239,9 +1245,9 @@ namespace f355::app {
 bool launch(const fs::path& home, Settings& settings) {
     ui::GraphicsSession graphics;
     ui::Launcher launcher(home,settings);
-    return launcher.run();
+    return launcher.run() == LauncherResult::play;
 }
-bool editSettings(HWND owner, Settings& preferences) {
+LauncherResult editSettings(HWND owner, Settings& preferences) {
     require(owner != nullptr,"Cannot locate the game window");
     ui::GraphicsSession graphics;
     ui::Launcher launcher(executable().parent_path(),preferences,true);

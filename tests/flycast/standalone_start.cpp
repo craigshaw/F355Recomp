@@ -33,7 +33,7 @@ static BOOL CALLBACK findWindow(HWND hwnd, LPARAM param) {
     return TRUE;
 }
 
-static bool inGameSettings(Window& found, const std::filesystem::path& ini) {
+static bool inGameSettings(Window& found, const std::filesystem::path& ini, bool exitToDesktop) {
     auto wait = [&](bool open) {
         for (int i = 0; i < 120; ++i) {
             Sleep(50);
@@ -50,12 +50,14 @@ static bool inGameSettings(Window& found, const std::filesystem::path& ini) {
     auto send = [&](UINT msg, WPARAM key = 0, LPARAM bits = 0) {
         return SendMessageTimeoutW(found.settings,msg,key,bits,SMTO_ABORTIFHUNG,3000,nullptr) != 0;
     };
-    auto open = [&] {
-        const LPARAM bits = 1 | (MapVirtualKeyW(VK_F10,MAPVK_VK_TO_VSC) << 16);
-        // Key-up normally lands in the new focused window. Sending it
-        // to the game instead would mask a stuck F10 in SDL.
-        return PostMessageW(found.game,WM_SYSKEYDOWN,VK_F10,bits) && wait(true) &&
-               send(WM_SYSKEYUP,VK_F10,bits | 0xc0000000) && send(WM_PAINT);
+    auto open = [&](UINT key) {
+        const LPARAM bits = 1 | (MapVirtualKeyW(key,MAPVK_VK_TO_VSC) << 16);
+        const UINT down = key == VK_F10 ? WM_SYSKEYDOWN : WM_KEYDOWN;
+        const UINT up = key == VK_F10 ? WM_SYSKEYUP : WM_KEYUP;
+        // A held opening key can repeat and release in the new window.
+        // Neither event should dismiss Settings or leave the key stuck in SDL.
+        return PostMessageW(found.game,down,key,bits) && wait(true) &&
+               send(down,key,bits | 0x40000000) && send(up,key,bits | 0xc0000000) && send(WM_PAINT);
     };
     auto click = [&](int x, int y) {
         RECT client{};
@@ -65,11 +67,20 @@ static bool inGameSettings(Window& found, const std::filesystem::path& ini) {
             && (!IsWindow(found.settings) || send(WM_PAINT));
     };
     auto value = [&](const wchar_t* key) { return GetPrivateProfileIntW(L"F355",key,999,ini.c_str()); };
-    if (!open() || !click(750,470) ||
+    if (exitToDesktop) {
+        // Leave an unsaved resolution edit. No confirmation or WM_CLOSE
+        // should be needed for the process to finish and flush its recording.
+        return open(VK_ESCAPE) && click(625,450) && click(135,590);
+    }
+    if (!open(VK_ESCAPE) || !click(750,470) ||
+        !send(WM_KEYDOWN,VK_ESCAPE) || !send(WM_KEYUP,VK_ESCAPE) || !wait(false)
+        || value(L"RenderScale") != 1) return false;
+    std::puts("Esc discarded changes and returned to the same game window");
+    if (!open(VK_F10) || !click(750,470) ||
         !send(WM_SYSKEYDOWN,VK_F10) || !send(WM_SYSKEYUP,VK_F10) || !wait(false)
         || value(L"RenderScale") != 1) return false;
     std::puts("F10 discarded changes and returned to the same game window");
-    if (!open() || !click(971,386) || !click(750,470) || !click(405,565) || !click(892,565)
+    if (!open(VK_ESCAPE) || !click(971,386) || !click(750,470) || !click(405,565) || !click(892,565)
         || !click(935,318) // Superwide now, including its own F11 slot
         || !click(110,263) || !click(853,500) // Controls and steering dead zone
         || !click(559,65) || !click(607,310) || !send(WM_KEYDOWN,'T') // Keyboard, throttle
@@ -79,7 +90,7 @@ static bool inGameSettings(Window& found, const std::filesystem::path& ini) {
     if (value(L"Fullscreen") != 1 || value(L"RenderScale") != 2 || value(L"VSync") != 0 ||
         value(L"ShowFPS") != 1 || value(L"Widescreen") != 2 || value(L"DeadZone") != 20 ||
         value(L"Key11") != 'T' || value(L"Volume") != 50 || value(L"RecordGameplay") != 0) return false;
-    if (!open()) return false;
+    if (!open(VK_F10)) return false;
     RECT size{};
     MONITORINFO monitor{sizeof(monitor)};
     if (!GetClientRect(found.game,&size) ||
@@ -89,7 +100,7 @@ static bool inGameSettings(Window& found, const std::filesystem::path& ini) {
     if (!click(625,450) || !send(WM_KEYDOWN,VK_ESCAPE) || !send(WM_KEYUP,VK_ESCAPE) ||
         !wait(false) || value(L"RenderScale") != 2)
         return false;
-    if (!open() || !click(790,386) || !click(961,682) || !wait(false) || value(L"Fullscreen") != 0)
+    if (!open(VK_ESCAPE) || !click(790,386) || !click(961,682) || !wait(false) || value(L"Fullscreen") != 0)
         return false;
     std::puts("In-game display, controls, volume, next-launch preferences and Esc passed");
     return true;
@@ -268,7 +279,8 @@ int wmain(int argc, wchar_t** argv) {
     found.game = nullptr;
     EnumWindows(findWindow, reinterpret_cast<LPARAM>(&found));
     if (!found.game) return 7;
-    if (settings && !inGameSettings(found,exe.parent_path() / L"settings.ini")) {
+    const auto ini = exe.parent_path() / L"settings.ini";
+    if (settings && !inGameSettings(found,ini,false)) {
         if (found.settings) PostMessageW(found.settings,WM_CLOSE,0,0);
         PostMessageW(found.game,WM_CLOSE,0,0);
         return 23;
@@ -302,12 +314,19 @@ int wmain(int argc, wchar_t** argv) {
             resumed = key(VK_F12) && WaitForSingleObject(child.hProcess, 3000) == WAIT_TIMEOUT;
         }
     }
-    if (!PostMessageW(found.game, WM_CLOSE, 0, 0)) return 7;
+    if (settings) {
+        if (!inGameSettings(found,ini,true)) {
+            if (found.settings) PostMessageW(found.settings,WM_CLOSE,0,0);
+            PostMessageW(found.game,WM_CLOSE,0,0);
+            return 24;
+        }
+    } else if (!PostMessageW(found.game, WM_CLOSE, 0, 0)) return 7;
     if (WaitForSingleObject(child.hProcess, 20000) != WAIT_OBJECT_0) return 8;
     DWORD code = 1;
     if (!GetExitCodeProcess(child.hProcess, &code)) return 9;
     CloseHandle(child.hProcess);
     std::printf("Closed F355 Challenge normally. Exit code %lu\n", code);
+    if (settings && GetPrivateProfileIntW(L"F355",L"RenderScale",0,ini.c_str()) != 2) return 25;
     if (quick && code == 0) {
         // A recording switches to F355RC02 only after a successful restore.
         if (!resumed) return 15;

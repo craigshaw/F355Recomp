@@ -49,12 +49,13 @@ pedals and force feedback worked.
 | **Shift** | Hold while starting `F355.exe` to open the launcher even if you’ve enabled **Skip launcher**. |
 | **F5** | Toggle the steering, pedal and force feedback overlay while driving with a wheel. |
 | **F9** | Save a full-resolution PNG in `screenshots/` beside `F355.exe`. |
-| **F10** | Pause and open the launcher’s Settings. Press again to discard changes and resume. |
+| **Esc** or **F10** | Pause and open the launcher’s Settings. Press again to discard changes and resume. |
 | **F11** | Save the race, replacing the current driver’s quick save for this view. |
 | **F12** | Resume the saved race, even after restarting the game. |
 | **F** | Toggle the frame rate counter. |
 | **Alt+Enter** | Switch between fullscreen and windowed mode. |
-| **Esc** | Back out of Settings or quit the game during play. |
+
+To quit, press **Esc** or **F10** and choose **Exit to desktop**.
 
 **F11** and **F12** are disabled in wheel mode.
 [Driving controls and save details](docs/playing.md#driving).

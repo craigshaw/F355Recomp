@@ -68,6 +68,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
             view.draw(artwork);
         }
         std::vector<Command> expected(wheels.available() ? 5 : 4,Command::section);
+        if (playing) expected.push_back(Command::exitToDesktop);
         if (page == Section::display) {
             expected.insert(expected.end(),3,Command::camera);
             expected.insert(expected.end(),2,Command::window);
@@ -105,6 +106,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     require(screen.drivingHeight(draft) == 540 && draft.renderSize(540) == L"1920 × 540", "Visible height");
     require(screen.explanation(draft).find(L"1920 × 540") != Text::npos, "Visible game area");
     render(Section::display,L"display.png");
+    render(Section::display,L"paused-clean.png",true);
     f355::wheel::Device base;
     base.name = L"Fanatec Podium Wheel Base DD1";
     base.id = std::wstring(44,L'a');
@@ -462,6 +464,7 @@ void settingsPages(const LauncherArt& art, const fs::path& out) {
     require(panel.open(pad,Controls::device,7) == 0 && panel.options(pad,Controls::device) == std::vector<int>{0,1,3},
             "Available gamepads");
     render(Section::controls,L"devices.png");
+    render(Section::controls,nullptr,true);
     panel.choose(pad,3);
     require(pad.slot == 3 && panel.open(pad,Controls::device,7) == 2, "Gamepad selection");
     panel.choose(pad,0);

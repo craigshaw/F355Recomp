@@ -61,11 +61,15 @@ Press **F9** to save the current game frame as a timestamped PNG in
 `screenshots/` beside `F355.exe`. Screenshots use the full render
 resolution even when the game window is smaller.
 
-Press **F10** during play to pause and open the launcher's Settings page.
+Press **Esc** or **F10** during play to pause and open the launcher's Settings page.
 **Save & resume** applies the driving view, render resolution, Superwide
 screen limit, fullscreen, VSync, frame counter, volume and controls immediately.
 **Skip launcher** and **Record sessions for diagnostics** take effect on the
-next launch. Press **F10** again or choose **Cancel** to discard changes.
+next launch. Press **Esc** or **F10** again or choose **Cancel** to discard
+changes and resume. In a submenu, **Esc** goes back one step first.
+
+To quit, choose **Exit to desktop** at the bottom of the sidebar. The game
+closes immediately and discards any unsaved settings.
 
 ### Steering wheel
 
@@ -192,8 +196,7 @@ overlay choice, use **Save & resume** in **F10**.
 
 Use **Settings → Controls** to remap inputs. **Gamepad** shows live readings
 and lets you adjust steering sensitivity and dead zones. **Alt+Enter** toggles
-fullscreen and **F** toggles the frame counter. **Esc** backs out of Settings.
-During play it closes the game.
+fullscreen and **F** toggles the frame counter.
 
 ## Saving
 
