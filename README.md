@@ -91,9 +91,9 @@ The same moment on the opening lap at Long Beach.
 The launcher accepts CHD, GDI, CUE/BIN and compatible CDI or ISO images.
 Allow 250 MiB for the import. [First run, controls and saves](docs/playing.md).
 
-**Upgrading?** With the game closed, copy the `player-*.sav` files from
-your old `saves` folder into the new one. Quick saves require the build
-that created them.
+**Upgrading from v0.2.0?** Simply replace `F355.exe` in your existing
+installation. Your game files, settings and driver saves are preserved.
+Quick saves from v0.2.0 are incompatible.
 
 ## Build from source
 
