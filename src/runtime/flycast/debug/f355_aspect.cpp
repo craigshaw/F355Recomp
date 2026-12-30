@@ -4,6 +4,7 @@
 #include "../../av/display.h"
 #include "../../av/graphics.h"
 #include "../../presentation/cockpit.h"
+#include "../../presentation/look_behind.h"
 #else
 #include "f355_device.h"
 #include "hw/sh4/sh4_mem.h"
@@ -17,13 +18,13 @@
 
 namespace {
 using f355::presentation::View;
-struct Camera { View view; bool rear; };
-std::atomic<Camera> track{Camera{View::original, false}};
+struct Camera { View view; int yaw; };
+std::atomic<Camera> track{Camera{View::original, 0}};
 thread_local View frameView = View::original;
 
 #ifdef F355_BACKEND
 // Keep the main camera's world and remove the mirror cutout and overlays.
-bool layoutRearView(rend_context& scene) {
+bool layoutLook(rend_context& scene) {
     using f355::presentation::Mirror;
     const auto& opaque = scene.global_param_op;
     auto hasDraw = [&](unsigned clip) {
@@ -32,7 +33,6 @@ bool layoutRearView(rend_context& scene) {
         });
     };
     if (!hasDraw(Mirror::reflection) || !hasDraw(Mirror::world)) return false;
-
     // Sorted translucent triangles have their own draw counts. Preserve
     // list indices and cumulative pass boundaries.
     for (auto& tri : scene.sortedTriangles)
@@ -51,7 +51,7 @@ bool layoutRearView(rend_context& scene) {
     return true;
 }
 
-void layoutCockpit(rend_context& scene) {
+void layoutCockpit(rend_context& scene, View view, int yaw = 0) {
     using namespace f355::presentation::cockpit;
     // DX11 merges the strips within each opaque material, inserting
     // restarts and occasional repeated indices to preserve winding.
@@ -65,19 +65,21 @@ void layoutCockpit(rend_context& scene) {
     for (auto& p : opaque) {
         if (!p.count) continue;
         if (p.tileclip != f355::presentation::Mirror::world ||
-            p.count != counts[part] || p.tsp.full != materials[part]) {
+            (!yaw && p.count != counts[part]) || p.tsp.full != materials[part]) {
             if (part) return;
             continue;
         }
         if (p.first > indices.size() || p.count > indices.size() - p.first) return;
         if (!part) base = indices[p.first];
-        auto next = base + offsets[part];
-        for (unsigned i = 0; i < p.count; ++i) {
-            auto index = indices[p.first + i];
-            if (index == next) ++next;
-            else if (index != ~0u && index != next - 1) return;
+        if (!yaw) {
+            auto next = base + offsets[part];
+            for (unsigned i = 0; i < p.count; ++i) {
+                auto index = indices[p.first + i];
+                if (index == next) ++next;
+                else if (index != ~0u && index != next - 1) return;
+            }
+            if (next != base + offsets[part+1]) return;
         }
-        if (next != base + offsets[part+1]) return;
         originalDraws[part++] = &p;
         if (part == raceSurfaces) break;
     }
@@ -92,7 +94,7 @@ void layoutCockpit(rend_context& scene) {
     // index to reverse a strip. Keep the original vertices for any other
     // passes, notably the separately sorted vent and decal draws.
     Surface last = surfaces;
-    const bool placed = project(interior, scene.verts, base, [&](Surface surface, const Vertex* strip, unsigned count, bool reverse) {
+    auto append = [&](Surface surface, const Vertex* strip, unsigned count, bool reverse) {
         auto& p = draws[surface];
         if (surface != last) {
             const auto original = p.first;
@@ -104,8 +106,8 @@ void layoutCockpit(rend_context& scene) {
                 for (unsigned i = 0; i < p.count; ++i) {
                     const unsigned index = indices[original+i];
                     const unsigned v = index - base;
-                    if (v < 4 || (v >= 48 && v <= 50) || (v >= 57 && v <= 62)) continue;
-                    indices.push_back(v == 35 ? base+36 : index);
+                    if (!yaw && (v < 4 || (v >= 48 && v <= 50) || (v >= 57 && v <= 62))) continue;
+                    indices.push_back(!yaw && v == 35 ? base+36 : index);
                 }
                 indices.push_back(~0u);
             }
@@ -119,16 +121,27 @@ void layoutCockpit(rend_context& scene) {
             indices.push_back(first + i);
         scene.verts.insert(scene.verts.end(), strip, strip + count);
         p.count = static_cast<unsigned>(indices.size()) - p.first;
-    });
-    if (!placed) return;
+    };
+    if (yaw) {
+        Vertex source[raceSurfaces];
+        for (unsigned i = 0; i < raceSurfaces; ++i) {
+            const auto index = indices[draws[i].first];
+            if (index >= scene.verts.size()) return;
+            source[i] = scene.verts[index];
+        }
+        const float fx = 686.32f * (view == View::superwide ? .375f : view == View::wide ? .75f : 1.f);
+        if (!projectSide(sideInterior, scene.verts, indices.data()+draws[paint].first,
+                         draws[paint].count, yaw > 0, fx, source, append)) return;
+    } else if (!project(interior, scene.verts, base, append)) return;
 
     // Insert the extra opaque materials immediately after the dashboard
     // in its own pass. Pass end offsets are cumulative. Insertion can
     // invalidate all originalDraws pointers, so update those first.
     for (unsigned i = 0; i < raceSurfaces; ++i) *originalDraws[i] = draws[i];
-    opaque.insert(opaque.begin() + after, draws + raceSurfaces, draws + surfaces);
+    const unsigned end = yaw ? surfaces : door;
+    opaque.insert(opaque.begin() + after, draws + raceSurfaces, draws + end);
     for (auto& pass : scene.render_passes)
-        if (pass.op_count >= after) pass.op_count += surfaces - raceSurfaces;
+        if (pass.op_count >= after) pass.op_count += end - raceSurfaces;
 }
 #endif
 
@@ -171,8 +184,8 @@ void layoutHudDraws(rend_context& scene, bool superwide) {
 }
 
 #ifdef F355_BACKEND
-void f355::graphics::aspect(presentation::View view, bool lookBehind) {
-    track = Camera{view, lookBehind};
+void f355::graphics::aspect(presentation::View view, int headYaw) {
+    track = Camera{view, headYaw};
 }
 #else
 // Called on the emulation thread at scanout. The renderer never reads RAM.
@@ -190,17 +203,19 @@ void f355Parse(TA_context* ctx, bool restart) {
     ta_parse(ctx, restart);
     auto& scene = ctx->rend;
     if (scene.isRTT) return;
-    const auto [view, requestedRear] = track.load();
+    const auto [view, yaw] = track.load();
 #ifdef F355_BACKEND
-    const bool rear = requestedRear && layoutRearView(scene);
+    if (yaw && yaw != f355::presentation::HeadLook::rear && restart)
+        layoutCockpit(scene, view, yaw);
+    const bool looking = yaw && layoutLook(scene);
 #else
-    constexpr bool rear = false;
+    constexpr bool looking = false;
 #endif
-    const bool wide = !rear && f355::presentation::layoutRace(scene.verts.data(), scene.verts.size(),
+    const bool wide = !looking && f355::presentation::layoutRace(scene.verts.data(), scene.verts.size(),
         view != View::original, view == View::superwide);
-    frameView = wide || rear ? view : View::original;
+    frameView = wide || looking ? view : View::original;
 #ifdef F355_BACKEND
-    if (!rear && frameView == View::superwide && restart) layoutCockpit(scene);
+    if (!looking && frameView == View::superwide && restart) layoutCockpit(scene, view);
     // The fixed three-view comparison is independent of the test window.
     const bool comparison = f355::presentation::cameraCheckHeight == 720;
     if (comparison || frameView == View::superwide) {

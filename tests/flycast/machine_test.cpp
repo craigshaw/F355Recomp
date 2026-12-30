@@ -53,7 +53,7 @@ namespace f355menu {
 void onRenderThread(std::function<void(bool)> task) { task(false); }
 }
 namespace f355::graphics {
-void aspect(presentation::View, bool) {}
+void aspect(presentation::View, int) {}
 static std::vector<Byte> pixels;
 static bool dirty;
 static int end, blank;
@@ -263,16 +263,19 @@ int main(int argc, char** argv) {
 #ifdef F355_REAL_GRAPHICS
         // Exercise the actual installed USA mesh, including its back-references.
         // The renderer leaves the original cockpit in place on a mismatch.
-        const auto& strips = presentation::cockpit::interior;
-        unsigned counts[presentation::cockpit::surfaces]{};
-        for (const auto& strip : strips) {
-            ++counts[strip.surface];
-            for (const auto& v : strip.corners)
-                check(v.point.length() < 3 && std::isfinite(v.u) && std::isfinite(v.v));
-        }
-        constexpr unsigned expected[] = {20, 18, 14, 17, 4, 2, 15, 14, 24, 1};
-        static_assert(std::size(expected) == presentation::cockpit::surfaces);
-        for (unsigned i = 0; i < std::size(expected); ++i) check(counts[i] == expected[i]);
+        auto checkModel = [](const presentation::cockpit::Model& strips,
+                             const unsigned (&expected)[presentation::cockpit::surfaces]) {
+            unsigned counts[presentation::cockpit::surfaces]{};
+            for (const auto& strip : strips) {
+                ++counts[strip.surface];
+                check(strip.corners.size() >= 3 && strip.corners.size() <= 32);
+                for (const auto& v : strip.corners)
+                    check(v.point.length() < 3 && std::isfinite(v.u) && std::isfinite(v.v));
+            }
+            for (unsigned i = 0; i < std::size(expected); ++i) check(counts[i] == expected[i]);
+        };
+        checkModel(presentation::cockpit::interior, {20, 18, 14, 17, 4, 2, 15, 14, 24, 1, 0, 0});
+        checkModel(presentation::cockpit::sideInterior, {29, 18, 15, 20, 9, 2, 13, 46, 60, 2, 4, 19});
         externalDma();
         scanout();
 #else

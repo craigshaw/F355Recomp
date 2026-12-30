@@ -19,7 +19,8 @@ struct State {
 enum Button : std::uint32_t {
     B = 2, A = 4, Start = 8, Up = 16, Down = 32, Left = 64, Right = 128,
     Y = 512, X = 1024,
-    LookBehind = 0x8000 // Host camera only. Recorded, but excluded from the Maple button mask.
+    // Host camera only. Recorded, but excluded from the Maple button mask.
+    LookLeft = 0x2000, LookRight = 0x4000, LookBehind = 0x8000
 };
 
 // A horizontal dead zone keeps vertical movement from steering the car.
@@ -51,8 +52,8 @@ struct Gamepad {
     bool rightStick = false, swapTriggers = false;
     // Physical A, B, X, Y, LB, RB, Menu, left and right stick clicks.
     static constexpr std::uint16_t masks[]{0x1000,0x2000,0x4000,0x8000,0x0100,0x0200,0x0010,0x0040,0x0080};
-    static constexpr Button actions[]{A,B,X,Y,Start,LookBehind};
-    std::array<int,std::size(actions)> buttons{0,1,2,3,6,8};
+    static constexpr Button actions[]{A,B,X,Y,Start,LookBehind,LookLeft,LookRight};
+    std::array<int,std::size(actions)> buttons{0,1,2,3,6,8,4,5};
 
     bool operator==(const Gamepad& other) const {
         return slot == other.slot && deadPercent == other.deadPercent && sensitivity == other.sensitivity
@@ -95,7 +96,7 @@ struct Gamepad {
 
 // Windows virtual keys. Keep the original indices for saved settings.
 struct Bindings {
-    std::array<int, 14> keys{'X','C','Z','S',13,38,40,37,39,'J','L','V','B',' '};
+    std::array<int, 16> keys{'X','C','Z','S',13,38,40,37,39,'J','L','V','B',' ','Q','E'};
     Gamepad gamepad;
 
     template<class IsDown>
@@ -109,6 +110,8 @@ struct Bindings {
         result.throttle = down(keys[11]);
         result.brake = down(keys[12]);
         if (down(keys[13])) result.buttons |= LookBehind;
+        if (down(keys[14])) result.buttons |= LookLeft;
+        if (down(keys[15])) result.buttons |= LookRight;
         return result;
     }
 };

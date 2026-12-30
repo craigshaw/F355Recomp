@@ -46,17 +46,21 @@ void content(const char* path, const std::string& id) {
     // guest memory reads on the render thread. Only accept the US model.
     namespace cockpit = presentation::cockpit;
     cockpit::interior.clear();
+    cockpit::sideInterior.clear();
     clearCockpitTextures();
     const auto directory = std::filesystem::u8path(path).parent_path();
     std::ifstream car(directory / "OBJ.000.car_pol.bin", std::ios::binary);
     std::string bytes(cockpit::end - cockpit::start, '\0');
     if (car.seekg(cockpit::start).read(bytes.data(), bytes.size()) &&
         XXH64(bytes.data(), bytes.size(), 0) == 0x70f52b63c2d897d8ULL &&
-        loadCockpitTextures(directory))
+        loadCockpitTextures(directory)) {
         cockpit::interior = cockpit::decode(bytes);
+        cockpit::sideInterior = cockpit::decode(bytes, true);
+    }
 }
 void clearContent() {
     presentation::cockpit::interior.clear();
+    presentation::cockpit::sideInterior.clear();
     clearCockpitTextures();
     settings.content.reset();
 }

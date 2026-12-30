@@ -19,14 +19,15 @@ struct RimView {
 
     static constexpr const wchar_t* actions[Buttons::count]{
         L"A",L"B",L"Start",L"D-pad Up",L"D-pad Down",L"D-pad Left",L"D-pad Right",
-        L"Shift up",L"Shift down",L"Look behind"
+        L"Shift up",L"Shift down",L"Look behind",L"Look left",L"Look right"
     };
     static constexpr const wchar_t* functions[Buttons::count]{
         L"Confirm / Toggle assist",L"Back / Select assist",L"Start / Pause",
         L"Navigate up in menus",L"Navigate down in menus",L"Navigate left",L"Navigate right",
-        L"Next gear on track",L"Previous gear on track",L"Hold for rear view"
+        L"Next gear on track",L"Previous gear on track",L"Hold for rear view",
+        L"Hold to look left",L"Hold to look right"
     };
-    static constexpr float rowHeight=34;
+    static constexpr float rowHeight=28;
     static Text slotName(int slot) {
         return Text(actions[Buttons::action(slot)])+(slot%2 ? L" (secondary)" : L" (primary)");
     }
@@ -75,9 +76,14 @@ struct RimView {
                 SolidBrush fill(colour);
                 c.g.FillPolygon(&fill,points,3);
             } else if (action==Buttons::lookBehind) {
-                c.line(337,cy,313,cy,colour,2);
-                c.line(321,cy-8,313,cy,colour,2);
-                c.line(321,cy+8,313,cy,colour,2);
+                c.line(325,cy-10,325,cy+9,colour,2);
+                c.line(317,cy+1,325,cy+9,colour,2);
+                c.line(333,cy+1,325,cy+9,colour,2);
+            } else if (action==Buttons::lookLeft || action==Buttons::lookRight) {
+                float dx=action==Buttons::lookLeft ? -12.f : 12.f;
+                c.line(325-dx,cy,325+dx,cy,colour,2);
+                c.line(325+dx/3,cy-8,325+dx,cy,colour,2);
+                c.line(325+dx/3,cy+8,325+dx,cy,colour,2);
             } else if (Buttons::shift(action)) {
                 c.fill({312,cy-12,26,24},charcoal);
                 c.fill({318,cy-1,14,2},colour);

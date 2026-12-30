@@ -12,7 +12,7 @@ namespace f355::presentation::cockpit {
 
 // The first four surfaces use the opaque BODY_CKP and INNER_CKP draws.
 // The remaining materials are only present on H_ADV_INNER.
-enum Surface { paint, trim, surround, dash, pillar, mount, cage, cable, collars, glass, surfaces };
+enum Surface { paint, trim, surround, dash, pillar, mount, cage, cable, collars, glass, door, lowerDash, surfaces };
 inline constexpr unsigned raceSurfaces = pillar;
 inline constexpr unsigned offsets[] = {0, 81, 119, 171, 225};
 
@@ -56,13 +56,13 @@ struct Strip {
     std::vector<Corner> corners;
 };
 using Model = std::vector<Strip>;
-inline Model interior;
+inline Model interior, sideInterior;
 
 // USA OBJ.000.car_pol.bin, object 31 (H_ADV_INNER). File offsets below
 // refer to the installed object, never to guest RAM or the texture cache.
 inline constexpr unsigned start = 0x2a140, end = 0x39ab0;
 
-inline Model decode(std::string_view data) {
+inline Model decode(std::string_view data, bool sides = false) {
     if (data.size() != end-start) return {};
     auto word = [&](unsigned at) {
         std::uint32_t value;
@@ -82,7 +82,10 @@ inline Model decode(std::string_view data) {
         for (unsigned i = 0; i < count; ++i) {
             if (at > end-8) return false;
             auto type = word(at), n = word(at+4);
-            if ((type & 0x18) != 0x10 || n < 3 || n > 32) return false;
+            // The last six triangles in the lower dashboard are a list.
+            const bool list = at == 0x2ef30 && type == 0x6a && n == 6;
+            if (list) n *= 3;
+            else if ((type & 0x18) != 0x10 || n < 3 || n > 32) return false;
             Strip strip{surface, bool(type & 1)};
             at += 8;
             for (unsigned j = 0; j < n; ++j) {
@@ -92,12 +95,15 @@ inline Model decode(std::string_view data) {
                 const bool repeat = word(at) >> 28 == 5;
                 const unsigned vertex = repeat ? at+8+word(at+4) : at;
                 if (vertex < start || vertex > end-32 || vertex > at) return false;
-                Corner c{model.local(position(vertex))};
+                Corner c{sides ? position(vertex) : model.local(position(vertex))};
                 std::memcpy(&c.u, data.data() + (vertex-start+24), 2*sizeof(float));
                 strip.corners.push_back(c);
                 at += repeat ? 8 : 32;
             }
-            result.push_back(std::move(strip));
+            if (list) {
+                for (unsigned j = 0; j < n; j += 3)
+                    result.push_back({surface, false, {strip.corners[j], strip.corners[j+1], strip.corners[j+2]}});
+            } else result.push_back(std::move(strip));
         }
         return true;
     };
@@ -109,6 +115,20 @@ inline Model decode(std::string_view data) {
     if (!read(paint, 0x386d0, 5) || !read(paint, 0x38d08, 1) ||
         !read(paint, 0x38f88, 1)) return {};
 
+    // Looking through either side window exposes both door sills and
+    // mirror housings as well as the complete roof and cage.
+    if (sides) {
+        if (!read(paint, 0x382a8, 2) || !read(paint, 0x39260, 13) ||
+            !read(trim, 0x2fbe8, 18) || !read(surround, 0x2a1a8, 9) ||
+            !read(surround, 0x2ba50, 5) || !read(surround, 0x2b110, 1) ||
+            !read(dash, 0x2d098, 17) || !read(dash, 0x2f060, 3) ||
+            !read(pillar, 0x2e048, 9) || !read(mount, 0x2f328, 2) ||
+            !read(cage, 0x30a68, 3) || !read(cage, 0x31100, 4) ||
+            !read(cage, 0x319b0, 6) || !read(cable, 0x32510, 46) ||
+            !read(collars, 0x33dd0, 60) || !read(glass, 0x37da0, 2) ||
+            !read(door, 0x2dd68, 4) || !read(lowerDash, 0x2e540, 14)) return {};
+        return result;
+    }
     // Driver's mirror housing and stalk (37) share the live paint.
     if (!read(paint, 0x39260, 2) || !read(paint, 0x39418, 3) ||
         !read(paint, 0x39848, 1)) return {};
@@ -145,6 +165,98 @@ inline Model decode(std::string_view data) {
     if (!read(cage, 0x319b0, 3) || !read(cable, 0x32510, 14) ||
         !read(collars, 0x33dd0, 24) || !read(glass, 0x37ea8, 1)) return {};
     return result;
+}
+
+// A side view clips both the original bonnet strips and the roof rails.
+// Keep winding and interpolate UVs in camera space before perspective.
+template<class Emit>
+void clipStrip(const Corner* points, unsigned count, bool reverse, Emit emit) {
+    constexpr float nearZ = .1f;
+    unsigned inside = 0;
+    for (unsigned i = 0; i < count; ++i) inside += points[i].point.z >= nearZ;
+    if (!inside) return;
+    if (inside == count) {
+        emit(points, count, reverse);
+        return;
+    }
+    for (unsigned i = 2; i < count; ++i) {
+        Corner polygon[4];
+        unsigned n = 0;
+        auto a = points[i];
+        for (unsigned j = i-2; j <= i; ++j) {
+            const auto b = points[j];
+            if ((a.point.z >= nearZ) != (b.point.z >= nearZ)) {
+                const float t = (nearZ - a.point.z) / (b.point.z - a.point.z);
+                polygon[n++] = {a.point + (b.point-a.point)*t,
+                                a.u + (b.u-a.u)*t, a.v + (b.v-a.v)*t};
+            }
+            if (b.point.z >= nearZ) polygon[n++] = b;
+            a = b;
+        }
+        if (n == 4) std::swap(polygon[2], polygon[3]); // fan to strip
+        if (n >= 3) emit(polygon, n, reverse != bool(i & 1));
+    }
+}
+
+// Turning the camera changes vertex indices when BODY_CKP crosses the
+// game's near plane. Find three surviving paint vertices by UV on the
+// visible wing. Coordinates are in H_ADV_INNER's frame (+2 cm in Y).
+struct Landmark { float u, v; Position point; };
+inline constexpr Landmark nose{.356634f,.767180f,{-.357f,.553f,-1.88527f}};
+inline constexpr Landmark leftWing[]{
+    {.449989f,.943333f,{-.753507f,.744291f,-.64f}},
+    {.48714f,.86797f,{-.911313f,.662457f,-1.132066f}}, nose
+};
+inline constexpr Landmark rightWing[]{
+    {.27258f,.97762f,{0,.78152f,-.985259f}},
+    {.21186f,.94122f,{.65294f,.742f,-1.08294f}}, nose
+};
+
+template<class Vertex, class Emit>
+bool projectSide(const Model& model, const std::vector<Vertex>& vertices, const unsigned* indices,
+                 unsigned count, bool left, float fx, const Vertex* source, Emit emit) {
+    if (model.empty()) return false;
+    constexpr float fy = 686.32f;
+    const auto* wing = left ? leftWing : rightWing;
+    Position live[3]{};
+    for (unsigned i = 0; i < count; ++i) {
+        if (indices[i] >= vertices.size()) continue;
+        const auto& v = vertices[indices[i]];
+        if (!(v.z > .2f && v.z < 4.99f)) continue;
+        for (unsigned j = 0; j < 3; ++j)
+            if (std::abs(v.u-wing[j].u) < .00002f && std::abs(v.v-wing[j].v) < .00002f)
+                live[j] = {(v.x-320)/(fx*v.z), (v.y-240)/(fy*v.z), 1/v.z};
+    }
+    for (unsigned i = 0; i < 3; ++i) {
+        const unsigned j = (i+1)%3;
+        if (!live[i].z || !(std::abs((live[i]-live[j]).length() -
+                                    (wing[i].point-wing[j].point).length()) < .01f)) return false;
+    }
+    const Frame reference(wing[0].point, wing[1].point, wing[2].point);
+    const Frame camera(live[0], live[1], live[2]);
+    for (const auto& strip : model) {
+        Corner clipped[32];
+        unsigned count = 0;
+        for (auto c : strip.corners) {
+            c.point = camera.place(reference.local(c.point));
+            clipped[count++] = c;
+        }
+        clipStrip(clipped, count, strip.reverse, [&](const Corner* corners, unsigned n, bool reverse) {
+            Vertex points[32];
+            for (unsigned i = 0; i < n; ++i) {
+                const auto& c = corners[i];
+                auto& v = points[i];
+                v = source[strip.surface < raceSurfaces ? strip.surface : dash];
+                v.z = 1 / c.point.z;
+                v.x = 320 + fx*c.point.x*v.z;
+                v.y = 240 + fy*c.point.y*v.z;
+                v.u = c.u;
+                v.v = c.v;
+            }
+            emit(strip.surface, points, n, reverse);
+        });
+    }
+    return true;
 }
 
 template<class Vertex, class Emit>

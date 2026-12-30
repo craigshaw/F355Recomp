@@ -153,8 +153,9 @@ void f355GetInput(MapleInputState states[4]) {
 #endif
 
 namespace f355pad {
-bool lookBehind() {
-    return session && (session->sample.buttons & f355::input::LookBehind);
+unsigned lookButtons() {
+    using namespace f355::input;
+    return session ? session->sample.buttons & (LookBehind | LookLeft | LookRight) : 0;
 }
 
 void poll(f355::PadSample* states, uint64_t frame, const f355menu::Action* script) {

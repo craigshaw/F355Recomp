@@ -200,6 +200,12 @@ struct Settings {
         pad.swapTriggers = number(L"SwapTriggers", 0, 0, 1) != 0;
         auto buttons = pad.buttons;
         for (size_t i = 0; i < buttons.size(); ++i) {
+            // Older profiles may use a bumper for a different action.
+            if (i >= 6 && std::find(buttons.begin(),buttons.begin()+i,buttons[i]) != buttons.begin()+i) {
+                buttons[i] = 0;
+                while (std::find(buttons.begin(),buttons.begin()+i,buttons[i]) != buttons.begin()+i)
+                    ++buttons[i];
+            }
             buttons[i] = number((L"PadButton" + std::to_wstring(i)).c_str(), buttons[i], 0,
                                 int(std::size(input::Gamepad::masks)) - 1);
             if (std::find(buttons.begin(), buttons.begin()+i, buttons[i]) != buttons.begin()+i)
@@ -208,9 +214,9 @@ struct Settings {
         }
         auto keys = s.bindings.keys;
         for (size_t i = 0; i < keys.size(); ++i) {
-            // Existing layouts may already use Space. Give the new action
+            // Existing layouts may already use Space, Q or E. Give the new action
             // an unused key without discarding the driver's other bindings.
-            if (i == 13 && std::find(keys.begin(),keys.begin()+i,' ') != keys.begin()+i) {
+            if (i >= 13 && std::find(keys.begin(),keys.begin()+i,keys[i]) != keys.begin()+i) {
                 keys[i] = 'A';
                 while (!bindable(keys[i]) || std::find(keys.begin(),keys.begin()+i,keys[i]) != keys.begin()+i)
                     ++keys[i];
@@ -220,7 +226,7 @@ struct Settings {
                 return s; // Reject the whole mapping if two actions would share a key.
         }
         // F used to be the default brake. Move only the conflicting action.
-        // Even if B is taken, 14 actions cannot occupy every other letter.
+        // Even if B is taken, 16 actions cannot occupy every other letter.
         auto legacy = std::find(keys.begin(), keys.end(), 'F');
         if (legacy != keys.end()) {
             int replacement = 'B';

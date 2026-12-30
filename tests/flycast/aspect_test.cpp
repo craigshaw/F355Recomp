@@ -158,6 +158,17 @@ void raceMessageTest() {
 
 void cockpitTest() {
     using namespace f355::presentation::cockpit;
+    Corner corners[] = {{{0,0,0},0,0},{{1,0,.2f},1,0},{{0,1,.2f},0,1}};
+    unsigned clipped = 0;
+    clipStrip(corners, 3, true, [&](const Corner* polygon, unsigned n, bool reverse) {
+        check(n == 4 && reverse);
+        for (unsigned i = 0; i < n; ++i) {
+            check(polygon[i].point.z >= .0999f && polygon[i].point.x == polygon[i].u &&
+                  polygon[i].point.y == polygon[i].v);
+            clipped += nearValue(polygon[i].point.z, .1f);
+        }
+    });
+    check(clipped == 2);
     struct Point {
         float x, y, z;
         float u = 0, v = 0;
@@ -207,6 +218,33 @@ void cockpitTest() {
     }));
     check(emitted == 2 && points.size() == original.size()+6);
     check(!std::memcmp(points.data(), original.data(), original.size()*sizeof(Point)));
+
+    // The game inserts restarts and changes the live indices as the
+    // bonnet crosses the near plane. Recover a known camera translation.
+    for (bool left : {false, true}) {
+        constexpr float fx = 514.74f;
+        const auto* wing = left ? leftWing : rightWing;
+        std::vector<Point> live(3);
+        for (unsigned i = 0; i < 3; ++i) {
+            auto p = wing[i].point;
+            float z = 1 / (3 + p.z);
+            live[i] = {320+fx*p.x*z, 240+686.32f*p.y*z, z, wing[i].u, wing[i].v};
+        }
+        const unsigned indices[]{1, 1, ~0u, 0, 2};
+        check(!projectSide(model, live, indices, 4, left, fx, ref, unexpected));
+        check(!projectSide(model, live, indices, 5, !left, fx, ref, unexpected));
+        unsigned strips = 0;
+        check(projectSide(model, live, indices, 5, left, fx, ref,
+            [&](Surface surface, const Point* out, unsigned n, bool reverse) {
+                check(n == 3 && reverse == (surface == glass));
+                check(nearValue(out[0].x, 320) && nearValue(out[0].y, 240));
+                check(nearValue(out[1].x, 320+fx*.83f/3) && nearValue(out[1].z, 1.f/3));
+                ++strips;
+            }));
+        check(strips == 2);
+        live[1].x += 100;
+        check(!projectSide(model, live, indices, 5, left, fx, ref, unexpected));
+    }
 }
 
 namespace {
@@ -219,7 +257,7 @@ Status loadYaw(Registers& s, Memory&, bool) {
     return Status::Applied;
 }
 
-void rearCameraTest() {
+void lookTest() {
     std::vector<std::uint8_t> ram(0x300000);
     Memory m{{ram.data()}};
     Registers s{};
@@ -228,7 +266,8 @@ void rearCameraTest() {
     s.r[11] = camera;
     s.r[0] = 0xaa;
     auto yaw = [&](bool delay = false) { return cameraYaw<loadYaw>(s, m, delay); };
-    check(!rearCamera.scanout(true));
+    auto behind = [](bool held) { return headLook.scanout(true, held, 0, View::wide); };
+    check(!behind(true));
     check(yaw() == Status::Applied && !s.r[4]); // exterior
     std::memcpy(ram.data()+0x1bcd40, &car, sizeof(car));
     ++s.r[11];
@@ -236,19 +275,52 @@ void rearCameraTest() {
     --s.r[11];
     check(yaw(true) == Status::Applied && !s.r[4]);
     s.r[0] = 0;
-    check(yaw() == Status::Declined && !rearCamera.scanout(true));
+    check(yaw() == Status::Declined && !behind(true));
     s.r[0] = 0xaa;
     check(yaw() == Status::Applied && s.r[4] == 0xffff8000);
-    check(rearCamera.scanout(true));
+    check(behind(true));
     s.r[1] = 0xffffffff;
     check(yaw() == Status::Applied && s.r[4] == 0x7fff);
-    check(rearCamera.scanout(false));
-    check(yaw() == Status::Applied && s.r[4] == 0xffffffff && !rearCamera.scanout(false));
+    check(behind(false));
+    check(yaw() == Status::Applied && s.r[4] == 0xffffffff && !behind(false));
+    for (auto view : {View::original, View::wide, View::superwide}) {
+        int previous = 0;
+        auto step = [&](int side) {
+            check(headLook.scanout(true, false, side, view) == previous);
+            check(yaw() == Status::Applied && s.r[4] == std::uint32_t(headLook.yaw-1));
+            const auto change = headLook.yaw - previous;
+            previous = headLook.yaw;
+            return change;
+        };
+        const auto first = step(1);
+        check(first > 0 && first < step(1));
+        for (int n = 0; n < 20; ++n) check(step(1) >= 0);
+        check(!step(1) && previous > 10000);
+        for (int n = 0; n < 26; ++n) {
+            const auto change = step(-1);
+            check(change <= 0 && change > -2000);
+        }
+        check(!step(-1) && previous < -9000);
+        for (int n = 0; n < 22; ++n) check(step(0) >= 0);
+        check(!previous);
+        step(1);
+        step(1);
+        check(step(0) < 0 && previous > 0); // a short tap eases home
+        check(headLook.scanout(false, false, 0, view) == previous);
+        check(!headLook.yaw && !headLook.scanout(true, false, 0, view));
+        // Look behind takes priority. A still-held side starts afresh.
+        headLook.scanout(true, false, 1, view);
+        headLook.scanout(true, true, 1, view);
+        check(headLook.yaw == HeadLook::rear);
+        headLook.scanout(true, false, 1, view);
+        check(headLook.yaw == first);
+        headLook.scanout(false, false, 0, view);
+    }
 }
 }
 
 int main() {
-    rearCameraTest();
+    lookTest();
     cockpitTest();
     hudTest();
     mapTest();
@@ -318,7 +390,7 @@ int main() {
     check(observe() == View::wide && ratio(0x46f9c) == 16.f/9); // wrong player
     store(0x410, 0x0c2a40e0u);
     store(0x42c, 0x0c06ed80u); // another task referring to the same car
-    check(!canLookBehind(ram.data(), ram.size()));
+    check(!canLookAround(ram.data(), ram.size()));
     check(observe() == View::wide && ratio(0x46f9c) == 16.f/9);
     store(0x42c, 0x0c03d1c0u);
     check(selectTrackAspect(ram.data(), ram.size()) && ratio(0x46f9c) == 16.f/9);
@@ -341,9 +413,9 @@ int main() {
     check(observe() == View::superwide && option == 1);
     store(0x42c, 0x0c03d420u);
     check(observe() == View::superwide && ratio(0x4a814) == 32.f/9);
-    check(canLookBehind(ram.data(), ram.size()));
+    check(canLookAround(ram.data(), ram.size()));
     store(0x2bc1f0, 5u);
-    check(!canLookBehind(ram.data(), ram.size()));
+    check(!canLookAround(ram.data(), ram.size()));
     store(0x2bc1f0, 0u);
     // F10 during the same race. No partial restoration on a mismatch.
     store(0x4a814, 0.f);
@@ -382,7 +454,7 @@ int main() {
         store(offset, saved);
     }
     check(suspendedPlayer());
-    check(!canLookBehind(ram.data(), ram.size()));
+    check(!canLookAround(ram.data(), ram.size()));
     store(0x2a91a0, 0x0c03d1c0u);
     check(suspendedPlayer());
     store(0x2a91a0, 0x0c03d420u);
@@ -400,7 +472,7 @@ int main() {
     probe.restored(ram.data(), ram.size());
     check(observe() == View::superwide && ratio(0x4a814) == 32.f/9);
     store(0x42c, 0x0c03b220u); // finish camera retains the car and three track callbacks
-    check(!canLookBehind(ram.data(), ram.size()));
+    check(!canLookAround(ram.data(), ram.size()));
     store(0x1a3be0, 1.6235412f);
     check(observe() == View::wide && option == 1);
     for (auto offset : {0x46f9c, 0x47084, 0x47140, 0x4a814}) check(ratio(offset) == 16.f/9);

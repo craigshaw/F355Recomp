@@ -175,13 +175,18 @@ int main() {
         const auto legacy=Rims::decode(L"0|Porsche Endurance,5,6,1,2,10,7,12,4,129,131,132,130");
         check(legacy.name()==L"Porsche Endurance");
         const auto migrated=legacy.buttons(base);
-        check(migrated.codes==std::array<unsigned,20>{7,2,12,1,4,10,129,0,131,0,132,0,130,0,5,0,6,0});
+        check(migrated.codes==std::array<unsigned,24>{7,2,12,1,4,10,129,0,131,0,132,0,130,0,5,0,6,0});
         check(Rims::decode(legacy.encode())==legacy);
         const auto paired=Rims::decode(L"v2:0|Porsche Endurance,7,0,11,0,1,0,129,5,131,6,132,0,130,0");
-        check(paired.buttons(base).codes==std::array<unsigned,20>{7,0,11,0,1,0,129,0,131,0,132,0,130,0,5,0,6,0});
+        check(paired.buttons(base).codes==std::array<unsigned,24>{7,0,11,0,1,0,129,0,131,0,132,0,130,0,5,0,6,0});
         auto v3=Rims::decode(L"v3:0|Porsche Endurance,7,0,11,0,1,0,129,0,131,0,132,0,130,0,5,0,6,0");
         check(v3==paired);
         v3.edit(base).buttons.assign(RimButtons::primary(RimButtons::lookBehind),8);
+        auto v4=Rims::decode(L"v4:0|Porsche Endurance,7,0,11,0,1,0,129,0,131,0,132,0,130,0,5,0,6,0,8,0");
+        check(v4==v3);
+        v4.edit(base).buttons.assign(RimButtons::secondary(RimButtons::lookRight),10);
+        v4.edit(base).buttons.assign(RimButtons::primary(RimButtons::lookLeft),9);
+        check(Rims::decode(v4.encode())==v4);
         check(Rims::decode(v3.encode())==v3);
         check(Rims::decode(paired.encode())==paired);
         const auto reversed=Rims::decode(L"v2:0|Reversed,7,0,11,0,1,0,5,129,6,131,132,0,130,0");
@@ -286,10 +291,14 @@ int main() {
     r.save(ini);
     auto off = Settings::load(ini);
     check(!off.playIntro && !off.recordGameplay && !off.showFPS && off.skip && off.bindings.keys == r.bindings.keys);
-    write(ini, "[F355]\r\nKey11=32\r\nPadButton0=5\r\n");
+    write(ini, "[F355]\r\nKey11=32\r\nKey9=81\r\nKey10=69\r\nPadButton0=5\r\nPadButton1=4\r\n");
     auto upgrade = Settings::load(ini);
     check(upgrade.bindings.keys[11]==VK_SPACE && upgrade.bindings.keys[13]!=VK_SPACE);
     check(upgrade.bindings.gamepad.buttons[0]==5 && upgrade.bindings.gamepad.buttons[5]==8);
+    check(upgrade.bindings.gamepad.buttons[1]==4 && upgrade.bindings.gamepad.buttons[6]!=4 &&
+          upgrade.bindings.gamepad.buttons[7]!=5);
+    check(upgrade.bindings.keys[9]=='Q' && upgrade.bindings.keys[10]=='E' &&
+          upgrade.bindings.keys[14]!='Q' && upgrade.bindings.keys[15]!='E');
     upgrade.bind(13,'R');
     upgrade.bindings.gamepad.bind(5,4);
     upgrade.save(ini);

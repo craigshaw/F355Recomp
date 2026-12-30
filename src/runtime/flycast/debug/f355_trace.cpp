@@ -240,8 +240,10 @@ void frame()
     auto* ram = f355::device::ram();
     const auto view = appliedView == View::original ? View::original
         : selectView(ram, RAM_SIZE, appliedView == View::superwide ? &drivingCamera : nullptr);
-    const bool held = f355pad::lookBehind() && canLookBehind(ram, RAM_SIZE);
-    f355::graphics::aspect(view, rearCamera.scanout(held));
+    const auto look = f355pad::lookButtons();
+    const bool driving = (look || headLook.yaw) && canLookAround(ram, RAM_SIZE);
+    const int side = int(bool(look & f355::input::LookLeft)) - int(bool(look & f355::input::LookRight));
+    f355::graphics::aspect(view, headLook.scanout(driving, look & f355::input::LookBehind, side, view));
 #else
     f355SelectAspect();
 #endif

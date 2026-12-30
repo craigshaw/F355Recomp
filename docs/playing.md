@@ -44,13 +44,17 @@ screen size** reduces the work of rendering 32:9 without narrowing the view.
 | Confirm / back | A / B | X / C |
 | Steer | Left stick | J / L |
 | Throttle / brake | Right / left trigger | V / B |
+| Look left / right | Hold LB / RB | Hold Q / E |
 | Look behind | Press and hold the right stick | Hold Space |
 | X / Y | X / Y | Z / S |
 
-Hold **Look behind** while driving to turn the main camera 180° and
-see the track behind you in full screen. Release to return to the cockpit.
-Steering and pedals keep working while you look back. Remap the button
-in **Settings → Controls**. For a wheel, assign **Look behind** in
+Hold **Look left** or **Look right** to turn your head towards the side
+window. Release to ease back to centre. You can switch sides mid-turn.
+Holding both buttons centres the view. The wing mirrors use a fixed texture.
+
+**Look behind** takes priority and turns the main camera 180° for a
+full-screen rear view. Steering and pedals keep working in all three views.
+Remap the buttons in **Settings → Controls**. For a wheel, assign them in
 **Steering wheel → Buttons** on each rim you use.
 
 Press **F9** to save the current game frame as a timestamped PNG in

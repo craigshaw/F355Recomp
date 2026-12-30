@@ -260,9 +260,11 @@ static void testRimButtons() {
             const auto state=f.consume(11);
             const auto action=R::action(slot);
             const bool ignored=driving ? action==R::up || action==R::down :
-                                         action==R::shiftUp || action==R::shiftDown || action==R::lookBehind;
+                                         action==R::shiftUp || action==R::shiftDown || action==R::lookBehind ||
+                                         action==R::lookLeft || action==R::lookRight;
             check(state.buttons==(ignored ? 0 : R::keys[action]));
-            check((condition(state,0x01002009,0x01000000,3,true)[2]&65535)==(65535^(state.buttons & ~LookBehind)));
+            const unsigned camera = LookBehind | LookLeft | LookRight;
+            check((condition(state,0x01002009,0x01000000,3,true)[2]&65535)==(65535^(state.buttons & ~camera)));
             check(f.consume(12).buttons==((driving && (action==R::shiftUp || action==R::shiftDown))
                                           ? 0 : state.buttons));
         }
@@ -509,7 +511,12 @@ static void testBindings() {
     const unsigned masks[] = {1, 2, 4, 8, 16, 0x1000, 0x2000, 0x4000, 0x8000};
     for (unsigned i = 0; i < 9; ++i)
         check(controls(masks[i], 0, 0, 0).buttons == codes[i]);
-    check(controls(0x0f60, 0, 0, 0).buttons == 0);
+    check(controls(0x0c60, 0, 0, 0).buttons == 0);
+    check(controls(0x0100, 0, 0, 0).buttons == LookLeft);
+    check(controls(0x0200, 0, 0, 0).buttons == LookRight);
+    check(report(controls(0x0300, 12345, 35, 65)) == report(controls(0, 12345, 35, 65)));
+    check(Bindings{}.sample([](int k){return k=='Q';}).buttons == LookLeft);
+    check(Bindings{}.sample([](int k){return k=='E';}).buttons == LookRight);
     check(controls(0x0080, 0, 0, 0).buttons == LookBehind);
     check(report(controls(0x0080, 12345, 35, 65)) == report(controls(0, 12345, 35, 65)));
     auto rear = Bindings{}.sample([](int k){return k==' ' || k=='V';});
@@ -546,7 +553,7 @@ static void testGamepad() {
     pad.bind(0,1); // B for Confirm swaps A and B
     pad.bind(4,4); // LB for Start
     check(pad.map({0x2101,32767,0,102,26}).buttons == (A | Start | Up));
-    check(pad.map({0x1010}).buttons == B);
+    check(pad.map({0x1010}).buttons == (B | LookLeft));
     auto zero = pad.map({0,-32768,6554,102,26});
     check(!zero.steering && !zero.throttle && !zero.brake);
     auto first = pad.map({0,0,6555,103,27});

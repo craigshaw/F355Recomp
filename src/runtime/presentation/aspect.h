@@ -130,7 +130,7 @@ inline bool openingDemo(const std::uint8_t* ram, std::size_t size) {
     return scene >= 4 && scene <= 8;
 }
 
-inline bool canLookBehind(const std::uint8_t* ram, std::size_t size) {
+inline bool canLookAround(const std::uint8_t* ram, std::size_t size) {
     bool player = false;
     return !openingDemo(ram, size) && trackScene(ram, size, &player, false) && player;
 }

@@ -89,7 +89,7 @@ struct WheelPanel {
 struct Controls {
     WheelPanel wheelPanel;
     enum Page { gamepad, keyboard, mapping, advanced };
-    enum Field { steering, throttle, brake, confirm, cancel, x, y, start, lookBehind, device };
+    enum Field { steering, throttle, brake, confirm, cancel, x, y, start, lookBehind, lookLeft, lookRight, device };
     Page page = gamepad;
     int dropdown = -1, returnFocus = 0, parentFocus = 0;
     bool testing = false;

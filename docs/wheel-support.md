@@ -122,10 +122,11 @@ interface and does not reliably distinguish attached rims.
 
 The [button mapper](../src/runtime/input/wheel_rims.h) uses 1–128 for
 numbered buttons and 129–144 for the four cardinal directions of up to
-four hats, clockwise from up. Zero clears a binding. The `v4:` format
-stores two equivalent slots for each of ten actions. Imported `v3:`
-profiles retain all nine previous actions. **Look behind** starts
-unassigned on new and imported rims. Each physical
+four hats, clockwise from up. Zero clears a binding. The `v5:` format
+stores two equivalent slots for each of twelve actions. Imported `v4:`
+profiles retain all ten actions, including **Look behind**. Imported
+`v3:` profiles retain all nine previous actions. New camera actions
+start unassigned on each rim. Each physical
 control can appear in only one slot. D-pad Up and Down share Dreamcast
 bits with Shift up and Shift down, but use independent bindings.
 
@@ -144,6 +145,7 @@ secondary to shifting. Conversion is written only on save.
 | D-pad Up / Down | Navigate vertically | Inactive |
 | D-pad Left / Right | Navigate horizontally | Original horizontal inputs |
 | Shift up / down | Inactive | Shift via Dreamcast Up / Down |
+| Look left / right | Inactive | Hold to turn towards the side window and release to centre |
 | Look behind | Inactive | Hold for the full-screen rear view |
 
 A context change drops queued edges and suppresses held controls until
