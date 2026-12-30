@@ -119,7 +119,7 @@ void layoutHudDraws(rend_context& scene, bool superwide) {
             if (index >= moved.size() || moved[index]) continue; // restart or shared vertex
             auto& v = scene.verts[index];
             if (clip == Mirror::reflection) v.x = Mirror::x(v.x);
-            else if (clip == Radar::window) v.x = Radar::x(v.x);
+            else if (clip == Radar::window) Radar::place(v);
             else {
                 course.include(poly.tsp.full, v);
                 mapVertices.push_back(index);

@@ -30,7 +30,14 @@ struct Radar {
     }
     // The 3D cars and road already use the wide projection. Only the
     // painted 96 units of the padded grid need fitting to a single tile.
-    static float x(float position) { return 272.f + (position - 336.f); }
+    template<class Vertex>
+    static void place(Vertex& v) {
+        v.x = 272.f + (v.x - 336.f);
+        // The windscreen surround can pitch across the whole radar.
+        // Scale reciprocal depths near 2 to 8, ahead of the scene (<= 5)
+        // but below the grid (50), preserving road and car depth ratios.
+        v.z *= 4.f;
+    }
     static float grid(float position) { return 272.f + (position - 336.f) / 3.f; }
 };
 

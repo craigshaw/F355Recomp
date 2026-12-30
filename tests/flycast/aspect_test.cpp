@@ -56,7 +56,13 @@ void hudTest() {
     check(Radar::clip(0x200412c9) == 0x20041208);
     check(Mirror::clip(Radar::window) == Radar::window && Radar::clip(Mirror::world) == Mirror::world);
     check(Radar::grid(288) == 256 && Radar::grid(384) == 288);
-    check(Radar::x(336) == 272 && Radar::x(414) == 350); // translate even off-grid vertices
+    Vertex road{414,32,2.f}, car{336,64,2.0012007f};
+    Radar::place(road);
+    Radar::place(car);
+    check(road.x == 350 && road.y == 32 && car.x == 272 && car.y == 64);
+    // The cockpit can cover the whole window under braking. Keep both
+    // layers ahead of the near plane, but behind the painted grid.
+    check(5.f < road.z && road.z < car.z && car.z < v[16].z && v[16].z == 50);
 }
 
 void mapTest() {
