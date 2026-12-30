@@ -24,8 +24,12 @@ tested every combination of mode, track and settings yet.
 - **Configurable controls.** Remap the keyboard or an XInput controller.
   Test steering and pedals live and adjust sensitivity and dead zones.
 - **Steering wheels and pedals.** [Calibrate your wheel and pedals](docs/playing.md#steering-wheel),
-  map the paddles and save a button layout for each rim. Tune force
-  feedback on supported wheelbases with **F10**.
+  including separate USB pedals. Save a button layout for each rim and
+  tune force feedback on supported wheelbases with **F10**.
+- **Quick launch.** Once your driver loads, press **Start** or any face
+  button during the logos to go straight to the main menu.
+- **Intro movie.** Turn on **Settings → Launcher → Play intro** to watch
+  the original opening and driving demos. The game skips the intro by default.
 - **Screenshots.** Capture the game at full resolution, even in a smaller window.
 - **In-game settings.** Change the driving view, resolution, controls or
   volume, then save and resume the same race.
@@ -76,8 +80,9 @@ The same moment on the opening lap at Long Beach.
 
 ## Download and install
 
-**[Windows x64 ZIP (0.2.0)](https://github.com/craigshaw/F355Recomp/releases/download/v0.2.0/F355Recomp-v0.2.0-Windows-x64.zip)**
-· [Release notes and checksum](https://github.com/craigshaw/F355Recomp/releases/tag/v0.2.0)
+**[Windows x64 ZIP (0.3.0)](https://github.com/craigshaw/F355Recomp/releases/download/v0.3.0/F355Recomp-v0.3.0-Windows-x64.zip)**
+· [Release notes](https://github.com/craigshaw/F355Recomp/releases/tag/v0.3.0)
+· [SHA-256 checksum](https://github.com/craigshaw/F355Recomp/releases/download/v0.3.0/F355Recomp-v0.3.0-Windows-x64.zip.sha256)
 
 1. Extract the ZIP to a writable folder and run `F355.exe`.
 2. Select your **USA Dreamcast disc image (MK-0100)** and choose **Install game files**.
@@ -85,6 +90,10 @@ The same moment on the opening lap at Long Beach.
 
 The launcher accepts CHD, GDI, CUE/BIN and compatible CDI or ISO images.
 Allow 250 MiB for the import. [First run, controls and saves](docs/playing.md).
+
+**Upgrading?** With the game closed, copy the `player-*.sav` files from
+your old `saves` folder into the new one. Quick saves require the build
+that created them.
 
 ## Build from source
 
