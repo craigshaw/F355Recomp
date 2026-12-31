@@ -131,7 +131,7 @@ unsigned layoutRaceMessage(Vertex* v, std::size_t remaining, float scale) {
 // With both dials present, the high-depth HUD consists of four-vertex
 // strips. Pick one transform per strip, including rotated needles.
 template<class Vertex>
-void layoutSuperwideSprites(Vertex* vertices, std::size_t count) {
+void layoutSuperwideSprites(Vertex* vertices, std::size_t count, bool solo = false) {
     static constexpr float sprite = 3.f / 8.f; // square pixels at 32:9
     for (std::size_t i = 0; i + 4 <= count; ++i) {
         auto* v = vertices + i;
@@ -149,11 +149,14 @@ void layoutSuperwideSprites(Vertex* vertices, std::size_t count) {
                 v[j].y += dy;
             }
         };
-        if (z == 50 && x < 260 && y < 160) // position, countdown, lap
-            move([](float p) { return 32 + (p - 16) * sprite; });
-        else if (z == 50 && x < 260 && y < 310) // elapsed and lap times
-            move([](float p) { return 136 + (p - 16) * sprite; }, -132);
-        else if (z == 50 && y < 100 && x >= 270 && x <= 402)
+        if (z == 50 && x < 260 && y < 310) {
+            // Solo times already fit below LAP. Only Race needs a second
+            // column to clear the position and countdown.
+            if (solo || y < 160)
+                move([](float p) { return 32 + (p - 16) * sprite; });
+            else
+                move([](float p) { return 136 + (p - 16) * sprite; }, -132);
+        } else if (z == 50 && y < 100 && x >= 270 && x <= 402)
             move(Radar::grid);
         else if (z == 50 && x > 412 && x < 612 && y > 28 && y < 158)
             move(Mirror::x);

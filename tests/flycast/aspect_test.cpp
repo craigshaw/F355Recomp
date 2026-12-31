@@ -3,6 +3,7 @@
 #include "../../src/runtime/presentation/cockpit.h"
 #include "../../src/runtime/presentation/frame_rate.h"
 #include "../../src/runtime/presentation/look_behind.h"
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -64,6 +65,45 @@ void hudTest() {
     // The cockpit can cover the whole window under braking. Keep both
     // layers ahead of the near plane, but behind the painted grid.
     check(5.f < road.z && road.z < car.z && car.z < v[16].z && v[16].z == 50);
+}
+
+void trainingTimesTest() {
+    // Training omits the position block. LAP and TOTAL begin 92 units
+    // higher than in Race. The last split crosses the Race column boundary.
+    const Vertex panel[] = {
+        {16,176,50}, {32,176,50}, {16,152,50}, {32,152,50},
+        {144,176,50}, {160,176,50}, {144,152,50}, {160,152,50},
+        {16,156,50}, {32,156,50}, {16,132,50}, {32,132,50},
+        {16,96,50}, {72,96,50}, {16,72,50}, {72,72,50},
+        {182,96,50}, {198,96,50}, {182,72,50}, {198,72,50},
+        {16,48,50}, {64,48,50}, {16,32,50}, {64,32,50},
+        {96,64,50}, {112,64,50}, {96,32,50}, {112,32,50},
+        {199,304,50}, {327,304,50}, {199,176,50}, {327,176,50}
+    };
+    for (bool driving : {false, true}) {
+        std::vector<Vertex> scene;
+        if (driving) scene = {
+            {200,438,50}, {304,438,50}, {200,334,50}, {304,334,50},
+            {335,438,50}, {439,438,50}, {335,334,50}, {439,334,50}
+        };
+        const auto first = scene.size();
+        scene.insert(scene.end(), std::begin(panel), std::end(panel));
+        auto wide = scene;
+        check(layoutRace(wide.data(), wide.size(), true, false));
+        check(wide[first].x == (driving ? 16 : 92) && wide[first].y == 176);
+        // A Race LAP header and a Training TOTAL do not form a panel.
+        auto mixed = scene;
+        for (unsigned i = 20; i < 24; ++i) mixed[first + i].y += 92;
+        check(layoutRace(mixed.data(), mixed.size(), true, true));
+        check(mixed[first].x == (driving ? 136 : 206));
+        check(layoutRace(scene.data(), scene.size(), true, true));
+        for (unsigned i = 0; i < 28; ++i) {
+            const auto& v = scene[first + i];
+            check(v.x == (driving ? 32 : 64) + (panel[i].x - 16) * 0.375f);
+            check(v.y == panel[i].y);
+        }
+        if (!driving) check(scene[first + 28].x == 274.625f); // centred graphics
+    }
 }
 
 void mapTest() {
@@ -349,6 +389,7 @@ int main() {
     lookTest();
     cockpitTest();
     hudTest();
+    trainingTimesTest();
     mapTest();
     raceMessageTest();
     FrameRate counter{1000, 30};

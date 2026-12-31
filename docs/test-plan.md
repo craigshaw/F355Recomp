@@ -52,7 +52,7 @@ reuse Motegi steering on other tracks and can hit barriers.
 | AD04 | Arcade → Driving → Sugo | ✓ |  |  |  | `driving-sugo` · 16:9 |
 | AD05 | Arcade → Driving → Suzuka |  |  |  |  |  |
 | AD06 | Arcade → Driving → Long Beach | ✓ |  |  |  | 28 Dec 2026 · [mode audit](../tests/flycast/check_modes.py) · `cf99c7c4`, 16:9, lap 1 at 0:49.368 |
-| AT01 | Arcade → Training → Motegi | ✓ |  |  |  | `training` · 4:3, matched reference |
+| AT01 | Arcade → Training → Motegi | ✓ | ✓ |  |  | `training` · 4:3 matched reference. 31 Dec 2026 · `75a9631b` · Four laps in 2:50.008 at 32:9. The fourth time stayed below the third and the list cleared GOAL. GAME OVER led to the 4:3 save prompt. |
 | AT02 | Arcade → Training → Suzuka Short |  |  |  |  |  |
 | AT03 | Arcade → Training → Monza |  |  |  |  |  |
 | AT04 | Arcade → Training → Sugo |  |  |  |  |  |
@@ -89,7 +89,7 @@ cover the rolling start and the handoff to normal driving.
 | SR08 | Single Play → Race → Nürburgring |  |  |  |  |  |
 | SR09 | Single Play → Race → Laguna Seca |  |  |  |  |  |
 | SR10 | Single Play → Race → Sepang |  |  |  |  |  |
-| SD01 | Single Play → Driving → Motegi | ✓ |  | ✓ |  | `driving` · 7,200 frames, solo session. Intermediate rolling start at 32:9 |
+| SD01 | Single Play → Driving → Motegi | ✓ | ✓ | ✓ |  | 31 Dec 2026 · `6f99ab32` · Novice held 32:9 from the rolling start through Pause → Quit on lap two. Name entry and Results showed the same 50.770 s lap at 4:3. Earlier Intermediate rolling start at 32:9. |
 | SD02 | Single Play → Driving → Suzuka Short |  |  | ✓ |  | Intermediate rolling start at 16:9 and 32:9. All 11 on-track captures at 5120 × 1440 in the Superwide camera check |
 | SD03 | Single Play → Driving → Monza |  |  |  |  |  |
 | SD04 | Single Play → Driving → Sugo |  |  |  |  |  |
@@ -100,7 +100,7 @@ cover the rolling start and the handoff to normal driving.
 | SD09 | Single Play → Driving → Laguna Seca |  |  |  |  |  |
 | SD10 | Single Play → Driving → Sepang |  |  |  |  |  |
 | SD11 | Single Play → Driving → Fiorano |  |  |  |  |  |
-| ST01 | Single Play → Training → Motegi | ✓ |  |  |  | `single` · 7,200 frames, guidance visible |
+| ST01 | Single Play → Training → Motegi | ✓ | ✓ |  |  | 31 Dec 2026 · `75a9631b` · Four laps in 3:23.815 at 32:9. Guidance stayed visible, all four times lined up and the list cleared GOAL. GAME OVER led to 4:3 Results. |
 | ST02 | Single Play → Training → Suzuka Short |  |  |  |  |  |
 | ST03 | Single Play → Training → Monza |  |  |  |  |  |
 | ST04 | Single Play → Training → Sugo |  |  |  |  |  |
@@ -226,7 +226,7 @@ are independent of the route's finish status.
 | --- | --- | --- | --- |
 | E01 | Arcade Race → beat a checkpoint and gain time |  | Compare clock just before and after the extension |
 | E02 | Arcade Race → time out before the finish |  | Check Game Over without a continue |
-| E03 | Arcade Training → time out |  | Check Game Over without a continue |
+| E03 | Arcade Training → time out | ✓ | 31 Dec 2026 · `6f99ab32` · Motegi at 32:9. The clock expired on lap one. GAME OVER stayed at 2560 × 720 without a Continue prompt. The save prompt returned to 960 × 720. |
 | E04 | Arcade Driving → Start during Continue |  | 31 Dec 2026 · `6f99ab32` · Motegi at 32:9. Start restored 99 seconds and kept 2560 × 720 through the countdown and return to driving. Still to check the next checkpoint. |
 | E05 | Arcade Driving → let Continue expire |  | 31 Dec 2026 · `6f99ab32` · Motegi before completing a lap. [Continue text and countdown](../tests/flycast/aspect_test.cpp) matched the 4:3 layout at 16:9 and 32:9. Both held their width through GAME OVER and returned to 4:3 at the save prompt. Still to check after a completed lap. |
 | E06 | Finish first in Arcade Race |  | Check win, ranking, credits and prompts |
@@ -242,7 +242,7 @@ are independent of the route's finish status.
 | E16 | Single Play → Car Setting from results → Retry |  | Check changed car on restart |
 | E17 | Single Play → Exit from results → title → re-enter |  | Check normal navigation |
 | E18 | Single Play Training → end session, retry and save a lap |  | Check guidance and Free record |
-| E19 | Single Play Driving → Quit before completing a lap |  | Check empty result and save availability |
+| E19 | Single Play Driving → Quit before completing a lap | ✓ | 31 Dec 2026 · `6f99ab32` · Motegi at 32:9. Pause → Quit kept 2560 × 720 until Results. The 4:3 menu showed blank times, Save Driving Data available and Digest Replay disabled. |
 | E20 | Single Play Driving → Quit after several laps → save |  | Check fastest valid lap |
 | E21 | Set a time outside the ranking table |  | No replacement of a faster entry |
 | E22 | Set a record, edit initials, confirm and beat it again |  | Check ordering and retained initials |
@@ -500,6 +500,8 @@ column separately.
 | W43 | Run the registered EXE directly, then check a separate standalone installation with an incomplete import | ✓ | 31 Dec 2026 · `18f7b8f2` · With no arguments or launcher variables, the game skipped setup, used the same 1280 × 720 window and loaded both PIT cards byte for byte. All 484 files outside the cache matched after exit. The [package test](../tests/flycast/run_recomplauncher.py) also verified explicit path priority and fallback beside the EXE. |
 | W44 | Cancel and confirm permanent driver deletion, reuse the name and check the next launch | ✓ | 31 Dec 2026 · `77fa62b2` · [Launcher test](../tests/flycast/standalone_start.cpp) covered active and inactive drivers. [File checks](../tests/flycast/settings_test.cpp) covered both quick slots, previous saves and locked files. A disposable managed installation switched from PIT to Default, reopened directly and had an empty saves folder after deleting the last driver. Cloud sync was not exercised. |
 | W45 | Finish Motegi at 32:9 in Single Play Race and Arcade Race | ✓ | 31 Dec 2026 · `758a240d` · [Camera checks](../tests/flycast/run_camera.py) with `--finish single` (SR01) and `--finish` (AR01). Both held 2560 × 720 through GOAL and GAME OVER, including Arcade credits. Lap times cleared GOAL. Name entry and menus returned to 960 × 720. |
+| W46 | Keep 32:9 through both Training finishes and Single Play Driving exits at Motegi | ✓ | 31 Dec 2026 · `6f99ab32` · Five strict native runs. AT01 and ST01 held 2560 × 720 through GOAL and GAME OVER. E03, E19 and SD01 also held 32:9 until their menus. Every run switched directly to 960 × 720 at the first menu. |
+| W47 | Keep all four Training lap times together and clear of GOAL at 32:9 | ✓ | 31 Dec 2026 · `75a9631b` · [HUD tests](../tests/flycast/aspect_test.cpp) and Motegi replays of AT01 and ST01. Across 14 paired screenshots only the timing panel changed. All five SD01 and 14 SR01 comparison images matched their references. |
 
 ### Wheel and pedals
 

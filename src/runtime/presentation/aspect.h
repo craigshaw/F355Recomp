@@ -189,38 +189,54 @@ bool hudStrip(const Vertex* v, float left, float top, float right, float bottom)
     return true;
 }
 
-// The LAP header starts at y=124. TOTAL and the splits use 24-pixel
-// glyphs. The widest row ends at x=198, just before the placing graphic.
-template<class Vertex>
-bool finishTimeStrip(const Vertex* v) {
-    const float left = v[0].x, bottom = v[0].y, right = v[3].x, top = v[3].y;
-    return left > 15 && right < 199 && left < right
-        && (nearValue(top, 124) || (top > 163 && nearValue(bottom - top, 24)))
-        && hudStrip(v, left, top, right, bottom);
-}
+// Training and Driving omit the Race position block. Require LAP and
+// TOTAL at the same offset before moving any rows, in either draw order.
+struct LapPanel {
+    float top;
+    bool lap = false, total = false;
+    bool visible() const { return lap && total; }
+
+    template<class Vertex>
+    void observe(const Vertex* v) {
+        lap |= hudStrip(v, 16, top, 64, top + 16);
+        total |= hudStrip(v, 16, top + 40, 72, top + 64);
+    }
+
+    // The widest row ends at x=198, just before the placing graphic.
+    template<class Vertex>
+    bool contains(const Vertex* v) const {
+        const float left = v[0].x, bottom = v[0].y, right = v[3].x, y = v[3].y;
+        return left > 15 && right < 199 && left < right
+            && (nearValue(y, top) || (y > top + 39 && nearValue(bottom - y, 24)))
+            && hudStrip(v, left, y, right, bottom);
+    }
+};
 
 // Apply once to the main scene, after vertex decoding.
 template<class Vertex>
 bool layoutRace(Vertex* vertices, std::size_t count, bool onTrack, bool superwide = false) {
     if (!onTrack || count == 0) return false;
-    bool left = false, right = false, lap = false, total = false;
-    for (std::size_t i = 0; i + 4 <= count && !(left && right); ++i) {
+    bool left = false, right = false;
+    LapPanel race{124}, solo{32};
+    for (std::size_t i = 0; i + 4 <= count; ++i) {
         if (vertices[i].z != 50.f) continue;
         left |= hudStrip(vertices + i, 200, 334, 304, 438);
         right |= hudStrip(vertices + i, 335, 334, 439, 438);
-        if (superwide) {
-            lap |= hudStrip(vertices + i, 16, 124, 64, 140);
-            total |= hudStrip(vertices + i, 16, 164, 72, 188);
+        if (superwide && nearValue(vertices[i].x, 16)) {
+            race.observe(vertices + i);
+            solo.observe(vertices + i);
         }
+        if (left && right && (!superwide || race.visible() || solo.visible())) break;
     }
     if (!left || !right) {
+        const auto& panel = solo.visible() ? solo : race;
         // At the observed 0.2 near plane the world ends at reciprocal
         // depth 5. Keep the finish graphic and credits in a 4:3 safe area.
         for (std::size_t i = 0; i < count; ++i) {
             auto& v = vertices[i];
             // GOAL fills the centre at 32:9. Move the LAP and TOTAL block
             // together, leaving the placing and result strips centred.
-            if (lap && total && v.z == 50 && i + 4 <= count && finishTimeStrip(&v)) {
+            if (panel.visible() && v.z == 50 && i + 4 <= count && panel.contains(&v)) {
                 for (int j = 0; j < 4; ++j) {
                     auto& x = vertices[i + j].x;
                     x = 64 + (x - 16) * 0.375f;
@@ -234,7 +250,7 @@ bool layoutRace(Vertex* vertices, std::size_t count, bool onTrack, bool superwid
     }
 
     if (superwide) {
-        layoutSuperwideSprites(vertices, count);
+        layoutSuperwideSprites(vertices, count, solo.visible());
         return true;
     }
 
