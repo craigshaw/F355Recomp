@@ -46,7 +46,7 @@ reuse Motegi steering on other tracks and can hit barriers.
 | AR04 | Arcade → Race → Sugo | ✓ |  |  |  | `91f91143` · 16:9 and 32:9 · partial drive |
 | AR05 | Arcade → Race → Suzuka | ✓ |  |  |  | `91f91143` · 16:9 and 32:9 · partial drive |
 | AR06 | Arcade → Race → Long Beach | ✓ |  |  |  | `91f91143` · 16:9 and 32:9 · partial drive |
-| AD01 | Arcade → Driving → Motegi | ✓ |  |  |  | `driving` · 16:9 |
+| AD01 | Arcade → Driving → Motegi | ✓ | ✓ |  |  | `driving` · 16:9. 31 Dec 2026 · `75a9631b` · Completed four laps at 32:9. The clock expired on lap five. All five rows stayed aligned through Continue. GAME OVER led to the 4:3 save prompt. |
 | AD02 | Arcade → Driving → Suzuka Short |  |  |  |  |  |
 | AD03 | Arcade → Driving → Monza |  |  |  |  |  |
 | AD04 | Arcade → Driving → Sugo | ✓ |  |  |  | `driving-sugo` · 16:9 |
@@ -89,7 +89,7 @@ cover the rolling start and the handoff to normal driving.
 | SR08 | Single Play → Race → Nürburgring |  |  |  |  |  |
 | SR09 | Single Play → Race → Laguna Seca |  |  |  |  |  |
 | SR10 | Single Play → Race → Sepang |  |  |  |  |  |
-| SD01 | Single Play → Driving → Motegi | ✓ | ✓ | ✓ |  | 31 Dec 2026 · `6f99ab32` · Novice held 32:9 from the rolling start through Pause → Quit on lap two. Name entry and Results showed the same 50.770 s lap at 4:3. Earlier Intermediate rolling start at 32:9. |
+| SD01 | Single Play → Driving → Motegi | ✓ | ✓ | ✓ |  | 31 Dec 2026 · `75a9631b` · Novice held 32:9 through Pause → Quit on lap ten (W48). Results listed all nine completed laps at 4:3. On `6f99ab32`, quitting on lap two gave the same 50.770 s lap in name entry and Results. Earlier Intermediate rolling start at 32:9. |
 | SD02 | Single Play → Driving → Suzuka Short |  |  | ✓ |  | Intermediate rolling start at 16:9 and 32:9. All 11 on-track captures at 5120 × 1440 in the Superwide camera check |
 | SD03 | Single Play → Driving → Monza |  |  |  |  |  |
 | SD04 | Single Play → Driving → Sugo |  |  |  |  |  |
@@ -328,9 +328,20 @@ lap counter, finish the full distance and review the results. The
 [Single Play table](#single-play) tracks the default distance. Record
 the level and actual lap count here.
 
+In Arcade and Single Play, the live HUD shows up to **four completed
+laps and the current lap**, plus a separate TOTAL. On lap six, expect
+rows 2–6. On lap ten, expect 6–10 with space for two digits. The USA
+game starts at index `max(0, completed - 4)` at `0x0c06125c`, loops
+through the completed laps up to `0x0c061474`, then draws the current
+row at `0x0c0615e2`.
+
+Race looks up the circuit and lap setting in the table at `0x0c14fe44`
+(`0x0c04858a`). Driving sets the lap target to `-1` at `0x0c02efe4`.
+Arcade Driving still has a countdown.
+
 | ID | Circuit | Grand Prix | Endurance | Evidence |
 | --- | --- | --- | --- | --- |
-| L01 | Motegi |  |  |  |
+| L01 | Motegi |  |  | 31 Dec 2026 · `75a9631b` · Novice starts only at 32:9. Grand Prix showed 1/28 and Endurance showed 1/56. Full distances and results remain unchecked. |
 | L02 | Suzuka Short |  |  |  |
 | L03 | Monza |  |  |  |
 | L04 | Sugo |  |  |  |
@@ -502,6 +513,7 @@ column separately.
 | W45 | Finish Motegi at 32:9 in Single Play Race and Arcade Race | ✓ | 31 Dec 2026 · `758a240d` · [Camera checks](../tests/flycast/run_camera.py) with `--finish single` (SR01) and `--finish` (AR01). Both held 2560 × 720 through GOAL and GAME OVER, including Arcade credits. Lap times cleared GOAL. Name entry and menus returned to 960 × 720. |
 | W46 | Keep 32:9 through both Training finishes and Single Play Driving exits at Motegi | ✓ | 31 Dec 2026 · `6f99ab32` · Five strict native runs. AT01 and ST01 held 2560 × 720 through GOAL and GAME OVER. E03, E19 and SD01 also held 32:9 until their menus. Every run switched directly to 960 × 720 at the first menu. |
 | W47 | Keep all four Training lap times together and clear of GOAL at 32:9 | ✓ | 31 Dec 2026 · `75a9631b` · [HUD tests](../tests/flycast/aspect_test.cpp) and Motegi replays of AT01 and ST01. Across 14 paired screenshots only the timing panel changed. All five SD01 and 14 SR01 comparison images matched their references. |
+| W48 | Keep the [five Driving times](#longer-races) aligned as the list scrolls at 32:9 | ✓ | 31 Dec 2026 · `75a9631b` · At Motegi, AD01 and SD01 kept laps 1–5 together under TOTAL at 2560 × 720. SD01 scrolled to 2–6, then 6–10. All five times shifted together to accommodate the second digit. |
 
 ### Wheel and pedals
 
