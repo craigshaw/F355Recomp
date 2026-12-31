@@ -109,32 +109,18 @@ The launcher accepts CHD, GDI, CUE/BIN and compatible CDI or ISO images.
 For GDI or CUE/BIN, choose the `.gdi` or `.cue` file and keep the tracks
 beside it. Allow 250 MiB for the import.
 
+**Compatible with [RecompLauncher](https://recomplauncher.com/).** Select
+your USA Dreamcast disc image in Easy Setup, configure your preferences
+and play. Optional cloud saves keep your driver progress in sync across
+devices.
+
+You can also launch `F355.exe` directly from your RecompLauncher
+installation using the same settings and saves.
+
 **Upgrading from v0.3.0?** Choose **Save Game → A1 → Yes**, wait for
 **Data saved** and close the game. For standalone play, replace just
 `F355.exe` to keep your game files, settings and drivers. Quick saves
 require the build that created them.
-
-### RecompLauncher
-
-In [RecompLauncher](https://recomplauncher.com/), select your USA Dreamcast
-disc image in **Easy Setup**, adjust nine options in **Game Settings** and
-press **Play** to go straight to the game, including in Big Picture. Hold
-**Shift** at startup to choose a driver or set up a wheel.
-
-After Easy Setup, opening `F355.exe` directly from that installation uses
-the same game files, drivers and settings in `recompdata/`. Optional cloud
-saves sync both memory cards for every driver. Settings stay on each PC.
-After playing directly, close the game and use **Saves → Sync Now** in
-RecompLauncher before switching PCs.
-
-**Switching from standalone to RecompLauncher?** Use the full ZIP and
-complete Easy Setup, then close F355 and RecompLauncher.
-
-1. Back up the `saves/` folder beside your standalone `F355.exe`.
-2. Open `recompdata/saves/` in the RecompLauncher game folder. Create it
-   if needed. **Back up any matching files before replacing them.**
-3. Copy the `player-*.sav` files for the drivers you want into that folder.
-   F355 doesn't merge saves. Hold **Shift** at startup to select your driver.
 
 ## Build from source
 
