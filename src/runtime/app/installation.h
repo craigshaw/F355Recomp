@@ -80,4 +80,54 @@ inline Seeds checkedSeeds(const fs::path& seed) {
             "Wrong initial F355 cards");
     return result;
 }
+
+inline void verifyInstallation(const fs::path& home) {
+    verify(home / "game/F355.files");
+    checkedSeeds(home / "game/system");
+}
+
+inline bool validInstallation(const fs::path& home) {
+    try {
+        verifyInstallation(home);
+        return true;
+    } catch (const std::runtime_error&) {
+        return false;
+    }
+}
+
+// A direct start can share an existing import without assuming that the
+// launcher started this process. Only an explicit data path enables Easy Setup.
+struct Locations {
+    fs::path install;
+    fs::path home;
+    bool managed;
+};
+
+inline Locations resolveLocations(const fs::path& install, const fs::path& data) {
+    if (!data.empty()) {
+        require(data.is_absolute(), "RECOMPLAUNCHER_DATA must be an absolute path.");
+        return {install, data, true};
+    }
+    const auto shared = install / "recompdata";
+    if (fs::is_regular_file(shared / "game/F355.files") && validInstallation(shared))
+        return {install, shared, false};
+    return {install, install, false};
+}
+
+// Resolve once, before the session changes its working directory.
+inline const Locations& locations() {
+    static const Locations paths = [] {
+        const auto install = executable().parent_path();
+#ifdef F355_MACHINE
+        std::wstring data(32768, 0);
+        auto count = GetEnvironmentVariableW(L"RECOMPLAUNCHER_DATA", data.data(), DWORD(data.size()));
+        require(count < data.size(), "RECOMPLAUNCHER_DATA is too long.");
+        data.resize(count);
+        return resolveLocations(install, data);
+#else
+        return Locations{install, install, false};
+#endif
+    }();
+    return paths;
+}
 } // namespace f355::app

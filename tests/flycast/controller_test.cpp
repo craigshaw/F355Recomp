@@ -667,7 +667,24 @@ static void testHandoff() {
     check(report(source.poll(3962, nullptr, hardware)) == report({}) && reads == 2);
 }
 
+static void testSettingsShortcut() {
+    SettingsShortcut view;
+    check(!view.sample(1, 0x20)); // already down at launch
+    check(!view.sample(1, 0x10)); // Menu is still Start
+    check(view.sample(1, 0x20));
+    check(!view.sample(1, 0x20));
+    check(!view.sample(1, 0));
+    check(!view.sample(2, 0x20));
+    check(!view.sample(2, 0));
+    check(!view.sample(0, 0));
+    check(!view.sample(2, 0x20));
+    check(!view.sample(2, 0));
+    check(view.sample(2, 0x20));
+    check(Gamepad{}.map({0x20}, {}).buttons == 0);
+}
+
 int main() {
+    testSettingsShortcut();
     testWire();
     testRacingController();
     testCalibration();

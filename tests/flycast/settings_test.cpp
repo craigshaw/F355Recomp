@@ -59,6 +59,43 @@ int main() {
     check(read(profile,6) == "second");
     fs::remove(profile);
     const auto ini = dir / "settings.ini";
+    {
+        const auto standalone = resolveLocations(dir, {});
+        check(!standalone.managed && standalone.home == dir);
+        const auto shared = dir / "recompdata";
+        check(!fs::exists(shared));
+        check(fs::create_directory(shared));
+        check(resolveLocations(dir, {}).home == dir);
+        check(fs::create_directory(shared / "game"));
+        const auto index = shared / "game/F355.files";
+        write(index, "invalid");
+        check(resolveLocations(dir, {}).home == dir);
+        const auto managed = resolveLocations(dir, shared);
+        check(managed.managed && managed.install == dir && managed.home == shared);
+        check(fs::remove(index) && fs::remove(shared / "game") && fs::remove(shared));
+        bool rejected = false;
+        try { resolveLocations(dir, "relative"); }
+        catch (const std::runtime_error&) { rejected = true; }
+        check(rejected);
+
+        check(Settings::load(ini, true).skip);
+        write(ini, "[F355]\nVolume=37\n");
+        auto prefs = Settings::load(ini, true);
+        check(prefs.skip && prefs.volume == 37 && prefs.vsync && !prefs.playIntro);
+        check(startup(1,nullptr,prefs.skip,false) == Startup::play);
+        check(startup(1,nullptr,prefs.skip,true) == Startup::launcher);
+        write(ini, "[F355]\nProfile=alex\nSkipLauncher=0\nWidescreen=2\nFitSuperwide=1\n"
+                   "RenderScale=4\nFullscreen=1\nPlayIntro=1\nVSync=0\nShowFPS=1\nVolume=33\n"
+                   "[Wheel.other]\nWheelGain=8\n");
+        prefs = Settings::load(ini, true);
+        check(!prefs.skip && prefs.profile == "alex" && prefs.superwide() && prefs.fitSuperwide &&
+              prefs.scale == 4 && prefs.fullscreen && prefs.playIntro && !prefs.vsync && prefs.showFPS &&
+              prefs.volume == 33);
+        prefs.save(ini);
+        check(Settings::load(ini, true).samePreferences(prefs));
+        check(GetPrivateProfileIntW(L"Wheel.other", L"WheelGain", 0, ini.c_str()) == 8);
+        fs::remove(ini);
+    }
     auto s = Settings::load(ini);
     check(s.steeringWheel == f355::wheel::Preferences{5,{50,50,50,20},true});
     const auto hardware = dir / "wheel.ini";

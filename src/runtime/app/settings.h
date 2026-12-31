@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include "storage.h"
+#include "installation.h"
 #include "desktop.h"
 #include "../input/controller.h"
 #include "../input/wheel_preferences.h"
@@ -158,8 +158,9 @@ struct Settings {
         wheelChoice.enabled = true;
     }
 
-    static Settings load(const fs::path& ini) {
+    static Settings load(const fs::path& ini, bool skipByDefault = false) {
         Settings s;
+        s.skip = skipByDefault;
         auto& tuning = s.steeringWheel;
         tuning.gain = initialGain(ini.parent_path() / "wheel.ini",tuning.gain);
         if (!fs::exists(ini)) return s;
@@ -171,7 +172,7 @@ struct Settings {
         GetPrivateProfileStringW(L"F355", L"Profile", L"default", text, 128, ini.c_str());
         s.profile = token(fs::path(text).u8string());
         s.view = static_cast<presentation::View>(number(L"Widescreen", 1, 0, 2));
-        s.skip = number(L"SkipLauncher", 0, 0, 1) != 0;
+        s.skip = number(L"SkipLauncher", skipByDefault, 0, 1) != 0;
         s.playIntro = number(L"PlayIntro", 0, 0, 1) != 0;
         // Missing preferences in older installations must not enable capture.
         GetPrivateProfileStringW(L"F355", L"RecordGameplay", L"0", text, 128, ini.c_str());
@@ -333,13 +334,12 @@ inline Startup startup(int argc, const char* arg, bool skip, bool shift) {
 
 inline bool needsImport(const fs::path& home) {
 #ifdef F355_MACHINE
-    return !fs::exists(home / "game") && fs::is_directory(home / "setup");
+    return !fs::exists(home / "game") && fs::is_directory(locations().install / "setup");
 #else
     return false;
 #endif
 }
 
-void verifyInstallation(const fs::path& home);
 bool launch(const fs::path& home, Settings& settings);
 enum class LauncherResult { cancel, play, saveAndResume, exitToDesktop };
 LauncherResult editSettings(HWND owner, Settings& preferences);

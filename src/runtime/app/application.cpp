@@ -3,6 +3,7 @@
 #include "installation.h"
 #ifdef F355_MACHINE
 #include "../media/import.h"
+#include "../media/image.h"
 #include "../maple/transport.h"
 #include "../presentation/opening.h"
 #include "../input/wheel_windows.h"
@@ -54,10 +55,42 @@ Verbosity = 3
 )";
 
 #endif
-void verifyInstallation(const fs::path& home) {
-    verify(home / "game/F355.files");
-    checkedSeeds(home / "game/system");
+#ifdef F355_MACHINE
+// F355 is a Windows GUI executable. Use the inherited pipe directly, even
+// when there is no console and the CRT's stdout isn't open.
+static void setupLine(std::string text) {
+    for (char& c : text) if (c == '\r' || c == '\n') c = ' ';
+    text += '\n';
+    DWORD written;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), text.data(), DWORD(text.size()), &written, nullptr);
 }
+
+static void prepareGame(int argc, char** argv) {
+    const auto& paths = locations();
+    const auto setup = paths.install / "setup";
+    require(argc == 2 || (argc == 3 && std::string(argv[2]).rfind("--disc=", 0) == 0),
+            "Expected --prepare with an optional --disc=path argument.");
+    setupLine("progress 0 Checking F355 game files");
+    checkedIndex(setup / "F355.files");
+    const bool exists = fs::exists(paths.home / "game");
+    const bool ready = exists && validInstallation(paths.home);
+    if (argc == 2) {
+        require(ready, "Game data is missing or damaged. Choose your USA disc again in Easy Setup.");
+    } else {
+        // A replacement selection must pass every disc check, even when an
+        // existing install is good. Only one release can match the pinned index.
+        media::Progress progress;
+        progress.report = [](unsigned percent) {
+            setupLine("progress 0." + std::string(percent < 10 ? "0" : "") +
+                      std::to_string(percent) + " Reading USA disc");
+        };
+        const auto action = ready ? media::Action::check :
+                            exists ? media::Action::repair : media::Action::install;
+        media::importImage(paths.home, fs::u8path(argv[2] + 7), action, progress, setup);
+    }
+    setupLine(ready ? "progress 1 Already built" : "progress 1 Game files verified");
+}
+#endif
 
 std::string timestamp() {
     SYSTEMTIME t{};
@@ -83,7 +116,7 @@ void env(const char* key, const std::string& value) {
 }
 
 struct Session {
-    const fs::path exe = executable(), home = exe.parent_path(), index = home / "game/F355.files";
+    const fs::path exe = executable(), home = locations().home, index = home / "game/F355.files";
     fs::path run, runtime, plan, profile;
     std::string name, previous, flashHash;
     Settings settings;
@@ -121,7 +154,7 @@ std::string snapshotKey(const std::string& name) {
 bool Session::options(int argc, char** argv) {
     using presentation::View;
     const auto ini = home / "settings.ini";
-    if (argc <= 2) settings = Settings::load(ini);
+    if (argc <= 2) settings = Settings::load(ini, locations().managed);
     const auto mode = startup(argc, argv[1], settings.skip, argc == 1 && (GetAsyncKeyState(VK_SHIFT) & 0x8000));
     playback = mode == Startup::replay;
     test = playback || mode == Startup::check;
@@ -531,9 +564,11 @@ void Session::finish() {
 
 extern "C" int SDL_main(int argc, char** argv) {
     using namespace f355::app;
+    const bool preparing = argc >= 2 && std::string(argv[1]) == "--prepare";
     try {
         Session game;
 #ifdef F355_MACHINE
+        if (preparing) require(locations().managed, "Easy Setup requires RECOMPLAUNCHER_DATA.");
         if (argc == 3 && std::string(argv[1]) == "--install-files") {
             f355::media::installFiles(game.home, fs::u8path(argv[2]));
             return 0;
@@ -543,6 +578,17 @@ extern "C" int SDL_main(int argc, char** argv) {
         Handle lock(CreateFileW((game.home / "cache/session.lock").c_str(), GENERIC_WRITE, 0, nullptr,
                                OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
         require(lock.value != INVALID_HANDLE_VALUE, "F355 is already running or this folder is read-only.");
+#ifdef F355_MACHINE
+        if (preparing) {
+            try {
+                prepareGame(argc, argv);
+            } catch (const f355::media::InvalidImage& e) {
+                setupLine(std::string("wrong-input game ") + e.what());
+                return 1;
+            }
+            return 0;
+        }
+#endif
         if (!game.options(argc, argv)) return 0;
         game.prepare();
 #ifdef F355_NATIVE_DEVICES
@@ -563,6 +609,12 @@ extern "C" int SDL_main(int argc, char** argv) {
             record(game.run / "process-exit.json", {{"exit_code", 0}, {"ended_utc", timestamp()}});
         return 0;
     } catch (const std::exception& e) {
+#ifdef F355_MACHINE
+        if (preparing) {
+            setupLine(std::string("F355 setup failed. ") + e.what());
+            return 1;
+        }
+#endif
         if (argc <= 2) MessageBoxA(nullptr, e.what(), "F355 Challenge", MB_ICONERROR | MB_OK);
         else std::fprintf(stderr, "F355 error: %s\n", e.what());
         return 1;

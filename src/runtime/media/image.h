@@ -7,12 +7,15 @@
 #include <string>
 
 namespace f355::media {
-struct MissingTrack : std::runtime_error {
-    explicit MissingTrack(const std::string& name)
-        : std::runtime_error("Missing or linked track file " + name + ". Keep all original tracks beside the GDI or CUE file.") {}
-};
-struct WrongRelease : std::runtime_error {
+struct InvalidImage : std::runtime_error {
     using std::runtime_error::runtime_error;
+};
+struct MissingTrack : InvalidImage {
+    explicit MissingTrack(const std::string& name)
+        : InvalidImage("Missing or linked track file " + name + ". Keep all original tracks beside the GDI or CUE file.") {}
+};
+struct WrongRelease : InvalidImage {
+    using InvalidImage::InvalidImage;
 };
 // The supported USA disc has one high-density data track. The application
 // only reads 2048-byte logical sectors relative to its start (LBA 45000).

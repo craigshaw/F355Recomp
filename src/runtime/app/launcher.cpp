@@ -777,7 +777,7 @@ struct Launcher {
         fileStatus = source.filename().wstring();
         resetFocus();
         audit = std::async(std::launch::async,[path=home,source,action,&state=progress] {
-            media::importImage(path,source,action,state);
+            media::importImage(path,source,action,state,locations().install / "setup");
         });
         refresh();
     }
@@ -1250,7 +1250,7 @@ bool launch(const fs::path& home, Settings& settings) {
 LauncherResult editSettings(HWND owner, Settings& preferences) {
     require(owner != nullptr,"Cannot locate the game window");
     ui::GraphicsSession graphics;
-    ui::Launcher launcher(executable().parent_path(),preferences,true);
+    ui::Launcher launcher(locations().home,preferences,true);
     return launcher.run(owner);
 }
 } // namespace f355::app

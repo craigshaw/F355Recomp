@@ -34,6 +34,8 @@ tested every combination of mode, track and settings yet.
 - **In-game settings.** Change the driving view, resolution, controls or
   volume, then save and resume the same race.
 - **Driver profiles.** Each driver has separate memory cards and quick saves.
+- **[RecompLauncher](docs/playing.md#recomplauncher).** Development builds support
+  Easy Setup, direct Play, nine settings and optional cloud saves for all drivers.
 
 **Help test wheel support.** We’ve tested a Fanatec DD1 with two rims
 and ClubSport V3 pedals connected through the base.
@@ -48,8 +50,8 @@ pedals and force feedback worked.
 | --- | --- |
 | **Shift** | Hold while starting `F355.exe` to open the launcher even if you’ve enabled **Skip launcher**. |
 | **F5** | Toggle the steering, pedal and force feedback overlay while driving with a wheel. |
-| **F9** | Save a full-resolution PNG in `screenshots/` beside `F355.exe`. |
-| **Esc** or **F10** | Pause and open the launcher’s Settings. Press again to discard changes and resume. |
+| **F9** | Save a full-resolution PNG in `screenshots/` under the game’s data folder. |
+| **Esc**, **F10** or controller **View/Back** | Pause and open Settings. Choose **Exit to desktop** to quit or **Cancel** to resume. |
 | **F11** | Save the race, replacing the current driver’s quick save for this view. |
 | **F12** | Resume the saved race, even after restarting the game. |
 | **F** | Toggle the frame rate counter. |

@@ -31,6 +31,35 @@ appears, press **Start** again for the main menu.
 game skips to the title screen. The shortcut during the logos works
 with either setting.
 
+## RecompLauncher
+
+Use a Windows package with `recomplauncher.json` beside `F355.exe`.
+In [RecompLauncher](https://recomplauncher.com/), choose **Easy Setup** and
+select your [US disc](#first-run). For GDI or CUE, select the descriptor
+and keep its tracks alongside it. Once the import finishes, **Play** goes
+straight to the game. Updates can reuse the imported files without the disc.
+
+Open **Game Settings** to adjust the display, driving view, render resolution,
+32:9 screen limit, VSync, FPS counter, volume, intro and launcher skip.
+Turn off **Skip F355 launcher** or hold **Shift** on launch to choose a
+driver, set up a wheel or check game files. The first driver is **Default**.
+
+After Easy Setup, opening **F355.exe** directly in the same folder uses
+the same imported game, settings, screenshots and driver saves in
+`recompdata/`. If F355 cannot verify that import, a direct start uses
+the standalone layout beside the EXE. Use Easy Setup to repair the import.
+
+Separate standalone installations keep their own data. To bring progress
+across from one, close the game and copy the desired
+`saves/player-*.sav` files into `recompdata/saves/`. Back up matching
+files before replacing them. Select the driver in F355's launcher.
+
+When you play through RecompLauncher, it backs up both cards for every
+driver after a normal exit. Optional cloud sync uses the same files.
+After playing directly, close F355 and use **Saves → Sync Now** in
+RecompLauncher before switching PCs. Screen preferences, controller
+and wheel settings, screenshots, recordings and quick saves stay on this PC.
+
 ## Driving
 
 In **Settings → Display**, choose **4:3 Original**, **16:9 Wide** (default)
@@ -63,10 +92,12 @@ Remap the buttons in **Settings → Controls**. For a wheel, assign them in
 **Steering wheel → Buttons** on each rim you use.
 
 Press **F9** to save the current game frame as a timestamped PNG in
-`screenshots/` beside `F355.exe`. Screenshots use the full render
+`screenshots/` in the data folder. Screenshots use the full render
 resolution even when the game window is smaller.
 
-Press **Esc** or **F10** during play to pause and open the launcher's Settings page.
+Press **Esc**, **F10** or **View/Back** on the active XInput gamepad
+to pause and open Settings. Use the D-pad to navigate, **A** to select
+and **B** to go back. In wheel mode use the keyboard shortcut.
 **Save & resume** applies the driving view, render resolution, Superwide
 screen limit, fullscreen, VSync, frame counter, volume and controls immediately.
 **Skip launcher** and **Record sessions for diagnostics** take effect on the

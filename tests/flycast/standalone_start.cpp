@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Run only on a disposable package. Exercise the actual no-argument entry
+// Run on a test package. Exercise the actual no-argument entry
 // from outside the installation with no PATH and child processes disabled.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -33,7 +33,8 @@ static BOOL CALLBACK findWindow(HWND hwnd, LPARAM param) {
     return TRUE;
 }
 
-static bool inGameSettings(Window& found, const std::filesystem::path& ini, bool exitToDesktop) {
+static bool inGameSettings(Window& found, const std::filesystem::path& ini, bool exitToDesktop,
+                           bool managed = false) {
     auto wait = [&](bool open) {
         for (int i = 0; i < 120; ++i) {
             Sleep(50);
@@ -67,6 +68,11 @@ static bool inGameSettings(Window& found, const std::filesystem::path& ini, bool
             && (!IsWindow(found.settings) || send(WM_PAINT));
     };
     auto value = [&](const wchar_t* key) { return GetPrivateProfileIntW(L"F355",key,999,ini.c_str()); };
+    if (managed) {
+        // The manifest can create a partial INI before the first launch.
+        return open(VK_F10) && click(750,470) && click(961,682) && wait(false) &&
+               value(L"RenderScale") == 2 && value(L"Volume") == 43 && value(L"SkipLauncher") == 1;
+    }
     if (exitToDesktop) {
         // Leave an unsaved resolution edit. No confirmation or WM_CLOSE
         // should be needed for the process to finish and flush its recording.
@@ -128,17 +134,28 @@ int wmain(int argc, wchar_t** argv) {
     if (argc < 2 || argc > 3) return 2;
     const std::wstring mode = argc == 3 ? argv[2] : L"";
     const bool settings = mode == L"settings";
+    const bool managed = mode == L"managed";
+    const bool shared = mode == L"shared";
     const bool quick = settings || mode == L"quick-recording";
     const bool driver = mode == L"driver";
     const bool gamepad = mode == L"gamepad";
     const bool superwide = mode == L"superwide";
     const bool intro = mode == L"intro";
     const bool toggle = quick || intro || mode == L"toggle-recording";
-    if (!driver && !gamepad && !toggle && !superwide && mode != L"" && mode != L"--launcher" && mode != L"--play" && mode != L"skip") return 2;
+    if (!managed && !shared && !driver && !gamepad && !toggle && !superwide && mode != L"" && mode != L"--launcher" && mode != L"--play" && mode != L"skip") return 2;
     const auto exe = std::filesystem::absolute(argv[1]);
     if (exe.filename() != L"F355.exe" || !std::filesystem::exists(exe)) return 2;
     // The hotkey check writes a new default slot. Never use an existing profile.
-    const auto saves = exe.parent_path() / L"saves";
+    const auto home = (managed || shared) ? exe.parent_path() / L"recompdata" : exe.parent_path();
+    const auto saves = home / L"saves";
+    if (managed && (std::filesystem::exists(saves) || std::filesystem::exists(home / L"screenshots") ||
+                    std::filesystem::exists(exe.parent_path() / L"settings.ini"))) return 14;
+    if (managed) {
+        if (!SetEnvironmentVariableW(L"RECOMPLAUNCHER_DATA", home.c_str())) return 3;
+    } else {
+        for (auto key : {L"RECOMPLAUNCHER_DATA", L"RECOMPLAUNCHER", L"RECOMPLAUNCHER_VERSION"})
+            if (!SetEnvironmentVariableW(key, nullptr) && GetLastError() != ERROR_ENVVAR_NOT_FOUND) return 3;
+    }
     if ((driver || gamepad || settings || intro) && std::filesystem::exists(exe.parent_path() / L"settings.ini")) return 14;
     if ((driver || gamepad || quick || superwide || intro) && (std::filesystem::exists(saves) ||
                   std::filesystem::exists(exe.parent_path() / L"recordings"))) return 14;
@@ -161,7 +178,7 @@ int wmain(int argc, wchar_t** argv) {
     PROCESS_INFORMATION child{};
     std::wstring command = L"\"" + exe.wstring() + L"\"";
     if (driver || gamepad || toggle || superwide) command += L" --launcher";
-    else if (mode != L"skip") command += L" " + mode;
+    else if (!managed && !shared && mode != L"skip") command += L" " + mode;
     if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, EXTENDED_STARTUPINFO_PRESENT,
                         nullptr, cwd, &startup.StartupInfo, &child)) {
         std::fprintf(stderr, "Launch failed (%lu)\n", GetLastError());
@@ -176,7 +193,7 @@ int wmain(int argc, wchar_t** argv) {
         if (WaitForSingleObject(child.hProcess, 50) != WAIT_TIMEOUT) return 6;
         EnumWindows(findWindow, reinterpret_cast<LPARAM>(&found));
     }
-    const bool direct = mode == L"--play" || mode == L"skip";
+    const bool direct = managed || shared || mode == L"--play" || mode == L"skip";
     if (direct ? !found.game : !found.launcher) {
         if (found.launcher) PostMessageW(found.launcher, WM_CLOSE, 0, 0);
         if (found.game) PostMessageW(found.game, WM_CLOSE, 0, 0);
@@ -293,12 +310,23 @@ int wmain(int argc, wchar_t** argv) {
         if (!PostMessageW(found.launcher, WM_KEYDOWN, VK_RETURN, 0)) return 12;
         std::puts("Selected Play in the integrated launcher");
     }
-    if (WaitForSingleObject(child.hProcess, 41000) != WAIT_TIMEOUT) return 6;
+    if (WaitForSingleObject(child.hProcess, (managed || shared) ? 6000 : 41000) != WAIT_TIMEOUT) return 6;
     found.game = nullptr;
     EnumWindows(findWindow, reinterpret_cast<LPARAM>(&found));
     if (!found.game) return 7;
-    const auto ini = exe.parent_path() / L"settings.ini";
-    if (settings && !inGameSettings(found,ini,false)) {
+    const auto ini = home / L"settings.ini";
+    if (shared) {
+        RECT client{};
+        GetClientRect(found.game, &client);
+        std::printf("Direct launch without RecompLauncher, client %ld x %ld\n",client.right,client.bottom);
+    }
+    if (managed) {
+        const LPARAM bits = 1 | (MapVirtualKeyW(VK_F9,MAPVK_VK_TO_VSC) << 16);
+        PostMessageW(found.game, WM_KEYDOWN, VK_F9, bits);
+        PostMessageW(found.game, WM_KEYUP, VK_F9, bits | 0xc0000000);
+        Sleep(500);
+    }
+    if ((settings || managed) && !inGameSettings(found,ini,false,managed)) {
         if (found.settings) PostMessageW(found.settings,WM_CLOSE,0,0);
         PostMessageW(found.game,WM_CLOSE,0,0);
         return 23;
@@ -332,7 +360,7 @@ int wmain(int argc, wchar_t** argv) {
             resumed = key(VK_F12) && WaitForSingleObject(child.hProcess, 3000) == WAIT_TIMEOUT;
         }
     }
-    if (settings) {
+    if (settings || managed) {
         if (!inGameSettings(found,ini,true)) {
             if (found.settings) PostMessageW(found.settings,WM_CLOSE,0,0);
             PostMessageW(found.game,WM_CLOSE,0,0);

@@ -141,7 +141,7 @@ static void saveScreenshot(std::vector<graphics::Byte> rgb, int width, int heigh
         static_cast<std::string*>(out)->append(static_cast<const char*>(data), size);
     };
     require(stbi_write_png_to_func(append, &png, width, height, 3, rgb.data(), 0), "Cannot encode screenshot");
-    const auto dir = executable().parent_path() / "screenshots";
+    const auto dir = locations().home / "screenshots";
     fs::create_directories(dir);
     char name[48];
     std::snprintf(name, sizeof(name), "F355-%04u%02u%02u-%02u%02u%02u-%03u.png",
@@ -239,7 +239,8 @@ void runDesktop(const Desktop& options, const SessionPaths& paths, const Setting
                 if (auto message = wheel::notice(durationMs)) graphics::notify(message, durationMs);
             }
             if (screenshotRequested || screenshot.valid()) pumpScreenshot(screenshot);
-            if (settingsRequested && player) {
+            if (player && (settingsRequested || input::takeSettingsRequest())) {
+                if (!settingsRequested) wheel::suspendFeedback(true);
                 settingsRequested = false;
                 if (pauseForSettings(preferences) == LauncherResult::exitToDesktop) break;
                 continue;

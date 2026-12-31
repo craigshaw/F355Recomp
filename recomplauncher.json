@@ -1,0 +1,165 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "F355 Recomp",
+  "repo": "craigshaw/F355Recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "F355 Challenge (USA, MK-0100) — .chd, .gdi, .cue, .cdi or .iso",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "chd",
+            "gdi",
+            "cue",
+            "cdi",
+            "iso"
+          ]
+        }
+      ],
+      "help": "Choose the original US Dreamcast disc. For .gdi or .cue, select the descriptor and keep the tracks beside it. Modified discs may fail verification."
+    }
+  ],
+  "prepare": {
+    "program": [
+      "F355.exe"
+    ],
+    "args": [
+      "--prepare",
+      "--disc={input:game}"
+    ],
+    "done": [
+      "{data}/game/F355.files",
+      "{data}/game/1ST_READ.BIN",
+      "{data}/game/system/console-flash.bin"
+    ],
+    "keeps_copy": true,
+    "label": "Importing F355 Challenge"
+  },
+  "folders": {
+    "game": [
+      { "path": "{data}/game" }
+    ]
+  },
+  "start": {
+    "program": [
+      "F355.exe"
+    ],
+    "opens": "game"
+  },
+  "saves": [
+    "{data}/saves/player-*.sav"
+  ],
+  "config": [
+    {
+      "format": "ini",
+      "file": [
+        { "path": "{data}/settings.ini" }
+      ],
+      "ensure": { "F355/SkipLauncher": "1" }
+    }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen",
+      "label": "Display mode",
+      "group": "Display",
+      "choices": [
+        { "label": "Windowed", "set": { "F355/Fullscreen": "0" } },
+        { "label": "Fullscreen", "set": { "F355/Fullscreen": "1" } }
+      ],
+      "defaults": { "F355/Fullscreen": "0" }
+    },
+    {
+      "id": "widescreen",
+      "label": "Driving view",
+      "group": "Display",
+      "choices": [
+        { "label": "4:3 Original", "set": { "F355/Widescreen": "0" } },
+        { "label": "16:9 Wide", "set": { "F355/Widescreen": "1" } },
+        { "label": "32:9 Superwide", "set": { "F355/Widescreen": "2" } }
+      ],
+      "defaults": { "F355/Widescreen": "1" }
+    },
+    {
+      "id": "renderscale",
+      "label": "Render resolution",
+      "group": "Display",
+      "choices": [
+        { "label": "480p", "set": { "F355/RenderScale": "1" } },
+        { "label": "960p", "set": { "F355/RenderScale": "2" } },
+        { "label": "1440p", "set": { "F355/RenderScale": "3" } },
+        { "label": "1920p", "set": { "F355/RenderScale": "4" } }
+      ],
+      "defaults": { "F355/RenderScale": "1" }
+    },
+    {
+      "id": "fitsuperwide",
+      "label": "Limit to screen size",
+      "group": "Display",
+      "choices": [
+        { "label": "Off", "set": { "F355/FitSuperwide": "0" } },
+        { "label": "On", "set": { "F355/FitSuperwide": "1" } }
+      ],
+      "defaults": { "F355/FitSuperwide": "0" },
+      "when": { "F355/Widescreen": "2" }
+    },
+    {
+      "id": "vsync",
+      "label": "VSync",
+      "group": "Display",
+      "choices": [
+        { "label": "Off", "set": { "F355/VSync": "0" } },
+        { "label": "On", "set": { "F355/VSync": "1" } }
+      ],
+      "defaults": { "F355/VSync": "1" }
+    },
+    {
+      "id": "showfps",
+      "label": "Show FPS",
+      "group": "Display",
+      "choices": [
+        { "label": "Off", "set": { "F355/ShowFPS": "0" } },
+        { "label": "On", "set": { "F355/ShowFPS": "1" } }
+      ],
+      "defaults": { "F355/ShowFPS": "0" }
+    },
+    {
+      "id": "volume",
+      "label": "Master volume",
+      "group": "Audio",
+      "slider": {
+        "key": "F355/Volume",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "format": "%.0f"
+      },
+      "defaults": { "F355/Volume": "100" }
+    },
+    {
+      "id": "playintro",
+      "label": "Play intro",
+      "group": "Startup",
+      "choices": [
+        { "label": "Off", "set": { "F355/PlayIntro": "0" } },
+        { "label": "On", "set": { "F355/PlayIntro": "1" } }
+      ],
+      "defaults": { "F355/PlayIntro": "0" }
+    },
+    {
+      "id": "skiplauncher",
+      "label": "Skip F355 launcher",
+      "group": "Startup",
+      "choices": [
+        { "label": "Off", "set": { "F355/SkipLauncher": "0" } },
+        { "label": "On", "set": { "F355/SkipLauncher": "1" } }
+      ],
+      "defaults": { "F355/SkipLauncher": "1" },
+      "help": "Turn off to choose a driver or set up a wheel before playing. Hold Shift at startup to open the F355 launcher once."
+    }
+  ]
+}

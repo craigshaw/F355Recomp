@@ -47,6 +47,11 @@ imports a disc, run the following after building.
 ./tools/flycast/package.ps1 -BuildDir build/DiscGame -Name F355-Setup -ImportOnFirstRun
 ```
 
+This first-run package includes [RecompLauncher support](../docs/recomplauncher.md).
+Keep `recomplauncher.json` alongside `F355.exe` in the release ZIP.
+The [package test](../tests/flycast/run_recomplauncher.py) checks its contents
+and runs Easy Setup with a private disc.
+
 ## Checks and tests
 
 [CI](../.github/workflows/ci.yml) checks every push and pull request.

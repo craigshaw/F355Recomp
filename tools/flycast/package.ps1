@@ -55,6 +55,7 @@ try {
     $program = Join-Path $stage.FullName 'F355.exe'
     Copy-Item -LiteralPath $exe -Destination $program
     if ($ImportOnFirstRun) {
+        Copy-Item -LiteralPath (Join-Path $root 'recomplauncher.json') -Destination $stage.FullName
         $setup = New-Item -ItemType Directory -Path (Join-Path $stage.FullName 'setup')
         Copy-Item -LiteralPath $index -Destination $setup.FullName
     } else {

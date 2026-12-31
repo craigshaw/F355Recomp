@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "controller.h"
+#include <atomic>
 #ifdef F355_MACHINE
 #include "wheel_windows.h"
 #endif
@@ -14,9 +15,17 @@ namespace f355::input {
 static Bindings current;
 static Gamepads pads;
 static ResumeInput resumed;
+static SettingsShortcut shortcut;
+static std::atomic<bool> settingsRequest{false};
+
+bool takeSettingsRequest() { return settingsRequest.exchange(false); }
 
 // Only configure while the game worker is stopped.
-void configureWindows(const Bindings& bindings) { current = bindings; }
+void configureWindows(const Bindings& bindings) {
+    current = bindings;
+    shortcut = {};
+    settingsRequest = false;
+}
 
 void Gamepads::pollWindows(int slot, bool list) {
     poll(slot,GetTickCount64(),[](int index, PadSample& sample) {
@@ -40,7 +49,10 @@ void resumeWindows(const Bindings& bindings) {
 static State readDevices() {
     DWORD owner = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &owner);
-    if (owner != GetCurrentProcessId()) return {};
+    if (owner != GetCurrentProcessId()) {
+        shortcut = {};
+        return {};
+    }
 
 #ifdef F355_MACHINE
     if (wheel::live) {
@@ -52,6 +64,7 @@ static State readDevices() {
     }
 #endif
     pads.pollWindows(current.gamepad.slot,false);
+    if (shortcut.sample(pads.active, pads.pad.buttons)) settingsRequest = true;
     return resumed.sample(current,keyDown,pads.pad);
 }
 

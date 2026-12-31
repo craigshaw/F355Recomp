@@ -25,9 +25,21 @@ struct Staging {
             fs::remove_all(path,ec);
         }
     }
-    void publish(const fs::path& destination) {
+    void publish(const fs::path& destination, bool repair = false) {
         defaults::create(path);
-        require(MoveFileW(path.c_str(),destination.c_str()), "Cannot install the game. Check the destination folder.");
+        // Only managed setup can replace a damaged import. Never recursively
+        // delete an existing folder which may contain files we didn't create.
+        fs::path backup;
+        if (repair) {
+            backup = destination.parent_path() / "cache" / path.filename();
+            require(fs::is_directory(destination) && MoveFileW(destination.c_str(), backup.c_str()),
+                    "Cannot set aside the damaged game folder. Close any programs using it.");
+        }
+        if (!MoveFileW(path.c_str(),destination.c_str())) {
+            if (repair && !MoveFileW(backup.c_str(), destination.c_str()))
+                throw std::runtime_error("Cannot restore the original game folder. It is at " + backup.u8string());
+            throw std::runtime_error("Cannot install the game. Check the destination folder.");
+        }
         path.clear();
     }
 };
@@ -54,14 +66,15 @@ void installFiles(const fs::path& home, const fs::path& source) {
     staging.publish(game);
 }
 
-void importImage(const fs::path& home, const fs::path& source, Action action, Progress& progress) {
-    const bool install = action == Action::install;
+void importImage(const fs::path& home, const fs::path& source, Action action, Progress& progress,
+                 const fs::path& setup) {
+    const bool install = action == Action::install || action == Action::repair;
     const bool identify = action == Action::identify;
     const auto game = home / "game";
-    const auto package = action == Action::check ? game : home / "setup";
+    const auto package = action == Action::check ? game : (setup.empty() ? home / "setup" : setup);
     checkCancel(progress);
     if (install || identify) {
-        require(!fs::exists(game), "A game folder already exists. No files were changed.");
+        require(action == Action::repair || !fs::exists(game), "A game folder already exists. No files were changed.");
         require(fs::space(home).available >= 250ull*1024*1024, "Free 250 MiB for the game files.");
     }
     const auto index = app::checkedIndex(package / "F355.files");
@@ -82,8 +95,8 @@ void importImage(const fs::path& home, const fs::path& source, Action action, Pr
         const auto blocks = (size+2047)/2048;
         std::string data(blocks*2048,'\0');
         image->read(fad-45150,blocks,data.data());
-        require(data.find_first_not_of('\0',size) == std::string::npos,
-                "Unexpected sector padding in " + name);
+        if (data.find_first_not_of('\0',size) != std::string::npos)
+            throw InvalidImage("Unexpected sector padding in " + name);
         data.resize(size);
         if (app::digest(data) != expected) {
             if (name == "IP.BIN" && data.compare(0,15,"SEGA SEGAKATANA") == 0
@@ -91,21 +104,24 @@ void importImage(const fs::path& home, const fs::path& source, Action action, Pr
                 throw WrongRelease("This disc is for another region. Choose the US Dreamcast release of F355 Challenge (MK-0100).");
             if (name == "IP.BIN" || name == "ISO.ROOT")
                 throw WrongRelease("Use the original USA disc (MK-0100). Modified or rebuilt discs are incompatible.");
-            throw std::runtime_error("Damaged or incompatible USA disc data in " + name);
+            throw InvalidImage("Damaged or incompatible USA disc data in " + name);
         }
         if (install) {
             app::write(staging->path / name,data);
             progress.copied = count + 1;
         }
         ++count;
-        progress.percent = identify ? count * 100 / 3 : count * (install ? 95 : 100) / 467;
+        const unsigned percent = identify ? count * 100 / 3 : count * (install ? 95 : 100) / 467;
+        if (progress.report && percent < 100 && percent / 5 != progress.percent / 5)
+            progress.report(percent);
+        progress.percent = percent;
     });
     checkCancel(progress);
     if (identify) require(count == 3, "Missing US disc identification files.");
     if (install) {
         app::verify(staging->path / "F355.files");
         checkCancel(progress);
-        staging->publish(game);
+        staging->publish(game, action == Action::repair);
         progress.percent = 100;
     }
 }

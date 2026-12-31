@@ -20,7 +20,7 @@ constexpr unsigned frames = 504000; // through the last sector of 1ST_READ.BIN
 constexpr char wrongDisc[] = "Select the original USA F355 Challenge disc (MK-0100).";
 
 void check(bool ok, const char* message) {
-    if (!ok) throw std::runtime_error(message);
+    if (!ok) throw InvalidImage(message);
 }
 
 std::string upper(std::string text) {
@@ -37,7 +37,7 @@ Format format(const std::string& type) {
     if (type == "MODE2_RAW" || type == "MODE2/2352" || type == "CDI/2352") return {2352,24};
     if (type == "MODE2" || type == "MODE2/2336" || type == "CDI/2336") return {2336,8};
     if (type == "AUDIO") return {2352,0};
-    throw std::runtime_error("Unsupported disc track format.");
+    throw InvalidImage("Unsupported disc track format.");
 }
 
 // A track's byte offset includes any stored pregap. Synthetic gaps in a
@@ -306,7 +306,7 @@ struct ChdImage final : Image {
             }
             base += (count+3)&~3u;
         }
-        throw std::runtime_error(wrongDisc);
+        throw InvalidImage(wrongDisc);
     }
     void read(uint32_t sector, uint32_t count, char* output) override {
         check(uint64_t(sector)+count <= frames, "Invalid CHD sector range.");
@@ -322,7 +322,7 @@ struct ChdImage final : Image {
 };
 } // namespace
 
-std::unique_ptr<Image> openImage(const fs::path& source) {
+std::unique_ptr<Image> openImage(const fs::path& source) try {
     check(fs::is_regular_file(source), "Select a disc image file.");
     const auto ext = upper(source.extension().u8string());
     if (ext == ".CHD") return std::make_unique<ChdImage>(source);
@@ -331,7 +331,9 @@ std::unique_ptr<Image> openImage(const fs::path& source) {
     else if (ext == ".CUE") track = cue(source);
     else if (ext == ".CDI") track = cdi(source);
     else if (ext == ".ISO") track = {source,0,fs::file_size(source)/block,{block,0}};
-    else throw std::runtime_error("Select a CHD, GDI, CUE, CDI or high-density ISO.");
+    else throw InvalidImage("Select a CHD, GDI, CUE, CDI or high-density ISO.");
     return std::make_unique<FileImage>(track);
+} catch (const fs::filesystem_error&) {
+    throw InvalidImage("Cannot read the selected image or its tracks. Check the files and their permissions.");
 }
 } // namespace f355::media

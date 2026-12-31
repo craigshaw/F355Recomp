@@ -174,6 +174,19 @@ struct Gamepads {
 
 State readWindows();
 
+// XInput View/Back is reserved for host UI and has no Dreamcast binding.
+// Require a fresh press on the same pad after focus, reconnect or resume.
+struct SettingsShortcut {
+    int armedSlot = 0;
+    bool sample(int slot, std::uint16_t buttons) {
+        const bool down = (buttons & 0x0020) != 0;
+        const bool pressed = slot && armedSlot == slot && down;
+        armedSlot = down ? 0 : slot;
+        return pressed;
+    }
+};
+bool takeSettingsRequest();
+
 // Begin sampling only when the driver has loaded. A button held from
 // Play must be released first, and a skip must never also select Arcade.
 struct OpeningButtons {
