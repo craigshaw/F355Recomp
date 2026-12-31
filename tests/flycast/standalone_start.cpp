@@ -148,6 +148,7 @@ int wmain(int argc, wchar_t** argv) {
     // The hotkey check writes a new default slot. Never use an existing profile.
     const auto home = (managed || shared) ? exe.parent_path() / L"recompdata" : exe.parent_path();
     const auto saves = home / L"saves";
+    if (driver && std::filesystem::exists(home / L"recompdata")) return 14;
     if (managed && (std::filesystem::exists(saves) || std::filesystem::exists(home / L"screenshots") ||
                     std::filesystem::exists(exe.parent_path() / L"settings.ini"))) return 14;
     if (managed) {
@@ -209,15 +210,42 @@ int wmain(int argc, wchar_t** argv) {
             key(VK_RETURN);
             SendMessageW(found.launcher, WM_PAINT, 0, 0);
         };
+        RECT client{};
+        GetClientRect(found.launcher,&client);
+        auto click = [&](int x, int y) {
+            LPARAM point = MAKELPARAM(MulDiv(x,client.right,1120),MulDiv(y,client.bottom,732));
+            SendMessageW(found.launcher, WM_LBUTTONDOWN, MK_LBUTTON, point);
+            SendMessageW(found.launcher, WM_LBUTTONUP, 0, point);
+            SendMessageW(found.launcher, WM_PAINT, 0, 0);
+        };
         if (driver) {
             choose(1); // Active driver
             choose(1); // Manage profiles, after Default driver
-            choose(0); // New driver on a clean installation
-            for (auto c : std::wstring(L"craig")) SendMessageW(found.launcher, WM_CHAR, c, 0);
-            key(VK_TAB);
-            key(VK_RIGHT); // Canada
-            key(VK_TAB);
-            key(VK_RETURN); // Create driver
+            auto create = [&](const std::wstring& name) {
+                click(905,76);
+                for (auto c : name) SendMessageW(found.launcher, WM_CHAR, c, 0);
+                key(VK_TAB);
+                key(VK_RIGHT); // Canada
+                key(VK_TAB);
+                choose(0);
+            };
+            create(L"test");
+            click(640,653); // Delete driver
+            choose(0);     // Cancel by default
+            click(640,653);
+            key(VK_ESCAPE);
+            SendMessageW(found.launcher, WM_PAINT, 0, 0);
+            bool cancelled = std::filesystem::is_regular_file(saves / "player-test.sav") &&
+                             !std::filesystem::exists(saves / "deleted");
+            create(L"craig");
+            click(991,170); // Inspect TEST without selecting it
+            click(640,653);
+            click(910,653); // Confirm by mouse
+            bool removed = !std::filesystem::exists(saves / "player-test.sav");
+            create(L"test"); // Reuse the name, now active
+            bool recreated = std::filesystem::is_regular_file(saves / "player-test.sav");
+            choose(4); // Previous, next, new, back, delete
+            choose(1); // Confirm by keyboard, leaving CRAIG active
             PostMessageW(found.launcher, WM_CLOSE, 0, 0);
             if (WaitForSingleObject(child.hProcess, 5000) != WAIT_OBJECT_0) return 19;
             DWORD code = 1;
@@ -225,18 +253,12 @@ int wmain(int argc, wchar_t** argv) {
             CloseHandle(child.hProcess);
             wchar_t keyName[64]{};
             GetPrivateProfileStringW(L"F355", L"Profile", L"", keyName, 64, ini.c_str());
-            return !code && std::wstring(keyName) == L"craig" &&
+            return !code && cancelled && removed && recreated && std::wstring(keyName) == L"craig" &&
+                   !std::filesystem::exists(saves / "player-test.sav") &&
+                   !std::filesystem::exists(saves / "deleted") &&
                    std::filesystem::is_regular_file(saves / "player-craig.sav") ? 0 : 20;
         }
         if (gamepad) {
-            RECT client{};
-            GetClientRect(found.launcher,&client);
-            auto click = [&](int x, int y) {
-                LPARAM point = MAKELPARAM(MulDiv(x,client.right,1120),MulDiv(y,client.bottom,732));
-                SendMessageW(found.launcher, WM_LBUTTONDOWN, MK_LBUTTON, point);
-                SendMessageW(found.launcher, WM_LBUTTONUP, 0, point);
-                SendMessageW(found.launcher, WM_PAINT, 0, 0);
-            };
             choose(2); // Settings
             choose(1); // Controls
             click(853,500); // Steering dead zone, halfway to 40%

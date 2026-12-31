@@ -2,12 +2,58 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include "../../src/runtime/app/settings.h"
+#include "../../src/runtime/app/driver_profile.h"
 
 using namespace f355::app;
 
 static void check(bool condition) {
     require(condition, "Launcher settings test failed");
+}
+
+static void driverDeletion(const fs::path& home) {
+    const auto ini = home / "settings.ini";
+    const auto saves = home / "saves";
+    check(fs::create_directory(saves));
+    Settings prefs;
+    prefs.profile = "test";
+    prefs.save(ini);
+    const auto files = driverFiles(saves, "test");
+    for (const auto& file : files) write(file, file.filename().u8string());
+    write(saves / "player-test2.sav", "other");
+    write(saves / "player-default.sav", "default");
+    const std::vector<std::string> drivers{"default", "test", "test2"};
+    check(driverAfterDelete(drivers,"test","test") == "default");
+    check(driverAfterDelete(drivers,"test","default") == "test");
+    check(driverAfterDelete(drivers,"default","default") == "test");
+    check(driverAfterDelete({"test"},"test","test") == "default");
+    check(driverAfterDelete({"default"},"default","default") == "default");
+
+    // A locked save prevents deletion. A locked INI fails later, when all
+    // four files are marked for deletion but their handles are still open.
+    for (const auto& blocked : {files.front(), files.back(), ini}) {
+        Handle lock(CreateFileW(blocked.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        check(lock.value != INVALID_HANDLE_VALUE);
+        bool failed = false;
+        try { deleteDriver(home, "test", "default", prefs); }
+        catch (const std::runtime_error&) { failed = true; }
+        check(failed && prefs.profile == "test" && Settings::load(ini).profile == "test");
+        for (const auto& file : files)
+            check(read(file,file.filename().u8string().size()) == file.filename().u8string());
+    }
+    deleteDriver(home, "test", "default", prefs);
+    check(prefs.profile == "default" && Settings::load(ini).profile == "default");
+    for (const auto& file : files) check(!fs::exists(file));
+    const auto before = fileDigest(ini);
+    write(saves / "player-test.sav", "new");
+    deleteDriver(home, "test", "default", prefs);
+    check(!fs::exists(saves / "player-test.sav") && !fs::exists(saves / "deleted"));
+    check(fileDigest(ini) == before && read(saves / "player-test2.sav", 5) == "other");
+    check(read(saves / "player-default.sav", 7) == "default");
+    fs::remove(saves / "player-test2.sav");
+    fs::remove(saves / "player-default.sav");
+    check(fs::remove(saves));
+    fs::remove(ini);
 }
 
 int main() {
@@ -40,6 +86,7 @@ int main() {
     check(!validName("../save") && !validName("") && !validName("-test") && !validName(std::string(49,'a')));
     const auto dir = fs::current_path() / ("settings-test-" + std::to_string(GetCurrentProcessId()));
     check(fs::create_directory(dir));
+    driverDeletion(dir);
     // A newly created driver cannot replace either a save or an in-progress write.
     const auto profile = dir / "player-test.sav";
     const auto temp = dir / "player-test.sav.tmp";

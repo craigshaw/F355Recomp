@@ -238,6 +238,11 @@ fullscreen and **F** toggles the frame counter.
 
 Each driver has separate memory cards. Back up `saves/` with the game closed.
 
+- **Delete a driver** — Open **Active driver → Manage profiles**, use the
+  arrows to find the driver, then choose **Delete driver**. Check the name
+  and filename before confirming. This permanently deletes both cards,
+  saved setups, the previous save and both quick saves. If you delete
+  the last driver, you start with a fresh Default driver.
 - **Progress** — Choose **Save Game → A1 → Yes**, wait for **Data saved**,
   then exit normally. Load car setups separately in **Car Setting → Load**.
 - **Quick save** — Press **F11** to replace the current slot and **F12** to

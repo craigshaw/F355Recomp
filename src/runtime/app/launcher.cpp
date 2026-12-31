@@ -53,6 +53,9 @@ struct Launcher {
     LauncherResult result = LauncherResult::cancel;
     std::vector<std::string> drivers;
     DriverProfile profile;
+    std::string deleteNext;
+    Text deleteStatus, deleteError;
+    int deleteFocus = 0;
     HomeMenu menu;
     using Section = SettingsView::Section;
     using Setting = SettingsView::Command;
@@ -209,7 +212,9 @@ struct Launcher {
         refresh();
     }
     void listDrivers() {
-        std::set<std::string> names{"default", saved.profile, draft.profile};
+        // Default is the starting selection. Once another driver is in use,
+        // only list Default if it actually has cards.
+        std::set<std::string> names{saved.profile, draft.profile};
         if (fs::is_directory(home / "saves")) {
             for (const auto& entry : fs::directory_iterator(home / "saves")) {
                 auto path = entry.path();
@@ -272,6 +277,11 @@ struct Launcher {
         } else change(homePage);
     }
     void back() {
+        if (page == profiles && !deleteNext.empty()) {
+            deleteNext.clear();
+            resetFocus(deleteFocus);
+            return;
+        }
         auto& wheels = panel.wheelPanel;
         if (page==preferences && section==Section::wheel && wheels.source.active()) {
             setting(Setting::sourceAction,wheels.source.pending() ? SourceEditor::cancel : SourceEditor::close);
@@ -690,6 +700,42 @@ struct Launcher {
         if (intro.fromProfiles) change(profiles);
         else ready();
     }
+    void askDeleteDriver() {
+        deleteNext = driverAfterDelete(drivers,saved.profile,draft.profile);
+        if (draft.profile != saved.profile) deleteStatus = L"Your active driver will stay the same.";
+        else if (drivers.size() == 1) deleteStatus = L"You’ll start with a fresh Default driver.";
+        else deleteStatus = L"New active driver  ·  " + driverLabel(readDriver(home,deleteNext).driver,deleteNext);
+        deleteError.clear();
+        deleteFocus = focus;
+        resetFocus(); // Cancel is the first action, including on a gamepad.
+    }
+    void confirmDeleteDriver() {
+        try {
+            deleteDriver(home,draft.profile,deleteNext,saved);
+        } catch (const std::exception& e) {
+            deleteError = fs::u8path(e.what()).wstring();
+            resetFocus();
+            return;
+        }
+        deleteNext.clear();
+        draft = saved;
+        change(profiles);
+    }
+    void deletionPrompt(Canvas& c) {
+        c.label(L"Delete driver?",{58,144,962,44},28,white,true);
+        c.fill({58,211,962,76},charcoal);
+        c.label(driverLabel(profile.driver,draft.profile),{76,216,926,36},21,yellow,true);
+        c.label(L"player-" + fs::path(draft.profile).wstring() + L".sav",{76,251,926,28},16,silver);
+        c.label(L"This permanently deletes both memory cards, car setups, the previous save and quick saves.",
+                {58,312,962,36},19,white);
+        c.label(deleteStatus,{58,357,962,36},19,white,true);
+        if (!deleteError.empty()) c.paragraph(deleteError,{58,426,962,128},18,0xffff9188);
+        RectF cancel{58,628,166,55}, confirm{803,628,217,55};
+        option(c,cancel,L"Cancel",[this]{ back(); });
+        const bool hot = button(confirm,[this]{ confirmDeleteDriver(); });
+        c.fill(confirm,hot ? red : charcoal);
+        c.center(L"Delete driver",confirm,18,hot ? white : 0xffff9188);
+    }
     void driver(Canvas& c) {
         c.label(saved.profile == draft.profile ? L"Active driver" : L"Switch driver",{58,144,280,40},23,white,true);
         c.label(L"Each driver has two independent memory cards.",{58,186,455,32},17,silver);
@@ -699,7 +745,7 @@ struct Launcher {
         }
         const auto& identity = profile.driver;
         c.center(driverLabel(identity,draft.profile),{609,143,357,52},20,white);
-        const Text info = identity.country.empty() && !profile.unavailable ? L"Cards created when you first play" :
+        const Text info = !profile.published && !profile.unavailable ? L"Cards created when you first play" :
                           L"player-" + fs::path(draft.profile).wstring() + L".sav";
         c.center(info,{555,198,465,29},15,silver,false);
         option(c,{806,53,214,48},L"+   New driver",[this]{ beginDriver(true); });
@@ -843,14 +889,21 @@ struct Launcher {
         c.tricolor(59,35);
         c.label(L"Profiles",{55,45,400,61},40,white,true);
         art.title(c,{453,52,264,52});
-        driver(c);
         c.fill({0,582,width,height-582},0xff0e1013);
         c.line(0,582,width,582,divider,1);
+        if (!deleteNext.empty()) return deletionPrompt(c);
+        driver(c);
         const bool changed = draft.profile != saved.profile;
         RectF cancel{58,628,166,55};
         const bool hot = button(cancel,[this]{ back(); });
         c.outline(cancel,hot ? yellow : silver);
         c.center(changed ? L"Cancel" : L"Back",cancel,18,white);
+        if (profile.published) {
+            RectF remove{555,628,203,55};
+            const bool active = button(remove,[this]{ askDeleteDriver(); });
+            c.outline(remove,active ? yellow : divider);
+            c.center(L"Delete driver",remove,18,active ? yellow : 0xffff9188);
+        }
         if (changed) {
             RectF apply{803,628,217,55};
             c.action(apply,button(apply,[this]{ save(); change(homePage); }));

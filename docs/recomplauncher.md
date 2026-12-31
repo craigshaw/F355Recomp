@@ -59,6 +59,8 @@ Keep the single [save declaration](https://github.com/elripalda/RecompLauncher/b
 at `{data}/saves/player-*.sav`. Each profile includes A1 and A2.
 Recovery copies, quick slots and device preferences stay local. The active
 driver is a local preference, so a restored driver may need selecting.
+Deleting a driver in F355 permanently removes its local card pair,
+previous save and quick slots.
 
 ## Verification
 
@@ -76,9 +78,10 @@ python -B tests/flycast/run_recomplauncher.py path/to/release.zip --startup buil
 For an unlisted build, use **Settings → Bring Your Games → Pick a Folder**
 on a clean extraction. Choose **Add Without Updates**. Check Full Support,
 Easy Setup, direct play, launcher override, settings in both directions and
-Big Picture. Use disposable profiles for cloud tests. Compare the restored
-profiles and both cards, then check that a conflicting copy prompts for a
-choice.
+Big Picture. Keep disposable profiles isolated from player saves. Cloud
+tests can restore test drivers to other installations on the same account.
+Compare the restored profiles and both cards, then check that a conflicting
+copy prompts for a choice.
 
 On 31 December 2026, Windows development build `c96f27ba` passed those
 checks in RecompLauncher. A second extraction on the same PC restored two
