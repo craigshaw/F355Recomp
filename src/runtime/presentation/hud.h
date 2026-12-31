@@ -99,26 +99,30 @@ struct CourseMap {
     }
 };
 
-// Centred messages use strips up to 128 x 32. Match the whole row before
-// its left edge can be mistaken for a lap time or position.
+// Match a complete row before the HUD rules can mistake its left edge
+// for a lap time or the Continue countdown for part of the mirror.
 template<class Vertex>
 unsigned layoutRaceMessage(Vertex* v, std::size_t remaining, float scale) {
     if (remaining < 4 || v->z != 50) return 0;
     const float bottom = v->y;
     auto at = [bottom](float y) { return std::abs(bottom - y) <= 0.001f; };
-    unsigned width;
+    unsigned width, strip = 128, height = 32;
+    float centre = 320;
     if (at(132) || at(172)) width = 256; // TIME EXTENSION, REVERSE
-    else if (at(253)) width = 400;       // ROLLING START ends with a 16-pixel strip
+    else if (at(141)) { width = 32; centre = 570; } // Continue countdown
+    else if (at(240)) { width = 352; strip = 256; height = 64; } // CONTINUE?
+    else if (at(253)) width = 400;       // ROLLING START
+    else if (at(292)) { width = 272; height = 40; } // press Start Button
     else if (at(325)) width = 128;       // STEP ON GAS
     else return 0;
 
-    const unsigned count = 4 * ((width + 127) / 128);
+    const unsigned count = 4 * ((width + strip - 1) / strip);
     if (remaining < count) return 0;
-    const float left = 320 - width * 0.5f;
+    const float left = centre - width * 0.5f;
     for (unsigned j = 0; j < count; ++j) {
-        const float x = left + std::min(width, 128 * (j / 4 + j % 2));
+        const float x = left + std::min(width, strip * (j / 4 + j % 2));
         if (v[j].z != 50 || std::abs(v[j].x - x) > 0.001f
-            || std::abs(v[j].y - (j % 4 < 2 ? bottom : bottom - 32)) > 0.001f) return 0;
+            || std::abs(v[j].y - (j % 4 < 2 ? bottom : bottom - height)) > 0.001f) return 0;
     }
     for (unsigned j = 0; j < count; ++j) v[j].x = 320 + (v[j].x - 320) * scale;
     return count;

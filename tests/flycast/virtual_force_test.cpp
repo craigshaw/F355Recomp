@@ -282,6 +282,10 @@ static void sampling() {
     bool player = false;
     check(f355::presentation::trackScene(ram.data(), ram.size(), &player) && player);
     check(!std::strcmp(read(), "inactive")); // camera survives pause, force does not
+    for (auto callback : {0x0c041460u, 0x0c041680u}) {
+        put(0x42c, callback);
+        check(!std::strcmp(read(), "inactive")); // Continue restart and countdown
+    }
     put(0x42c, 0x0c03d420u);
     check(!read());
     put(0x2bc578, 0u);

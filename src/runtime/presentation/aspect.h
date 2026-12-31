@@ -18,7 +18,7 @@ inline bool nearValue(float a, float b, float tolerance = 0.001f) {
 // These three callbacks remain scheduled together across the race and
 // track flybys, then disappear on the menu. Read only on the guest thread.
 inline bool trackScene(const std::uint8_t* ram, std::size_t size, bool* player = nullptr,
-                       bool includePaused = true) {
+                       bool includeSuspended = true) {
     if (player) *player = false;
     if (size < 0x2bbde4 + 256 * 4) return false;
     auto word = [ram](std::size_t offset) {
@@ -30,6 +30,7 @@ inline bool trackScene(const std::uint8_t* ram, std::size_t size, bool* player =
     if (count >= 256) return false;
     constexpr std::uint32_t playerCar = 0x0c2a40e0;
     constexpr std::uint32_t rollingStart = 0x0c03d1c0, playerUpdate = 0x0c03d420;
+    constexpr std::uint32_t continueRestart = 0x0c041460, continueCountdown = 0x0c041680;
     constexpr std::size_t playerRecord = 0x2a9188;
     unsigned seen = 0;
     bool driving = false;
@@ -48,11 +49,17 @@ inline bool trackScene(const std::uint8_t* ram, std::size_t size, bool* player =
             case playerUpdate:
                 if (player && word(offset + 0x10) == playerCar) driving = true;
                 break;
+            case continueRestart:
+            case continueCountdown:
+                // Accepting Continue keeps the player camera through the
+                // restart, before look controls and wheel feedback resume.
+                if (includeSuspended && player && word(offset + 0x10) == playerCar) driving = true;
+                break;
             case 0x0c020ee0:
                 // Pause suspends several tasks with the same idle callback.
                 // Only accept the live player record for this task. The saved
                 // callback alone survives resume and even retirement.
-                if (includePaused && player && word(offset + 0x10) == playerCar
+                if (includeSuspended && player && word(offset + 0x10) == playerCar
                     && word(playerRecord) == 1 && word(playerRecord + 4) == word(offset + 0x14)
                     && word(playerRecord + 0x0c) == playerCar
                     && (word(playerRecord + 0x18) == rollingStart || word(playerRecord + 0x18) == playerUpdate))

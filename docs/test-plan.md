@@ -227,8 +227,8 @@ are independent of the route's finish status.
 | E01 | Arcade Race → beat a checkpoint and gain time |  | Compare clock just before and after the extension |
 | E02 | Arcade Race → time out before the finish |  | Check Game Over without a continue |
 | E03 | Arcade Training → time out |  | Check Game Over without a continue |
-| E04 | Arcade Driving → Start during Continue |  | Check added time and drive through the next checkpoint |
-| E05 | Arcade Driving → let Continue expire |  | Check end sequence with and without a completed lap |
+| E04 | Arcade Driving → Start during Continue |  | 31 Dec 2026 · `6f99ab32` · Motegi at 32:9. Start restored 99 seconds and kept 2560 × 720 through the countdown and return to driving. Still to check the next checkpoint. |
+| E05 | Arcade Driving → let Continue expire |  | 31 Dec 2026 · `6f99ab32` · Motegi before completing a lap. [Continue text and countdown](../tests/flycast/aspect_test.cpp) matched the 4:3 layout at 16:9 and 32:9. Both held their width through GAME OVER and returned to 4:3 at the save prompt. Still to check after a completed lap. |
 | E06 | Finish first in Arcade Race |  | Check win, ranking, credits and prompts |
 | E07 | Finish off the podium in Arcade Race |  | Check replay and ranking behaviour |
 | E08 | Arcade Race → let credits finish without input | ✓ | `b8923836` · [AR02](../tests/flycast/check_suzuka.py) · prompt by frame 20,400 |

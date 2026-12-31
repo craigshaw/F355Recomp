@@ -154,6 +154,32 @@ void raceMessageTest() {
             check(v[i].y == start[i].y);
         }
     }
+
+    for (bool superwide : {false, true}) {
+        Vertex prompt[] = {
+            {200,438,50}, {304,438,50}, {200,334,50}, {304,334,50},
+            {335,438,50}, {439,438,50}, {335,334,50}, {439,334,50},
+            {554,141,50}, {586,141,50}, {554,109,50}, {586,109,50}, // countdown
+            // CONTINUE? spans two strips, then press Start Button spans three.
+            {144,240,50}, {400,240,50}, {144,176,50}, {400,176,50},
+            {400,240,50}, {496,240,50}, {400,176,50}, {496,176,50},
+            {184,292,50}, {312,292,50}, {184,252,50}, {312,252,50},
+            {312,292,50}, {440,292,50}, {312,252,50}, {440,252,50},
+            {440,292,50}, {456,292,50}, {440,252,50}, {456,252,50}
+        };
+        const float scale = superwide ? 0.375f : 0.75f;
+        check(!layoutRaceMessage(prompt + 12, 7, scale));
+        check(!layoutRaceMessage(prompt + 20, 11, scale));
+        prompt[31].y = 253;
+        check(!layoutRaceMessage(prompt + 20, 12, scale) && prompt[20].x == 184);
+        prompt[31].y = 252;
+        auto v = std::vector<Vertex>(prompt, prompt + 32);
+        check(layoutRace(v.data(), v.size(), true, superwide));
+        for (unsigned i = 8; i < v.size(); ++i) {
+            check(nearValue(v[i].x, 320 + (prompt[i].x - 320) * scale));
+            check(v[i].y == prompt[i].y);
+        }
+    }
 }
 
 void cockpitTest() {
@@ -414,6 +440,17 @@ int main() {
     store(0x42c, 0x0c03d420u);
     check(observe() == View::superwide && ratio(0x4a814) == 32.f/9);
     check(canLookAround(ram.data(), ram.size()));
+    store(0x2bc1f0, 13u);
+    for (auto callback : {0x0c041460u, 0x0c041680u}) { // Start at CONTINUE?
+        store(0x42c, callback);
+        check(observe() == View::superwide && !canLookAround(ram.data(), ram.size()));
+        store(0x410, 0u);
+        bool player = false;
+        check(trackScene(ram.data(), ram.size(), &player) && !player);
+        store(0x410, 0x0c2a40e0u);
+    }
+    store(0x42c, 0x0c03d420u);
+    check(observe() == View::superwide && canLookAround(ram.data(), ram.size()));
     store(0x2bc1f0, 5u);
     check(!canLookAround(ram.data(), ram.size()));
     store(0x2bc1f0, 0u);
