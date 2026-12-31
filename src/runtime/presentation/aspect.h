@@ -72,6 +72,8 @@ class DrivingCamera {
     static constexpr std::uint32_t wide = 0x3fe38e39, superwide = 0x40638e39; // 16/9, 32/9
     bool active = false;
 public:
+    bool isActive() const { return active; }
+
     // A validated 32:9 snapshot can come from either a menu or a race.
     // Reconstruct ownership only on restore, before resuming scanout.
     void restored(const std::uint8_t* ram, std::size_t size) {
@@ -82,7 +84,7 @@ public:
         active = true;
     }
 
-    bool update(std::uint8_t* ram, std::size_t size, bool driving) {
+    bool update(std::uint8_t* ram, std::size_t size, bool enable) {
         if (size < 0x4a818) return false;
         auto word = [ram](std::size_t offset) {
             std::uint32_t value;
@@ -93,10 +95,10 @@ public:
             word(0x470d0) != 0xfc08c71b || word(0x4a784) != 0xfd09c723) return false;
         for (auto offset : ratios)
             if (word(offset) != (active ? superwide : wide)) return false;
-        if (driving != active) {
-            const auto next = driving ? superwide : wide;
+        if (enable != active) {
+            const auto next = enable ? superwide : wide;
             for (auto offset : ratios) std::memcpy(ram + offset, &next, sizeof(next));
-            active = driving;
+            active = enable;
         }
         return active;
     }
@@ -122,24 +124,35 @@ inline bool validScreenOption(const std::uint8_t* ram, std::size_t size) {
     return true;
 }
 
-inline bool openingDemo(const std::uint8_t* ram, std::size_t size) {
-    // The opening demos share the track tasks but their closing title
-    // masks only the original 4:3 frame. Keep the whole sequence together.
+inline std::uint32_t sceneNumber(const std::uint8_t* ram, std::size_t size) {
     std::uint32_t scene = 0;
     if (size >= 0x2bc1f4) std::memcpy(&scene, ram + 0x2bc1f0, sizeof(scene));
+    return scene;
+}
+
+inline bool openingDemo(std::uint32_t scene) {
+    // The opening demos share the track tasks but their closing title
+    // masks only the original 4:3 frame. Keep the whole sequence together.
     return scene >= 4 && scene <= 8;
 }
 
 inline bool canLookAround(const std::uint8_t* ram, std::size_t size) {
     bool player = false;
-    return !openingDemo(ram, size) && trackScene(ram, size, &player, false) && player;
+    return !openingDemo(sceneNumber(ram, size)) && trackScene(ram, size, &player, false) && player;
 }
 
 inline View selectView(std::uint8_t* ram, std::size_t size, DrivingCamera* camera = nullptr) {
     if (!validScreenOption(ram, size)) return View::original;
+    const auto scene = sceneNumber(ram, size);
     bool driving = false;
-    ram[screenOption] = !openingDemo(ram, size) && trackScene(ram, size, camera ? &driving : nullptr) ? 1 : 0;
-    const bool enabled = camera && camera->update(ram, size, driving);
+    const bool onTrack = !openingDemo(scene) && trackScene(ram, size, camera ? &driving : nullptr);
+    // GOAL (14), track credits (16) and GAME OVER (17) outlive the
+    // player callback. Arcade rebuilds the track tasks during the fade
+    // into credits. Keep an existing 32:9 camera through that gap.
+    const bool finish = scene == 14 || scene == 16 || scene == 17;
+    const bool creditFade = scene == 16 && camera && camera->isActive();
+    ram[screenOption] = onTrack || creditFade ? 1 : 0;
+    const bool enabled = camera && camera->update(ram, size, driving || (onTrack && finish) || creditFade);
     float aspect;
     std::memcpy(&aspect, ram + 0x1a3be0, sizeof(aspect));
     if (enabled && nearValue(aspect, 2 * 1.6235412f)) return View::superwide;
@@ -158,32 +171,56 @@ inline bool selectTrackAspect(std::uint8_t* ram, std::size_t size) {
     return selectView(ram, size) == View::wide;
 }
 
-// Match complete dial strips in the observed 640 x 480 race HUD. Menus
+// Match complete sprite strips in the observed 640 x 480 race HUD. Menus
 // also use depth 50, and the world can cross the radar and map depths.
 template<class Vertex>
-bool dial(const Vertex* v, float left) {
+bool hudStrip(const Vertex* v, float left, float top, float right, float bottom) {
     for (int i = 0; i < 4; ++i) {
-        if (v[i].z != 50.f || !nearValue(v[i].x, left + (i % 2) * 104.f)
-            || !nearValue(v[i].y, i < 2 ? 438.f : 334.f)) return false;
+        if (v[i].z != 50.f || !nearValue(v[i].x, i % 2 ? right : left)
+            || !nearValue(v[i].y, i < 2 ? bottom : top)) return false;
     }
     return true;
+}
+
+// The LAP header starts at y=124. TOTAL and the splits use 24-pixel
+// glyphs. The widest row ends at x=198, just before the placing graphic.
+template<class Vertex>
+bool finishTimeStrip(const Vertex* v) {
+    const float left = v[0].x, bottom = v[0].y, right = v[3].x, top = v[3].y;
+    return left > 15 && right < 199 && left < right
+        && (nearValue(top, 124) || (top > 163 && nearValue(bottom - top, 24)))
+        && hudStrip(v, left, top, right, bottom);
 }
 
 // Apply once to the main scene, after vertex decoding.
 template<class Vertex>
 bool layoutRace(Vertex* vertices, std::size_t count, bool onTrack, bool superwide = false) {
     if (!onTrack || count == 0) return false;
-    bool left = false, right = false;
+    bool left = false, right = false, lap = false, total = false;
     for (std::size_t i = 0; i + 4 <= count && !(left && right); ++i) {
         if (vertices[i].z != 50.f) continue;
-        left |= dial(vertices + i, 200.f);
-        right |= dial(vertices + i, 335.f);
+        left |= hudStrip(vertices + i, 200, 334, 304, 438);
+        right |= hudStrip(vertices + i, 335, 334, 439, 438);
+        if (superwide) {
+            lap |= hudStrip(vertices + i, 16, 124, 64, 140);
+            total |= hudStrip(vertices + i, 16, 164, 72, 188);
+        }
     }
     if (!left || !right) {
         // At the observed 0.2 near plane the world ends at reciprocal
         // depth 5. Keep the finish graphic and credits in a 4:3 safe area.
         for (std::size_t i = 0; i < count; ++i) {
             auto& v = vertices[i];
+            // GOAL fills the centre at 32:9. Move the LAP and TOTAL block
+            // together, leaving the placing and result strips centred.
+            if (lap && total && v.z == 50 && i + 4 <= count && finishTimeStrip(&v)) {
+                for (int j = 0; j < 4; ++j) {
+                    auto& x = vertices[i + j].x;
+                    x = 64 + (x - 16) * 0.375f;
+                }
+                i += 3;
+                continue;
+            }
             if (v.z > 5.001f) v.x = 320 + (v.x - 320) * (superwide ? 0.375f : 0.75f);
         }
         return true;

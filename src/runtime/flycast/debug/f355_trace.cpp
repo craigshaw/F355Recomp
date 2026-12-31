@@ -240,6 +240,15 @@ void frame()
     auto* ram = f355::device::ram();
     const auto view = appliedView == View::original ? View::original
         : selectView(ram, RAM_SIZE, appliedView == View::superwide ? &drivingCamera : nullptr);
+    // A one-scanout change at a camera handoff can fall between captures.
+    if (cameraCheckHeight && timingOut) {
+        static View previous = View::original;
+        if (view != previous) {
+            fprintf(timingOut, "{\"type\":\"view\",\"frame\":%llu,\"view\":%d,\"scene\":%u}\n",
+                    frames, int(view), sceneNumber(ram, RAM_SIZE));
+            previous = view;
+        }
+    }
     const auto look = f355pad::lookButtons();
     const bool driving = (look || headLook.yaw) && canLookAround(ram, RAM_SIZE);
     const int side = int(bool(look & f355::input::LookLeft)) - int(bool(look & f355::input::LookRight));

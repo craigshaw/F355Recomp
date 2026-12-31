@@ -472,7 +472,31 @@ int main() {
     probe.restored(ram.data(), ram.size());
     check(observe() == View::superwide && ratio(0x4a814) == 32.f/9);
     store(0x42c, 0x0c03b220u); // finish camera retains the car and three track callbacks
-    check(!canLookAround(ram.data(), ram.size()));
+    store(0x2bc1f0, 14u); // GOAL
+    check(observe() == View::superwide && option == 1);
+    for (auto offset : {0x46f9c, 0x47084, 0x47140, 0x4a814}) check(ratio(offset) == 32.f/9);
+    check(!suspendedPlayer() && !canLookAround(ram.data(), ram.size()));
+    check(switchView(ram.data(),ram.size(),View::wide,probe));
+    store(0x1a3be0, 1.6235412f);
+    check(selectTrackAspect(ram.data(), ram.size()));
+    check(observe() == View::wide && ratio(0x4a814) == 32.f/9); // wait for projection
+    store(0x1a3be0, 3.2470824f);
+    check(observe() == View::superwide);
+    store(0x42c, 0x0c086240u); // on-track credits
+    store(0x2bc1f0, 16u);
+    store(0x2bbde4 + 4, 0u); // Arcade fades to black as the track reloads
+    check(observe() == View::superwide && option == 1 && ratio(0x4a814) == 32.f/9);
+    check(switchView(ram.data(), ram.size(), View::wide, probe));
+    check(observe() == View::original && !option); // cannot start from the fade
+    store(0x2bbde4 + 4, 0x0c000100u);
+    check(observe() == View::superwide && !canLookAround(ram.data(), ram.size()));
+    store(0x2bbde4 + 16, 0u); // Single Play GAME OVER has no player task
+    store(0x2bc1f0, 17u);
+    check(observe() == View::superwide && !canLookAround(ram.data(), ram.size()));
+    store(0x2bbde4 + 4, 0u); // scene number alone cannot keep the track camera
+    check(observe() == View::original && !option && ratio(0x4a814) == 16.f/9);
+    store(0x2bbde4 + 4, 0x0c000100u);
+    store(0x2bc1f0, 0u);
     store(0x1a3be0, 1.6235412f);
     check(observe() == View::wide && option == 1);
     for (auto offset : {0x46f9c, 0x47084, 0x47140, 0x4a814}) check(ratio(offset) == 16.f/9);
@@ -484,6 +508,29 @@ int main() {
     check(!selectTrackAspect(ram.data(), ram.size()) && option == 2);
     Vertex finish[] = {{80, 300, 5}, {80, 300, 50}};
     check(layoutRace(finish, 2, true) && finish[0].x == 80 && finish[1].x == 140);
+    Vertex goal[] = {{80, 300, 5}, {80, 300, 50}, {320, 300, 100}, {560, 300, 50}};
+    check(layoutRace(goal, 4, true, true) && goal[0].x == 80 && goal[1].x == 230 &&
+          goal[2].x == 320 && goal[3].x == 410);
+    Vertex times[] = {
+        {144,270,50}, {160,270,50}, {144,246,50}, {160,246,50}, // last split
+        {16,188,50}, {72,188,50}, {16,164,50}, {72,164,50},    // TOTAL
+        {182,188,50}, {198,188,50}, {182,164,50}, {198,164,50},
+        {16,140,50}, {64,140,50}, {16,124,50}, {64,124,50},    // LAP
+        {72,156,50}, {88,156,50}, {72,124,50}, {88,124,50},
+        {199,304,50}, {327,304,50}, {199,176,50}, {327,176,50}, // placing
+        {141,346,50}, {237,346,50}, {141,330,50}, {237,330,50}  // total time
+    };
+    const auto timeCount = sizeof(times) / sizeof(*times);
+    auto wideTimes = std::vector<Vertex>(times, times + timeCount);
+    check(layoutRace(wideTimes.data(), wideTimes.size(), true, false));
+    check(wideTimes[4].x == 92 && wideTimes[12].x == 92 && wideTimes[9].x == 228.5f);
+    auto incomplete = std::vector<Vertex>(times, times + timeCount);
+    incomplete[15].x += 1;
+    check(layoutRace(incomplete.data(), incomplete.size(), true, true) && incomplete[4].x == 206);
+    check(layoutRace(times, timeCount, true, true));
+    check(times[4].x == 64 && times[12].x == 64 && times[16].x == 85);
+    check(times[1].x == 118 && times[9].x == 132.25f && times[9].y == 188);
+    check(times[20].x == 274.625f && times[24].x == 252.875f);
 
     Vertex v[] = {
         {200,438,50}, {304,438,50}, {200,334,50}, {304,334,50},

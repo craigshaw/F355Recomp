@@ -1,4 +1,4 @@
-"""Compare three views on the same recorded Motegi driving inputs."""
+"""Compare Motegi driving views or check a 32:9 Arcade or Single Play finish."""
 import argparse
 import hashlib
 import json
@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 
 from run_series import EXE, GAME, PRIVATE, stage
+from check_series import controls
 from hybrid_check import (CAR, PHYSICS, PHYSICS_STRIDE, STRIDE, driving_check, load, projection,
                           require, rows, u32)
 
@@ -20,21 +21,25 @@ VIEWS = {"original": 960, "wide": 1280, "superwide": 2560}
 DRIVING = (3960, 4460, 4900, 5400, 5600, 5700, 5800, 6000, 6700, 7300, 8000)
 REAR = (4460, 5400, 5600)
 SIDE = (4460, 5400, 5600, 5700)
-FINISH = (14500, 15150, 15500, 18500)
+FINISH = (14500, 14586, 15150, 15190, 15500, 17700, 18500)
+SINGLE_FINISH = (14800, 14836, 14840, 14850, 14890, 14950, 15100, 15400, 15700,
+                 16000, 16300, 16600, 16900, 17500)
 LIMIT = 8010
-FINISH_LIMIT = 18510
 
 
-def plan(look=None):
+def plan(look=None, single=False):
     # Preserve every control transition. New checkpoints repeat held input.
-    data = PLAN.read_bytes()
-    require(hashlib.sha256(data).hexdigest() == "b7d1c263b705ccf11695b194b6542a9351975080ad8bd92e7ef78f1714e8a2f0",
-            "Expected the retained 25,310-frame Motegi plan")
+    if single:
+        data = controls("race")[0]
+    else:
+        data = PLAN.read_bytes()
+        require(hashlib.sha256(data).hexdigest() == "b7d1c263b705ccf11695b194b6542a9351975080ad8bd92e7ef78f1714e8a2f0",
+                "Expected the retained 25,310-frame Motegi plan")
     entry = struct.Struct("<IIIiII")
     actions = {a[0]: list(a) for a in entry.iter_unpack(data[12:])}
     for action in actions.values():
         action[2] = 0
-    captures = (3000, *DRIVING, *FINISH)
+    captures = SINGLE_FINISH if single else (3000, *DRIVING, *FINISH)
     transitions = (4400, 4728, 5300, 5594, 5730) if look == "side" else ()
     for frame in (*captures, *transitions):
         if frame not in actions:
@@ -57,12 +62,12 @@ def plan(look=None):
     return data[:8] + struct.pack("<I", len(actions)) + b"".join(entry.pack(*actions[f]) for f in sorted(actions))
 
 
-def check_trace(trace, view, limit, height=720, fit=False, look=None):
+def check_trace(trace, view, limit, height=720, fit=False, look=None, single=False):
     config = load(trace / "run.json")
     report = load(trace / "static-report.json")
     require(config["camera_check"] and config["superwide_probe"] == (view == "superwide")
             and config["game_widescreen"] == (view != "original") and not config["profile_name"]
-            and config["menu_plan_sha256"] == hashlib.sha256(plan(look)).hexdigest()
+            and config["menu_plan_sha256"] == hashlib.sha256(plan(look, single)).hexdigest()
             and config.get("camera_check_height", 720) == height
             and config.get("camera_check_fit", False) == fit
             and config["frame_limit"] == limit, f"Wrong camera run for {view}")
@@ -78,10 +83,12 @@ def check_trace(trace, view, limit, height=720, fit=False, look=None):
         require(len(clients) == 1, f"Expected a stable fullscreen client, saw {clients}")
         w, h = map(int, clients.pop())
         fitted = min(height, w * 9 // 32, h)
-    for frame in (3000, *DRIVING, *FINISH):
+    finish = SINGLE_FINISH if single else FINISH
+    menu_start = 16000 if single else 18500
+    for frame in (finish if single else (3000, *DRIVING, *finish)):
         if frame > limit:
             continue
-        width = 960 if frame in (3000, 18500) else 1280 if frame in (15150, 15500) else VIEWS[view]
+        width = 960 if frame == 3000 or frame >= menu_start else VIEWS[view]
         # Native render-scale checks read back the actual DX11 target.
         expected_width = {720: width, 960: 1280 if width == 960 else 3414,
                           1440: 1920 if width == 960 else 5120}[height]
@@ -99,11 +106,21 @@ def check_trace(trace, view, limit, height=720, fit=False, look=None):
         ratio = 0x40638e39 if width == 2560 else 0x3fe38e39
         require(all(u32(data, off) == ratio for off in (0x46f9c, 0x47084, 0x47140, 0x4a814))
                 and u32(data, 0x4a818) == 0x3faaaaab, f"Camera and visibility literals at {frame} for {view}")
-        if frame in FINISH:
+        if frame in finish:
             expected = {960: 1.217656, 1280: 1.623541, 2560: 3.247082}[width]
             require(abs(projection(data)[2] - expected) < 0.00001 and data[0x2a8aae] == (width != 960),
                     f"Camera did not switch at {frame}")
-    clocks = [(r["frame"], r["cycles"]) for r in rows(trace / "frame-timing.jsonl") if "cycles" in r]
+    clocks, changes = [], []
+    for row in rows(trace / "frame-timing.jsonl"):
+        if "cycles" in row:
+            clocks.append((row["frame"], row["cycles"]))
+        elif row.get("type") == "view":
+            changes.append((row["frame"], row["view"]))
+    if limit >= menu_start:
+        # Check every handoff, including the scanouts between GOAL captures.
+        require([v for _, v in changes] == [2, 0] and changes[0][0] <= finish[0]
+                and max(f for f in finish if f < menu_start) < changes[1][0] <= menu_start,
+                f"Expected uninterrupted 32:9 until leaving the track, saw {changes}")
     require([f for f, _ in clocks] == list(range(1, limit + 1)), "Incomplete scanout timing")
     markers = [{k: v for k, v in e.items() if k != "pc"} for e in events if e["type"] in ("action", "input")]
     return config["executable_sha256"], report["native"], clocks, markers
@@ -205,7 +222,8 @@ def compare(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--finish", action="store_true", help="Only check the 32:9 run through the return to menus")
+    mode.add_argument("--finish", nargs="?", choices=("arcade", "single"), const="arcade",
+                      help="Check 32:9 through the finish and return to menus (default: Arcade)")
     mode.add_argument("--height", type=int, choices=(960, 1440), help="Check the live 32:9 render scale through frame 5800")
     mode.add_argument("--look-behind", choices=VIEWS, help="Compare held and released rear view against normal driving")
     mode.add_argument("--look-side", choices=VIEWS, help="Check side holds, reversal and return against normal driving")
@@ -216,7 +234,9 @@ def main():
     camera = args.look_side or args.look_behind
     look = "side" if args.look_side else "rear" if args.look_behind else None
     views = (camera,) if camera else ("superwide",) if args.finish or args.height else tuple(VIEWS)
-    limit = FINISH_LIMIT if args.finish else 5810 if args.height or camera else LIMIT
+    single = args.finish == "single"
+    finish = SINGLE_FINISH if single else FINISH
+    limit = finish[-1] + 10 if args.finish else 5810 if args.height or camera else LIMIT
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = subprocess.SW_HIDE
@@ -230,7 +250,7 @@ def main():
             runs.insert(0, ("front", camera))
         for name, view in runs:
             print(f"Checking {name} through frame {limit}", flush=True)
-            (checks / "motegi.bin").write_bytes(plan(look if name == camera else None))
+            (checks / "motegi.bin").write_bytes(plan(look if name == camera else None, single))
             command = [home / "F355.exe", "--check-camera", name, "motegi", str(limit), "-", view]
             if args.height:
                 command.append(("fit" if args.fit else "") + str(args.height))
@@ -246,14 +266,16 @@ def main():
             result = dict(executable=exe, native=native, frames=len(clocks), height=args.height,
                           fit=args.fit, driving_size=[image["width"], image["height"]])
         elif args.finish:
-            exe, native, clocks, _ = check_trace(checks / "superwide", "superwide", limit)
-            result = dict(executable=exe, native=native, frames=len(clocks), transitions=FINISH)
+            exe, native, clocks, _ = check_trace(checks / "superwide", "superwide", limit, single=single)
+            result = dict(executable=exe, native=native, frames=len(clocks), route=args.finish, captures=finish,
+                          transitions=[r for r in rows(checks / "superwide/frame-timing.jsonl")
+                                       if r.get("type") == "view"])
         else:
             result = compare(checks)
         out = Path(tempfile.mkdtemp(dir=BASE, prefix="motegi-camera-"))
         for view in views:
             (out / view).mkdir()
-            for frame in (FINISH if args.finish else DRIVING):
+            for frame in (finish if args.finish else DRIVING):
                 if frame > limit:
                     continue
                 shutil.copyfile(checks / view / f"menu-{frame}.png", out / view / f"menu-{frame}.png")

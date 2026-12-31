@@ -63,8 +63,10 @@ and wheel settings, screenshots, recordings and quick saves stay on this PC.
 ## Driving
 
 In **Settings → Display**, choose **4:3 Original**, **16:9 Wide** (default)
-or **32:9 Superwide**. Menus stay at 4:3. On a smaller screen, **Limit to
-screen size** reduces the work of rendering 32:9 without narrowing the view.
+or **32:9 Superwide**. The race stays in your chosen view through **GOAL**
+and the on-track finish sequence. Name entry and menus use 4:3.
+On a smaller screen, **Limit to screen size** reduces the work of rendering
+32:9 without narrowing the view.
 
 In windowed mode, saving a different driving view resizes and centres the
 window on the current monitor. Changing only the render resolution keeps
