@@ -396,6 +396,11 @@ static void testWheel() {
     check(axis.normalise(-2000, true) == 65535 && axis.normalise(2300, true) == 0);
 
     f355::presentation::ForceMeter meter;
+    using Feedback=f355::presentation::ForceMeter::Feedback;
+    check(meter.status(false,true,true)==Feedback::off && meter.status(false,false,true)==Feedback::off);
+    check(meter.status(true,false,false)==Feedback::normal);
+    check(meter.status(true,false,true)==Feedback::recovering);
+    check(meter.status(true,true,true)==Feedback::locked && meter.status(true,true,false)==Feedback::locked);
     check(!meter.steeringFraction() && !meter.steeringPercent());
     for (int sign : {-1,1}) {
         meter.steering = sign<0 ? -32768 : 32767;

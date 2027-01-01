@@ -314,6 +314,136 @@ void menuReconnect() {
     }
 }
 
+// DD1 capture, 1 January. The final successful command was -471 at
+// tick 12870. At 12871 the status read succeeded but reported stopped.
+void stoppedPlayback() {
+    Rig r;
+    auto& s=r.session;
+    Motor motor;
+    force::Output output;
+    force::Drive drive;
+    force::DriveTrace trace;
+    trace.prepare();
+    force::Tuning tuning{80,true};
+    tuning.mix.road=60;
+    unsigned tick=12830;
+    bool retired=false;
+    auto frame=[&](unsigned ms=17) {
+        ++tick;
+        r.sample({0,-749,65535,1104},ms);
+        s.scene(true,r.now);
+        force::Signal signal{r.now,tick,.0248355f,true,false,tick+1317};
+        signal.road=-191.f/480.f;
+        s.publish(signal,r.now,true);
+        auto event=drive.service(output,motor,s.link,r.now,false,-749,tuning,true,trace);
+        if (event!=force::Event::none && event!=force::Event::armed)
+            retired=drive.finish(s.link,event);
+        return event;
+    };
+    while (tick<12870) frame();
+    check(motor.command==-471 && motor.opens==1,"DD1 setup did not reproduce the previous command");
+    const auto writes=motor.writes;
+    motor.command=0;
+    r.press(5,true);
+    check(frame(33)==force::Event::stopped && drive.recovering && !retired && !s.link.locked && !s.link.requested,
+          "late stopped effect retired the wheel");
+    const auto state=r.poll();
+    check(state.steering==-749 && state.throttle==65535 && state.brake==1104 &&
+          state.buttons==input::Up && !r.poll().buttons,"feedback interruption lost live controls");
+    check(!motor.openNow && motor.closes==1 && motor.writes==writes,"renewed a stopped effect");
+    const auto& row=trace.rows[trace.count-1];
+    check(row.frame==14188 && row.tick==12871 && row.playing==0 && !row.written &&
+          !row.command && std::string_view(row.event)=="stop","missing DD1 stop evidence");
+    for (unsigned i=1;i<force::Link::settleTicks;++i) frame();
+    check(motor.opens==1 && motor.writes==writes,"reopened before eight fresh ticks");
+    frame();
+    check(motor.opens==2 && motor.openNow && !motor.command,"missing zero-effect setup");
+    frame();
+    check(frame()==force::Event::armed && drive.recovering && motor.writes==writes,"force sent before arming");
+    frame();
+    check(motor.command==-471/force::Drive::fadeTicks,"feedback did not fade back from zero");
+    for (int i=1;i<force::Drive::fadeTicks-1;++i) frame();
+    check(drive.recovering,"recovery cleared before full fade");
+    frame();
+    check(!drive.recovering && motor.command==-471,"recovery did not complete after healthy playback");
+    motor.command=0;
+    check(frame(33)==force::Event::stopped && drive.recovering && !retired && !s.link.locked,
+          "second healthy recovery denied");
+
+    // Settings replaces the reader. The worker and its history survive.
+    const auto elapsed=s.link.drivingMs;
+    s.suspend(true,r.now);
+    r.now+=60000;
+    s.resume(r.now);
+    s.acquired();
+    frame();
+    check(s.link.drivingMs==elapsed && drive.recovering && drive.recentRecoveries(elapsed)==2,
+          "time in Settings erased a pending recovery");
+    for (int i=0;i<40;++i) frame();
+    check(!drive.recovering && motor.opens==3 && motor.command==-471,"second recovery failed");
+    motor.command=0;
+    check(frame(33)==force::Event::inputOnly && !retired && s.link.locked && !drive.recovering &&
+          std::string_view(output.reason)=="recovery limit","third stop retried or dropped the input reader");
+    for (int i=0;i<40;++i) frame();
+    check(!motor.command && motor.opens==3 && r.poll().throttle==65535,
+          "input-only fallback failed");
+}
+
+void recoveryWindow() {
+    force::DriveTrace trace;
+    trace.prepare();
+    for (unsigned gap : {29999u,30000u}) {
+        force::Drive drive;
+        force::Link link;
+        force::Output output;
+        Motor motor;
+        force::Signal signal{1000,1,.23f,true,false,1};
+        auto frame=[&](unsigned ms=17,bool enabled=true) {
+            signal.time+=ms;
+            ++signal.tick;
+            ++signal.frame;
+            link.drive(signal,signal.time,enabled);
+            const auto event=drive.service(output,motor,link,signal.time,false,0,{80,true},true,trace);
+            if (event!=force::Event::none && event!=force::Event::armed)
+                check(!drive.finish(link,event),"unexpected reader retirement");
+            return event;
+        };
+        auto blip=[&](std::uint64_t at) {
+            while (link.drivingMs+50<at) frame();
+            frame(unsigned(at-link.drivingMs-33));
+            check(motor.command && !drive.recovering && !link.locked,"missing healthy playback");
+            motor.command=0;
+            const auto event=frame(33);
+            check(link.drivingMs==at,"wrong active driving time");
+            return event;
+        };
+        check(blip(1000)==force::Event::stopped,"first recovery failed");
+        // A zero demand on a moving straight counts towards the window,
+        // but does not by itself confirm that the new effect plays.
+        signal.value=0;
+        for (int i=0;i<50;++i) frame();
+        check(drive.recovering && !motor.command && link.drivingMs==1000+50*17,
+              "zero demand counted as playback or stopped the driving clock");
+        signal.value=.23f;
+        check(blip(3000)==force::Event::stopped,"second recovery failed");
+        signal.stationary=true;
+        for (int i=0;i<1800;++i) frame();
+        signal.stationary=false;
+        for (int i=0;i<1800;++i) frame(17,false);
+        frame(60000);
+        check(link.drivingMs==3000 && drive.recovering,"idle time aged out the attempts");
+        const auto third=blip(1000+gap);
+        if (gap==29999) {
+            check(third==force::Event::inputOnly && link.locked,"oldest entry expired early");
+        } else {
+            check(third==force::Event::stopped && drive.recovering && !link.locked,
+                  "oldest entry did not expire at 30 seconds");
+            check(blip(32999)==force::Event::inputOnly && link.locked,
+                  "expiry of the first attempt cleared the second");
+        }
+    }
+}
+
 void races() {
     Rig r;
     auto& s=r.session;
@@ -392,6 +522,8 @@ int main() {
         transitions();
         splitInputs();
         menuReconnect();
+        stoppedPlayback();
+        recoveryWindow();
         races();
     } catch (const std::exception& e) {
         std::fprintf(stderr,"%s\n",e.what());

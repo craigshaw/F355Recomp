@@ -786,9 +786,9 @@ static void rearm() {
 struct Effect {
     int expected = -10;
     int updates = 0, stops = 0, releases = 0, unloads = 0;
-    HRESULT result = DI_OK, stopResult = DI_OK;
-    DWORD duration = 40000;
-    HRESULT GetEffectStatus(DWORD* flags) { *flags = DIEGES_PLAYING; return result; }
+    HRESULT result = DI_OK, stopResult = DI_OK, unloadResult = DI_OK;
+    DWORD duration = 40000, status = DIEGES_PLAYING;
+    HRESULT GetEffectStatus(DWORD* flags) { *flags = status; return result; }
     HRESULT GetParameters(DIEFFECT* e, DWORD flags) {
         check(flags == DIEP_DURATION);
         e->dwDuration = duration;
@@ -807,7 +807,7 @@ struct Effect {
         return result;
     }
     HRESULT Stop() { ++stops; return stopResult; }
-    HRESULT Unload() { ++unloads; return DI_OK; }
+    HRESULT Unload() { ++unloads; return unloadResult; }
     ULONG Release() { ++releases; return 0; }
 };
 
@@ -993,6 +993,96 @@ static void finishLine() {
     }
 }
 
+static void playbackStops() {
+    enum Case { late, early, neverPlayed, unreadable, playingAtZero, stopFailed, unloadFailed,
+                noGain, setupTimeout, duringFade };
+    for (auto test : {late,early,neverPlayed,unreadable,playingAtZero,stopFailed,unloadFailed,
+                      noGain,setupTimeout,duringFade}) {
+        Driver d;
+        auto& effect=d.effect;
+        effect.status=0;
+        std::ostringstream log;
+        struct Wheel : DirectForce<Driver,Effect> {
+            using DirectForce::DirectForce;
+            bool open() { return DirectForce::open() && pulseReady() && playing()==0; }
+            bool close() { return stopEffect(); }
+        } wheel(&d,nullptr,3,log);
+        check(wheel.inspect());
+        Drive drive;
+        DriveTrace trace;
+        trace.prepare();
+        Output output;
+        Link link;
+        Signal s{100,1,.30f,true,false,1};
+        auto frame=[&](unsigned ms=17) {
+            s.time+=ms;
+            ++s.tick;
+            ++s.frame;
+            link.drive(s,s.time,true);
+            return drive.service(output,wheel,link,s.time,false,0,{30,true},true,trace);
+        };
+        for (unsigned i=0;i<Link::settleTicks+2;++i) frame();
+        check(output.armed() && !effect.updates);
+        if (test!=playingAtZero) {
+            effect.expected=-100;
+            check(frame()==Event::none && output.command()==-100);
+            if (test!=neverPlayed) {
+                effect.status=DIEGES_PLAYING;
+                effect.expected=-200;
+                check(frame()==Event::none && output.command()==-200);
+            }
+        }
+        const int writes=effect.updates;
+        effect.status=test==playingAtZero ? DIEGES_PLAYING : 0;
+        if (test==unreadable) effect.result=E_FAIL;
+        if (test==stopFailed) effect.stopResult=E_FAIL;
+        if (test==unloadFailed) effect.unloadResult=E_FAIL;
+        const auto event=frame(test==early ? 32 : 33);
+        const bool retire=drive.finish(link,event);
+        check(!output.armed() && !link.requested && effect.updates==writes);
+        check(effect.stops==1 && effect.unloads==1 && effect.releases==1);
+        if (test==late || test==noGain || test==setupTimeout || test==duringFade) {
+            check(event==Event::stopped && !retire && !link.locked && drive.recovering);
+            if (test==noGain) d.gain=0;
+            for (unsigned i=1;i<Link::settleTicks;++i) check(frame()==Event::none);
+            const auto opened=frame();
+            check(d.acquires==1 && d.unacquires==1 && d.effects==2 && effect.updates==writes);
+            if (test==noGain) {
+                check(opened==Event::fault && drive.finish(link,opened) && link.locked && !drive.recovering);
+            } else if (test==setupTimeout) {
+                // The game kept publishing while the reader was in open().
+                for (int i=0;i<5;++i) {
+                    s.time+=17;
+                    ++s.tick;
+                    ++s.frame;
+                    link.drive(s,s.time,true);
+                }
+                const auto failed=frame();
+                check(failed==Event::fault && drive.finish(link,failed) && link.locked);
+                check(!drive.recovering && std::string_view(output.reason)=="setup timeout");
+            } else {
+                check(opened==Event::none && frame()==Event::none && frame()==Event::armed && drive.recovering);
+                if (test==duringFade) {
+                    effect.expected=-100;
+                    check(frame()==Event::none && effect.updates==writes+1);
+                    effect.status=DIEGES_PLAYING;
+                    effect.expected=-200;
+                    check(frame()==Event::none && effect.updates==writes+2 && drive.recovering);
+                    effect.status=0;
+                    const auto failed=frame(33);
+                    check(failed==Event::inputOnly && !drive.finish(link,failed) && link.locked);
+                    check(!drive.recovering && d.acquired && effect.updates==writes+2);
+                }
+            }
+        } else if (test==early || test==neverPlayed) {
+            check(event==Event::inputOnly && !retire && link.locked && d.acquired);
+        } else {
+            check(event==Event::fault && retire && link.locked);
+        }
+        check(wheel.releaseReader() && !d.acquired && d.centre && effect.updates==writes+(test==duringFade ? 2 : 0));
+    }
+}
+
 static void shutdownMessage() {
     // A synchronous release callback must complete while the owner is
     // waiting. A queued message must remain untouched by the join.
@@ -1027,6 +1117,7 @@ int main() {
 #ifdef _WIN32
     adapter();
     finishLine();
+    playbackStops();
     shutdownMessage();
 #endif
 }

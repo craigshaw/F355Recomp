@@ -199,7 +199,9 @@ static void drawForceMeter(const f355::presentation::ForceMeter& m, const ImVec2
     if (!m.visible) return;
     const auto draw = ImGui::GetForegroundDrawList();
     const float h = std::min(display.x/49.f, std::clamp(display.y/72.f,14.f,24.f));
-    const float centre = display.x*.5f-4.5f*h, half = (m.feedback ? 18.5f : 7.f)*h, y = h*.8f;
+    using Feedback = f355::presentation::ForceMeter::Feedback;
+    const bool normal = m.feedback==Feedback::normal;
+    const float centre = display.x*.5f-4.5f*h, half = (normal ? 18.5f : 7.f)*h, y = h*.8f;
     const float pedals = centre+half+h;
     const auto background = IM_COL32(14,17,23,224);
     draw->AddRectFilled({pedals,y-.35f*h},{pedals+8.5f*h,y+3.15f*h},background,h*.28f);
@@ -226,7 +228,37 @@ static void drawForceMeter(const f355::presentation::ForceMeter& m, const ImVec2
     draw->AddRectFilled({centre-half-h*.6f,y-h*.35f},{centre+half+h*.6f,y+3.15f*h},
                         background,h*.28f);
     char text[36];
-    if (m.feedback) {
+    const auto font = ImGui::GetFont();
+    constexpr float pi = 3.14159265f;
+    if (m.feedback==Feedback::locked) {
+        const float size = .94f*h;
+        const char* title = "FFB LOCKED";
+        const char* action = "RESTART GAME";
+        const float titleW = font->CalcTextSizeA(size,1000.f,0.f,title).x;
+        const float actionW = font->CalcTextSizeA(size,1000.f,0.f,action).x;
+        const float left = centre-(titleW+actionW+2.3f*h)*.5f;
+        const float cx = left+.4f*h;
+        draw->PathArcTo({cx,y+.405f*h},.225f*h,pi,2*pi,18);
+        draw->PathStroke(red,0,.117f*h);
+        for (float dx : {-.225f,.225f})
+            draw->AddLine({cx+dx-.5f,y+.365f*h},{cx+dx-.5f,y+.55f*h},red,.115f*h);
+        draw->AddRectFilled({cx-.4f*h,y+.46f*h},{cx+.4f*h,y+1.02f*h},red,.09f*h);
+        draw->AddCircleFilled({cx,y+.68f*h},.086f*h,background);
+        draw->AddRectFilled({cx-1,y+.68f*h},{cx+1,y+.86f*h},background);
+        draw->AddText(font,size,{left+1.13f*h,y},red,title);
+        const float rule = left+1.73f*h+titleW;
+        draw->AddLine({rule,y+.18f*h},{rule,y+.91f*h},IM_COL32(94,102,117,255));
+        draw->AddText(font,size,{left+2.3f*h+titleW,y},IM_COL32(230,234,240,255),action);
+    } else if (m.feedback==Feedback::recovering) {
+        const char* title = "FFB RECOVERING";
+        const float width = font->CalcTextSizeA(h,1000.f,0.f,title).x;
+        const float cx = centre-width*.5f-.22f*h, cy = y+.57f*h;
+        draw->PathArcTo({cx,cy},.36f*h,.03f*pi,1.70f*pi,24);
+        draw->PathStroke(gold,0,.12f*h);
+        draw->AddTriangleFilled({cx+.39f*h,cy-.10f*h},{cx+.39f*h,cy-.53f*h},
+                                {cx-.04f*h,cy-.10f*h},gold);
+        draw->AddText(font,h,{cx+.84f*h,y},gold,title);
+    } else if (normal) {
         std::snprintf(text,sizeof(text),"%s %3d%%",m.clipped ? "CLIP" : "FFB",
                       (std::abs(m.command)+50)/100);
         if (m.limit<100 && !m.clipped && m.active)
@@ -251,10 +283,11 @@ static void drawForceMeter(const f355::presentation::ForceMeter& m, const ImVec2
 
     // Force fills from centre. The steering pointer sits below the
     // same scale, so it stays visible even when the two coincide.
-    const float bar = y+(m.feedback ? 1.25f : 1.62f)*h, bottom = bar+.23f*h;
+    const bool twoRows = m.feedback!=Feedback::off;
+    const float bar = y+(twoRows ? 1.25f : 1.62f)*h, bottom = bar+.23f*h;
     const auto silver = IM_COL32(191,200,213,255);
     draw->AddRectFilled({centre-half,bar},{centre+half,bottom},IM_COL32(86,95,109,255));
-    if (m.feedback && m.command) {
+    if ((normal || m.feedback==Feedback::recovering) && m.command) {
         const float end = centre + half*m.command/10000.f;
         draw->AddRectFilled({std::min(centre,end),bar},{std::max(centre,end),bottom},colour);
     }
@@ -267,9 +300,8 @@ static void drawForceMeter(const f355::presentation::ForceMeter& m, const ImVec2
     draw->AddTriangleFilled({x,bottom},{x-.35f*h,bottom+.46f*h},{x+.35f*h,bottom+.46f*h},gold);
     const int percent = m.steeringPercent();
     std::snprintf(text,sizeof(text),"STEER %3d%%%s",std::abs(percent),percent<0 ? " L" : percent>0 ? " R" : "  ");
-    auto font = ImGui::GetFont();
     const float size = .92f*h, width = font->CalcTextSizeA(size,1000.f,0.f,text).x;
-    const float row = y+(m.feedback ? 1.98f : .32f)*h;
+    const float row = y+(twoRows ? 1.98f : .32f)*h;
     draw->AddText(font,size,{centre-width*.5f,row},gold,text);
     draw->AddText(font,size,{centre-half,row},silver,"L");
     draw->AddText(font,size,{centre+half-.5f*h,row},silver,"R");

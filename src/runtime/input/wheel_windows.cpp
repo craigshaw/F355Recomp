@@ -66,6 +66,7 @@ std::atomic<bool> recordingDone{false}, commandLogOk{false};
 bool showMeter = true, feedbackOn = false;
 std::atomic<bool> suspended{false};
 std::atomic<int> meterCommand{-10001}; // outside the DirectInput range while inactive
+std::atomic<bool> meterRecovering{false};
 std::atomic<std::uint64_t> clipUntil{0}, kerbUntil{0};
 bool inspectForce = false;
 force::Mix sampledMix;
@@ -114,7 +115,7 @@ struct Motor {
     force::DirectForce<> driver;
     force::Output output;
     unsigned generation;
-    force::Drive drive;
+    force::Drive& drive;
     force::Tuning settings;
     force::Link snapshot;
     unsigned writes = 0, peak = 0;
@@ -159,9 +160,8 @@ struct Motor {
         if (event != force::Event::armed) {
             // A pause may race a queued write. A genuine driver error
             // (including a failed close) always requires a restart.
-            retire = event == force::Event::fault && !cancelled;
             std::lock_guard<std::mutex> guard(lock);
-            link.cancel(retire);
+            retire = drive.finish(link,event,cancelled);
             message = "Feedback stopped";
             if (link.locked) {
                 message = "Force feedback unavailable - restart required";
@@ -172,6 +172,8 @@ struct Motor {
                 << " peak " << peak;
         logFile << " signed gain " << settings.signedGain() << " limit " << settings.ceiling;
         if (*output.reason) logFile << " reason " << output.reason;
+        if (dd1Trial) logFile << " driving_ms " << snapshot.drivingMs << " recoveries_30s "
+                              << drive.recentRecoveries(snapshot.drivingMs);
         logFile << std::endl;
     }
     void poll(bool leaving = false) {
@@ -190,11 +192,18 @@ struct Motor {
             centred = neutral();
             x = feed.last.steering;
         }
+        const bool wasRecovering = drive.recovering;
         const auto event = drive.service(output,*this,snapshot,milliseconds(),centred,x,settings,dd1Trial,driveTrace);
         clipUntil = drive.clipUntil;
         kerbUntil = drive.kerbUntil;
         meterCommand = output.armed() ? output.command() : -10001;
         report(event);
+        if (wasRecovering!=drive.recovering) {
+            meterRecovering = drive.recovering;
+            if (!drive.recovering && event==force::Event::none)
+                logFile << "Feedback recovered tick " << snapshot.latest.tick
+                        << " driving_ms " << snapshot.drivingMs << std::endl;
+        }
     }
 };
 
@@ -518,6 +527,9 @@ void capture() {
     }
     GUID selected{};
     bool selectedOnce = false;
+    // The worker outlives individual readers. Alt+Tab and Settings must
+    // stop the current effect without clearing the rolling recovery limit.
+    force::Drive drive;
     // Use a local waitable timer to avoid changing system timer resolution.
     HANDLE timer = CreateWaitableTimerExW(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,TIMER_ALL_ACCESS);
     while (running) {
@@ -531,7 +543,7 @@ void capture() {
         } else {
             Reader reader;
             reader.device = choice.device;
-            Motor motor{{reader.device.Get(),window,config.steeringAxis,logFile},{},generation};
+            Motor motor{{reader.device.Get(),window,config.steeringAxis,logFile},{},generation,drive};
             const bool setup = reader.setup(window,config,&logFile) && reader.openInputs();
             if (setup && dd1Trial) {
                 for (unsigned i=0;i<3;++i) {
@@ -1006,15 +1018,16 @@ const char* notice(int& durationMs) {
         const auto now = milliseconds();
         const int command = meterCommand;
         const bool ready = overlayAvailable(now);
-        const bool enabled = driving && feedbackOn && !link.locked && tuning.gain>0;
-        const bool active = enabled && link.requested && command>=-force::Output::maxPeak;
+        const bool selected = driving && feedbackOn && tuning.gain>0;
+        const auto feedback = presentation::ForceMeter::status(selected,link.locked,meterRecovering);
+        const bool active = selected && !link.locked && link.requested && command>=-force::Output::maxPeak;
         // Undo device polarity for the display only. Positive always
         // points right on the shared steering and feedback scale.
         const int force = tuning.reverse ? -command : command;
         presentation::forceMeter = {showMeter && ready,
             active,active && now<clipUntil,active && now<kerbUntil,active ? force : 0,tuning.ceiling/100,
             {tuning.gain,tuning.mix.road,tuning.mix.kerb,tuning.mix.impact,tuning.mix.damping},
-            enabled,ready ? feed.last.brake : 0u,ready ? feed.last.throttle : 0u,
+            feedback,ready ? feed.last.brake : 0u,ready ? feed.last.throttle : 0u,
             ready ? feed.last.steering : 0};
     }
     if (auto message = forceNotice.exchange(nullptr)) return message;

@@ -1,6 +1,6 @@
 # Steering wheels, pedals and force feedback
 
-**Standalone USA game · 29 December 2026**
+**Standalone USA game · 1 January 2027**
 
 [First playable build](#first-playable-build) · [Phase 1 findings](#phase-1-findings) · [Windows probe](../tools/input/README.md) · [First drive](#first-drive-on-the-dd1) · [Force feedback](#force-feedback)
 
@@ -1057,9 +1057,43 @@ selects a session-only [driving configuration](../src/runtime/input/force_drive.
 for the verified DD1 X/Y/Rz mapping. It requires Precision, rejects a
 concurrent pulse request, checks device gain and actuator state on open,
 then checks reported playback against the preceding command on each new
-driving frame. A mismatch locks output off. With other profiles, choose
+driving frame. With other profiles, choose
 gain, direction and limit explicitly in `wheel.ini` after verifying the
 device. The model and rate limits are shared.
+
+When the DD1 reports **stopped** after a nonzero command, the worker
+stops and unloads the effect. Successful cleanup keeps the same reader
+and live controls. An effect that previously reported playing can
+start a fresh handover after a gap of at least two
+nominal 60 Hz frames (33 ms on the worker clock). This threshold comes
+from the [DD1 incident](test-plan.md#wheel-and-pedals). The effect
+duration remains 40 ms. The game discards the interrupted command,
+waits for eight fresh driving ticks, creates a new zero effect,
+rechecks gain, actuator state and idle playback, then fades in as usual.
+
+The worker allows two recoveries in any rolling 30 seconds of active
+driving. Each recovery starts counting when the old effect closes
+successfully. Its entry expires exactly 30,000 driving milliseconds
+later. The clock advances between fresh, moving, player-controlled
+samples with feedback enabled. Zero demand while moving counts.
+Standing still, pausing, switching apps, disabling feedback and opening
+Settings neither advance the clock nor clear the history. Changing
+readers preserves the history for the game session.
+
+The amber **FFB RECOVERING** arrow stays on until the new effect
+reports playback and completes the 30-tick fade. Another unexpected
+stop before then, a third recovery request inside the window, an early
+stop or unconfirmed playback locks feedback while preserving input
+after successful cleanup. An unreadable status, playback at zero,
+failed setup or cleanup, or a setup timeout during recovery also
+retires the reader. A red padlock and **FFB LOCKED** indicate that a
+game restart is required. Neither indicator appears with feedback off
+or gain at zero. F10 and reconnect cannot clear a lock.
+
+The DD1 feedback events in `wheel-input.txt` include `driving_ms`
+and `recoveries_30s`. A `Feedback recovered` line marks verified
+playback after fade-in. Look for `effect stopped during recovery` or
+`recovery limit` to distinguish a failed retry from three interruptions.
 
 The Force feedback tab adjusts gain, road (50%), kerb (50%), impact (50%)
 and damping (20%). All range from 0 to 100%. Zero gain stops output.

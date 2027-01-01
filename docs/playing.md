@@ -225,6 +225,23 @@ Feedback can then start normally. A disconnect on track (even while
 paused) or a force feedback driver fault requires a game restart for
 feedback. Steering and pedals can still recover after reconnecting.
 
+If the DD1 reports a stopped effect after a delayed update, F355 can
+restart feedback twice in any 30 seconds of driving. Steering and
+pedals stay live. Each recovery drops out of the count after 30 seconds
+of driving with feedback enabled. Time stopped, paused or in another
+app doesn't count.
+
+- An amber circular arrow and **FFB RECOVERING** appear while F355
+  checks the new effect and fades feedback in from zero.
+- A third interruption within the window, a failed recovery or a driver
+  fault locks feedback. A red padlock and **FFB LOCKED** appear on the
+  overlay. Exit F355 and restart the game to restore feedback. Toggling
+  feedback in F10 won't clear the lock.
+
+For troubleshooting, copy `cache/last/wheel-input.txt` and
+`cache/last/force-commands.csv` before relaunching. In a RecompLauncher
+installation these files are under `recompdata/cache/last/`.
+
 Press **F5** while driving to toggle the overlay. The amber pointer
 shows steering input as a percentage of travel from centre to full lock.
 The teal bar shows the direction and strength of the feedback command.

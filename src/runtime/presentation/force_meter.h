@@ -8,9 +8,16 @@ struct ForceMeter {
     bool visible = false, active = false, clipped = false, kerb = false;
     int command = 0, limit = 100; // Display direction, positive right.
     int percent[5]{};
-    bool feedback = false;
+    enum class Feedback { off, normal, recovering, locked };
+    Feedback feedback = Feedback::off;
     unsigned brake = 0, throttle = 0; // Calibrated, independent 0..65535 inputs.
     int steering = 0; // Mapped wheel input, -32768 left to +32767 right.
+
+    static Feedback status(bool selected, bool locked, bool recovering) {
+        if (!selected) return Feedback::off;
+        if (locked) return Feedback::locked;
+        return recovering ? Feedback::recovering : Feedback::normal;
+    }
 
     float steeringFraction() const {
         return steering / (steering < 0 ? 32768.f : 32767.f);

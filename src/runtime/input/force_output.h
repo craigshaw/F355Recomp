@@ -13,6 +13,7 @@ namespace f355::wheel::force {
 
 // Only live, foreground Precision driving can publish a usable sample.
 struct Signal {
+    static constexpr std::uint64_t freshMs = 50;
     std::uint64_t time = 0;
     std::uint32_t tick = 0;
     float value = 0;
@@ -28,7 +29,7 @@ struct Signal {
             && std::isfinite(road) && std::abs(road)<=1.f
             && std::isfinite(kerb) && std::abs(kerb)<=1.f
             && !(impactDip && (road || kerb))
-            && now >= time && now - time < 50;
+            && now >= time && now - time < freshMs;
     }
 };
 
@@ -39,16 +40,23 @@ struct Link {
     unsigned generation = 0;
     bool requested = false, locked = false;
     unsigned drivingTicks = 0;
+    std::uint64_t drivingMs = 0, lastMovingMs = 0;
     static constexpr unsigned settleTicks = 8;
     bool testReady = false, pulse = false;
     std::uint32_t triggerTick = 0;
 
-    void cancel(bool emergency = false) {
+    // Replacing an effect during uninterrupted driving discards every
+    // command and requires a new handover, but keeps the driving clock.
+    void restartEffect() {
         ++generation;
         requested = testReady = pulse = false;
         drivingTicks = 0;
-        locked |= emergency;
         latest = {};
+    }
+    void cancel(bool emergency = false) {
+        restartEffect();
+        lastMovingMs = 0;
+        locked |= emergency;
     }
     void publish(Signal s) {
         if (!s.fresh(s.time)) { cancel(); return; }
@@ -62,6 +70,11 @@ struct Link {
         if (!enabled || locked || !s.fresh(now)) { cancel(); return; }
         if (drivingTicks && (!latest.fresh(s.time) || s.tick!=latest.tick+1u ||
                              s.frame!=latest.frame+1u)) cancel();
+        // Count only contiguous, moving player updates. A straight with
+        // zero force counts, time in Settings or on the grid does not.
+        if (lastMovingMs && !s.stationary && s.time-lastMovingMs<Signal::freshMs)
+            drivingMs += s.time-lastMovingMs;
+        lastMovingMs = s.stationary ? 0 : s.time;
         latest = s;
         if (drivingTicks<settleTicks) ++drivingTicks;
         requested = drivingTicks==settleTicks;
@@ -80,7 +93,9 @@ struct Link {
     }
 };
 
-enum class Event { none, armed, stopped, fault };
+// inputOnly locks feedback after a confirmed stop and successful cleanup.
+// A fault also requires retiring the device reader.
+enum class Event { none, armed, stopped, inputOnly, fault };
 
 // The worker owns this object and the device. The device lease is finite
 // even if the worker gets stuck. Repeated worker polls never renew it.
@@ -123,7 +138,7 @@ public:
 
     template<class Device>
     Event serviceTarget(Device& device, const Link& link, std::uint64_t now, bool neutral,
-                        int target, int rise) {
+                        int target, int rise, bool recovering = false) {
         const auto& s = link.latest;
         if (!link.requested || link.locked) return stop(device);
         if (!s.fresh(now)) return stop(device,false,"stale signal");
@@ -146,13 +161,13 @@ public:
             // Exclusive acquisition and creating a zero effect can take several
             // ticks. Link checks every publication while the worker is inside
             // open(). Only the next hardware poll can establish a new baseline.
-            if (now - time >= 100) return stop(device,false,"setup timeout");
+            if (now - time >= 100) return stop(device,recovering,"setup timeout");
             tick = s.tick;
             time = s.time;
             phase = Phase::waitingTick;
             return Event::none;
         }
-        if (now - time >= 50) return stop(device,false,"watchdog");
+        if (now - time >= Signal::freshMs) return stop(device,false,"watchdog");
         if (tick == s.tick && time == s.time) return Event::none;
         if (s.tick != tick + 1u) return stop(device,false,"missed tick");
         tick = s.tick;

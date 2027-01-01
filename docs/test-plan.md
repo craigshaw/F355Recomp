@@ -953,6 +953,54 @@ checks also cover paused races, stale scene data, an active effect
 and preservation of a previous fault. The physical test covered a
 menu disconnect only.
 
+**DD1 stopped effect, 1 January 2027.** The player's log in
+`build/input/dd1-20270101-172906/` shows a successful −471 command
+at tick 12870. At tick 12871 (frame 14188), 33 ms later, the status
+query returned stopped. The requested duration was 40 ms. The reason
+for the early report is unknown. F355 locked feedback, released the
+reader and waited 243 game polls for neutral on the next acquisition.
+The session recorded no stale polls or buffer overflows. A later F10
+return confirmed feedback selected at 80% with the lock still set.
+
+On developer build `d4b3eb7b`, a fake device replayed the 2,258 rows
+using the recorded timing, playback status and rounded force requests.
+Both versions matched the 2,257 rows before the fault and all 1,684
+writes. Only the previous version retired the reader at tick 12871.
+The [resilience test](../tests/flycast/wheel_resilience_test.cpp)
+continues with synthetic controls through fresh handovers and fades.
+The [adapter checks](../tests/flycast/force_output_test.cpp)
+cover early and unconfirmed stops, unreadable status, playback at zero,
+failed stop or unload, and zero device gain on retry. The lock message
+fit the overlay in offscreen checks from 640 × 480 to 5120 × 1440.
+
+All 35 native checks and the machine, graphics and sound checks passed.
+The isolated 5,280-frame wide `shift wheel-fine` check delivered all
+5,213 controller polls, shifted at frames 5022 and 5082 and used strict
+native execution with no stale or declined instructions, coverage stops
+or game-instruction interpreter fallback. No physical outputs were
+sent. WH05 and WH09 still need supervised hardware checks.
+
+**DD1 rolling recovery, 1 January 2027 (`12d337b5`).** The same
+2,258-row replay preserved all 1,684 writes before the late stop
+and entered recovery without releasing the reader. The recording
+ends at that stop. Synthetic fixtures then exercised two complete
+recoveries, a third stop at 29,999 driving milliseconds and expiry
+at 30,000. The second entry still counted after the first expired.
+Time in Settings, stationary samples and disabled feedback did not
+advance the clock. A moving straight with zero demand advanced it
+without confirming playback. A stop during fade-in locked feedback
+and kept input. A recovery setup timeout retired the reader.
+
+The amber arrow and red padlock fit the overlay at 640 × 480,
+1280 × 720, 1920 × 1080 and 5120 × 1440 in offscreen ImGui checks.
+All 35 native checks and the three installed-data backend checks
+passed. The isolated 4,650-frame `force-pause wheel-fine` Motegi
+run delivered all 4,583 controller polls. Virtual force went to zero
+during pause and returned on resume. Strict execution recorded no
+stale or declined instructions, coverage stops or game-instruction
+interpreter fallback. See `build/input/force-pause-12d337b5.json`.
+Recovery on a physical wheel still needs a supervised drive.
+
 | ID | Scenario and expected result | Tested | Evidence or notes |
 | --- | --- | --- | --- |
 | WH01 | Bind the DD1, Porsche rim with Endurance Module and base-connected V3 pedals. Verify centre, both locks, pedal release and overlap. |  | [DD1 probe](wheel-support.md#dd1-input-test) · Porsche, SEN Auto. Pedals independent, overlap confirmed. Partial steering sweeps only. Verify both locks and compare with the Fanatec App in game. |

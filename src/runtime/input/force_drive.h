@@ -123,6 +123,43 @@ struct Drive {
     static constexpr int fadeTicks = 30;
     int movingTicks = 0;
     std::uint64_t clipUntil = 0, kerbUntil = 0;
+    // Worker time of the last nonzero write, independent of the model clock.
+    std::uint64_t lastWrite = 0;
+    bool confirmed = false, recovering = false;
+    static constexpr std::uint64_t windowMs = 30000;
+    // Oldest first. Each attempt expires independently on the driving clock.
+    std::array<std::uint64_t,2> recoveryExpiry{};
+
+    unsigned recentRecoveries(std::uint64_t drivingMs) const {
+        return unsigned(drivingMs<recoveryExpiry[0]) + unsigned(drivingMs<recoveryExpiry[1]);
+    }
+
+    template<class Device>
+    Event unexpectedStop(Output& output, Device& device, std::uint64_t now, std::uint64_t drivingMs) {
+        // The DD1 reported stopped after a two-frame gap (33 ms). Never
+        // renew that command or retry a stop before playback was verified.
+        constexpr unsigned lateMs = 2*1000/60;
+        const char* failure = nullptr;
+        if (recovering) failure = "effect stopped during recovery";
+        else if (!confirmed || now<lastWrite || now-lastWrite<lateMs) failure = "unexpected effect stop";
+        else if (drivingMs<recoveryExpiry[0]) failure = "recovery limit";
+        const auto event = output.stop(device,false,failure ? failure : "late effect stop");
+        if (event==Event::fault) return event; // Failed cleanup also retires the reader.
+        if (failure) return Event::inputOnly;
+        recoveryExpiry = {recoveryExpiry[1],drivingMs+windowMs};
+        recovering = true;
+        return event;
+    }
+
+    // Called under the input lock. Only a device fault needs a new reader.
+    bool finish(Link& link, Event event, bool cancelled = false) {
+        const bool retire = event==Event::fault && !cancelled;
+        if (event==Event::stopped && recovering) link.restartEffect();
+        else link.cancel(retire || event==Event::inputOnly);
+        if (link.locked) recovering = false;
+        return retire;
+    }
+
     template<class Device>
     Event service(Output& output, Device& device, const Link& link, std::uint64_t now,
                   bool neutral, int x, Tuning tuning, bool verifyPlayback, DriveTrace& trace) {
@@ -146,23 +183,32 @@ struct Drive {
         else if (link.requested && !tuning.gain)
             event = output.stop(device,false,"zero gain");
         else if (next && verifyPlayback && output.armed() && s.fresh(now) &&
-            (playing = device.playing()) != int(prior!=0))
-            event = output.stop(device,true,"unexpected effect status");
-        else
-            event = output.serviceTarget(device,link,now,neutral,demand.target,demand.rise);
+                 (playing = device.playing()) != int(prior!=0)) {
+            if (playing==0 && prior && link.drivingTicks==Link::settleTicks)
+                event = unexpectedStop(output,device,now,link.drivingMs);
+            else
+                event = output.stop(device,true,"unexpected effect status");
+        } else
+            event = output.serviceTarget(device,link,now,neutral,demand.target,demand.rise,recovering);
         if (next) {
             active = true;
             frame = s.frame;
             tick = s.tick;
         }
         if (!next && event==Event::none) return event;
-        const bool stopped = event==Event::stopped || event==Event::fault;
+        const bool fault = event==Event::fault || event==Event::inputOnly;
+        const bool stopped = event==Event::stopped || fault;
         const bool driving = output.armed() && event!=Event::armed;
-        if (stopped) { active = false; movingTicks = 0; clipUntil = kerbUntil = 0; }
+        if (stopped) { active = confirmed = false; movingTicks = 0; clipUntil = kerbUntil = 0; }
+        else if (playing==1) confirmed = true;
+        // Reopening at zero isn't proof that the new effect plays. A pause
+        // during recovery still needs a fresh confirmation and full fade.
+        if (driving && confirmed && movingTicks==fadeTicks) recovering = false;
         if (driving && demand.clipped) clipUntil = now+450;
         if (driving && demand.kerb) kerbUntil = now+300;
         const int command = output.command();
-        const char* label = event==Event::fault ? "fault" : stopped ? "stop" :
+        if (driving && command) lastWrite = now;
+        const char* label = fault ? "fault" : stopped ? "stop" :
             event==Event::armed ? "ready" : output.armed() ? "drive" : "setup";
         trace.append({frame,now,tick,x,s.value,tuning,command,playing,label,
                       !stopped && (prior!=0 || command!=0),s.impactDip,
